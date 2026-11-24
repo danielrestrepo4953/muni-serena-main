@@ -2,18 +2,15 @@ from collections import OrderedDict
 from decimal import Decimal
 
 from django import forms
+from django.forms.models import ModelChoiceIterator
 from configurarMetasApp.models import ItemMeta
 from rolCRUDApp.models import TipoRol, permiso, rol
 from rolCRUDApp.permisos import permisos_asignables
 from sgr_project.forms import SgrModelForm
 
 
-class ItemsPorPeriodoField(forms.ModelMultipleChoiceField):
-    """Ítems de meta agrupados por período de medición (RF-003)."""
-
-    def _get_choices(self):
-        if getattr(self, '_choices', None):
-            return self._choices
+class ItemsPorPeriodoIterator(ModelChoiceIterator):
+    def __iter__(self):
         grupos = OrderedDict()
         items = self.queryset.select_related('periodo').order_by(
             'periodo__creado_en', 'periodo__nombre', 'nombre',
@@ -21,15 +18,13 @@ class ItemsPorPeriodoField(forms.ModelMultipleChoiceField):
         for item in items:
             nombre_periodo, opciones = grupos.setdefault(item.periodo_id, (item.periodo.nombre, []))
             opciones.append((item.pk, item.nombre))
-        return [(nombre, opciones) for nombre, opciones in grupos.values()]
+        yield from ((nombre, opciones) for nombre, opciones in grupos.values())
 
-    @property
-    def choices(self):
-        return self._get_choices()
 
-    @choices.setter
-    def choices(self, value):
-        self._choices = self.widget.choices = list(value)
+class ItemsPorPeriodoField(forms.ModelMultipleChoiceField):
+    """Ítems de meta agrupados por período de medición (RF-003)."""
+
+    iterator = ItemsPorPeriodoIterator
 
 
 class RolForm(SgrModelForm):

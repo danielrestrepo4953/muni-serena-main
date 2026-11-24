@@ -1,6 +1,11 @@
+import importlib
+
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
+from configurarMetasApp.models import ItemMeta, Periodo
 
 from .decorators import user_has_capability, user_has_role_permission
 from .models import UserRole, permiso, rol
@@ -11,6 +16,31 @@ User = get_user_model()
 
 def _permisos(codigos):
     return list(permiso.objects.filter(codigo__in=codigos))
+
+
+class ItemsPorPeriodoFieldTests(TestCase):
+    def test_importar_formulario_no_consulta_items_meta(self):
+        modulo = importlib.import_module('rolCRUDApp.forms')
+        with CaptureQueriesContext(connection) as consultas:
+            importlib.reload(modulo)
+        consultas_items = [
+            consulta for consulta in consultas.captured_queries
+            if 'configurarMetasApp_itemmeta' in consulta['sql']
+        ]
+        self.assertEqual(consultas_items, [])
+
+    def test_choices_se_agrupan_por_periodo(self):
+        periodo = Periodo.objects.create(nombre='Período de prueba')
+        item = ItemMeta.objects.create(
+            periodo=periodo,
+            nombre='Ítem de prueba',
+            meta=10,
+            ponderacion=100,
+        )
+        from rolCRUDApp.forms import RolForm
+
+        choices = list(RolForm.base_fields['items'].choices)
+        self.assertEqual(choices, [(periodo.nombre, [(item.pk, item.nombre)])])
 
 
 class PermisoTests(TestCase):

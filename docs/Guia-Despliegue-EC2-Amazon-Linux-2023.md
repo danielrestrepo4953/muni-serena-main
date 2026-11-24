@@ -29,29 +29,90 @@ sección 10 permite probar el volumen por separado.
 
 ## 2. Crear los recursos de AWS
 
-1. Crea una VPC/subred con salida a Internet y una EC2 Amazon Linux 2023 x86_64.
-   Asocia un perfil de instancia IAM; no guardes access keys de AWS en el
-   servidor.
-2. Security Group de la EC2:
-   - TCP 22 desde tu IP pública `/32` solamente.
-   - TCP 80 y 443 desde Internet.
-   - **No** agregues 3306, 8000 ni 8081.
-3. Asocia una Elastic IP. Evita que cambie el hostname al reiniciar; una Elastic
-   IP no asociada puede tener costo.
-4. Crea un bucket S3 privado para respaldos. Activa Block Public Access,
+### 2.1 Crear la VPC y una subred pública
+
+En la consola de AWS, selecciona primero la región donde crearás EC2 y S3.
+Luego abre **VPC → Your VPCs → Create VPC** y elige **VPC and more**:
+
+1. Nombre: `sgr-vpc`.
+2. IPv4 CIDR: `10.0.0.0/16` (si no se superpone con otra red que debas conectar).
+   No habilites IPv6 para esta instalación inicial.
+3. Tenancy: `Default`.
+4. Número de Availability Zones: `1`.
+5. Número de public subnets: `1`; número de private subnets: `0`.
+6. NAT gateways: `None`. La EC2 estará en la subred pública y usará una Elastic
+   IP; no hace falta un NAT Gateway para salir a Internet.
+7. VPC endpoints: `None` por ahora.
+8. Asegúrate de que **DNS resolution** y **DNS hostnames** estén habilitados.
+
+El asistente creará la VPC, la subred, un Internet Gateway y una tabla de rutas.
+Antes de crear la EC2, verifica:
+
+- La tabla asociada a la subred contiene la ruta local `10.0.0.0/16` y
+  `0.0.0.0/0` con destino al `igw-...` creado para esa VPC.
+- En las opciones de la subred está habilitada la asignación automática de IPv4
+  pública. Si está desactivada, selecciónala en **Subnet actions → Edit subnet
+  settings → Enable auto-assign public IPv4 address**.
+
+Una subred no es pública solo por tener un nombre que diga “public”: necesita
+una ruta al Internet Gateway. Y para que una instancia en ella tenga salida
+IPv4 directa a Internet, necesita además una IPv4 pública o Elastic IP.
+
+### 2.2 Crear el Security Group y lanzar la instancia
+
+En **EC2 → Security Groups → Create security group**, selecciona `sgr-vpc` y
+configura las reglas de entrada así:
+
+| Tipo | Puerto | Origen |
+|---|---:|---|
+| SSH | 22 | `My IP` (tu IP pública `/32`) |
+| HTTP | 80 | `0.0.0.0/0` |
+| HTTPS | 443 | `0.0.0.0/0` |
+
+Deja la salida predeterminada permitida, necesaria para instalar paquetes,
+descargar código, validar TLS y enviar backups. No crees reglas de entrada para
+MySQL/MariaDB, Gunicorn ni phpMyAdmin. La Network ACL predeterminada puede
+quedarse sin cambios para este despliegue.
+
+Al lanzar la instancia EC2, elige:
+
+- AMI: Amazon Linux 2023 x86_64.
+- Tipo inicial recomendado: `t3.medium`.
+- VPC: `sgr-vpc`; subnet: la única subred pública creada.
+- Auto-assign public IP: `Enable` durante el arranque.
+- Security Group: `sgr-ec2` (el que acabas de crear).
+- No crees access keys de AWS para la instancia. El perfil IAM se crea en la
+  sección 2.3 y se asocia antes de instalar AWS CLI y usar S3/Secrets Manager.
+
+Después de lanzar la instancia, crea una **Elastic IP** en **EC2 → Elastic IP
+addresses → Allocate Elastic IP address** y asígnala a esa instancia con
+**Actions → Associate Elastic IP address**. Usa esa dirección estable para
+SSH y para formar el hostname `<IP-ELASTICA>.sslip.io`. No dejes una Elastic IP
+asignada pero sin asociar, porque puede generar costo.
+
+### 2.3 Crear bucket e instance profile IAM
+
+1. Crea un bucket S3 privado para respaldos. Activa Block Public Access,
    cifrado del bucket y una regla Lifecycle con retención (por ejemplo, 30 días).
    No guardes allí archivos públicamente accesibles.
-5. Limita la política IAM de la instancia al bucket/prefijo de respaldos:
-   `s3:PutObject`, `s3:GetObject` para restaurar y los permisos de lista mínimos
-   que requiera AWS CLI. Si usarás un PAT de GitHub en Secrets Manager, permite
+2. Limita la política IAM de la instancia al bucket/prefijo de respaldos:
+   permisos de ubicación/listado del bucket y `s3:PutObject`,
+   `s3:GetObject` para restaurar, y permisos multipart sobre `sgr/*` para
+   respaldos grandes. Si usarás un PAT de GitHub en Secrets Manager, permite
    `secretsmanager:GetSecretValue` solo para ese secreto. La clave de cifrado
    de backups debe quedar fuera de ese secreto accesible por la aplicación;
    guárdala en un secreto de recuperación que solo administradores puedan leer.
-6. Calcula el hostname exacto: si la Elastic IP fuera `203.0.113.10`, sería
+3. Crea un **IAM role** con trusted entity **EC2**, adjunta la política anterior
+   y asígnalo a la instancia mediante un instance profile. En la consola:
+   **EC2 → Instances → selecciona la instancia → Actions → Security → Modify
+   IAM role**. Comprueba que el rol aparece en **IAM role** antes de seguir.
+   No uses access keys permanentes en archivos de configuración.
+4. Calcula el hostname exacto: si la Elastic IP fuera `203.0.113.10`, sería
    `203.0.113.10.sslip.io`. El ejemplo es ilustrativo; usa la IP real asignada.
 
-Ejemplo de política IAM para el instance profile (reemplaza bucket, región y
-cuenta). Si el PAT está en otro nombre de secreto, actualiza el ARN:
+Como referencia, la política IAM debe limitar los recursos al bucket y a ese
+secreto (reemplaza los marcadores). Si habilitas cifrado SSE-KMS con una clave
+administrada por el cliente, agrega solo los permisos KMS requeridos:
 
 ```json
 {
@@ -65,7 +126,17 @@ cuenta). Si el PAT está en otro nombre de secreto, actualiza el ARN:
     },
     {
       "Effect": "Allow",
-      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Action": ["s3:GetBucketLocation", "s3:ListBucketMultipartUploads"],
+      "Resource": "arn:aws:s3:::BUCKET"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts"
+      ],
       "Resource": "arn:aws:s3:::BUCKET/sgr/*"
     },
     {
@@ -81,6 +152,21 @@ Si el bucket usa SSE-KMS con una clave administrada por ti, agrega solo los
 permisos KMS requeridos. Mantén la clave de cifrado OpenSSL de los backups en
 un secreto separado, sin permiso `GetSecretValue` para el instance profile.
 
+### 2.4 Verificar conectividad
+
+Conéctate por SSH desde tu IP permitida y ejecuta:
+
+```bash
+curl -4 https://checkip.amazonaws.com
+getent hosts amazonlinux.com
+```
+
+El primer comando debe devolver la IPv4 pública/Elastic IP de la instancia y el
+segundo debe resolver direcciones IP. Si no funciona, revisa en este orden:
+subnet asociada, ruta `0.0.0.0/0 → igw-...`, asignación/Asociación de IP pública,
+Security Group de salida y DNS de la VPC. No abras puertos de base de datos para
+solucionar un problema de conectividad.
+
 ## 3. Conectar e instalar paquetes
 
 Desde tu computador:
@@ -93,25 +179,47 @@ En la instancia:
 
 ```bash
 sudo dnf update -y
-sudo dnf install -y git curl tar gzip openssl gcc pkgconf-pkg-config \
+sudo dnf install -y git tar gzip openssl gcc pkgconf-pkg-config \
   python3.11 python3.11-pip python3.11-devel \
   mariadb105-server mariadb105-devel \
-  httpd mod_ssl php php-fpm php-mysqli php-mbstring php-xml php-zip php-gd
+  httpd mod_ssl php8.5 php8.5-cli php8.5-fpm php8.5-mysqlnd \
+  php8.5-mbstring php8.5-xml php8.5-zip php8.5-gd
 ```
 
+Este paso instala los componentes de sistema operativo, antes de instalar el
+código Python:
+
+| Componente | Paquetes |
+|---|---|
+| Python y compilación de dependencias | `python3.11`, `python3.11-pip`, `python3.11-devel`, `gcc`, `pkgconf-pkg-config` |
+| MariaDB y headers para `mysqlclient` | `mariadb105-server`, `mariadb105-devel` |
+| Servidor web y TLS | `httpd`, `mod_ssl` |
+| PHP de phpMyAdmin | `php8.5`, `php8.5-cli`, `php8.5-fpm`, `php8.5-mysqlnd`, `php8.5-mbstring`, `php8.5-xml`, `php8.5-zip`, `php8.5-gd` |
+| Utilidades de instalación | `git`, `tar`, `gzip`, `openssl`; `curl-minimal` viene con Amazon Linux 2023 |
+
 La aplicación requiere Python 3.10 o superior. Confirma la versión y los
-paquetes antes de continuar:
+paquetes antes de continuar. Apache incluye los módulos de proxy y headers en
+sus paquetes; en Amazon Linux no se usa `a2enmod`:
 
 ```bash
 python3.11 --version
 sudo dnf info mariadb105-server mariadb105-devel
+rpm -q httpd mod_ssl mariadb105-server mariadb105-devel python3.11 \
+  php8.5-fpm php8.5-mysqlnd php8.5-mbstring php8.5-xml php8.5-zip php8.5-gd
+sudo httpd -M | grep -E 'ssl_module|headers_module|rewrite_module|proxy_module|proxy_http_module'
 ```
 
-Si un nombre de paquete no está disponible en la versión/repositorios de tu AMI,
-consulta `dnf search <nombre>` y `dnf provides '*/mysql_config'`; instala el
-paquete de desarrollo MariaDB que provea las cabeceras y `pkg-config` antes de
-ejecutar `pip install`. `mysqlclient` se compila durante la instalación de
-dependencias.
+Amazon Linux 2023 publica los paquetes PHP con nombres versionados. Este ejemplo
+usa la familia `php8.5`; si la versión disponible en tus repositorios cambia,
+elige una versión coherente para todos los paquetes `phpX.Y-*` y comprueba que
+sea compatible con la versión vigente de phpMyAdmin. No instales el paquete
+genérico `curl`: `curl-minimal` ya proporciona el comando `curl` y evita un
+conflicto entre paquetes.
+
+Si un paquete MariaDB no está disponible en los repositorios de tu AMI, consulta
+`dnf search <nombre>` y `dnf provides '*/mysql_config'`; instala el paquete de
+desarrollo MariaDB que provea las cabeceras y `pkg-config` antes de ejecutar
+`pip install`. `mysqlclient` se compila durante la instalación de dependencias.
 
 Instala AWS CLI v2 con el [instalador oficial de AWS](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)
 y configura la región local (esto no guarda credenciales):
@@ -174,32 +282,32 @@ autenticarse con `sgr_user`, nunca con el administrador de MariaDB.
 ## 5. Clonar el repositorio privado por HTTPS
 
 Crea un fine-grained Personal Access Token de GitHub con acceso **solo lectura
-de Contents** al repositorio `100100110100111001101100001/muni-serena`. Guárdalo
+de Contents** al repositorio `danielrestrepo4953/muni-serena-main`. Guárdalo
 como texto simple en AWS Secrets Manager, por ejemplo con nombre
 `sgr/github-read-token`. No lo pongas en la URL de `git clone`, en el historial
 del shell ni en el repositorio.
 
-El siguiente `GIT_ASKPASS` obtiene el token en el momento de autenticación y no
-lo guarda en la configuración de Git:
+El siguiente bloque obtiene el token desde Secrets Manager, crea una
+configuración temporal protegida en `/dev/shm` (RAM) para la autenticación
+HTTPS y la elimina al salir. No pongas el token en la URL ni en el historial:
 
 ```bash
 sudo install -d -o ec2-user -g ec2-user -m 0751 /var/www
-cat > /tmp/sgr-git-askpass <<'EOF'
-#!/bin/sh
-case "$1" in
-  *Username*) printf '%s\n' 'x-access-token' ;;
-  *Password*) aws secretsmanager get-secret-value \
-      --secret-id sgr/github-read-token \
-      --query SecretString --output text ;;
-  *) exit 1 ;;
-esac
-EOF
-chmod 700 /tmp/sgr-git-askpass
-GIT_ASKPASS=/tmp/sgr-git-askpass GIT_TERMINAL_PROMPT=0 \
-  git clone --branch main \
-  https://github.com/100100110100111001101100001/muni-serena.git \
+(
+set -euo pipefail
+umask 077
+AUTH_CONFIG="$(mktemp /dev/shm/sgr-git-auth.XXXXXX)"
+trap 'rm -f "$AUTH_CONFIG"' EXIT
+aws secretsmanager get-secret-value \
+  --secret-id sgr/github-read-token \
+  --query SecretString --output text |
+  python3.11 -c 'import base64,sys; t=sys.stdin.read().strip(); print("[http]\n\textraHeader = Authorization: Basic " + base64.b64encode(("danielrestrepo4953:"+t).encode()).decode())' \
+  > "$AUTH_CONFIG"
+GIT_CONFIG_GLOBAL="$AUTH_CONFIG" GIT_TERMINAL_PROMPT=0 \
+  git -c credential.helper= clone --depth 1 \
+  https://github.com/danielrestrepo4953/muni-serena-main.git \
   /var/www/muni-serena
-rm -f /tmp/sgr-git-askpass
+)
 ```
 
 Si AWS CLI devuelve `AccessDenied`, revisa el instance profile y el nombre/
@@ -215,11 +323,15 @@ source venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 python -m pip check
+python -m pip show Django mysqlclient gunicorn
+venv/bin/gunicorn --version
 ```
 
 `requirements.txt` instala Django, `mysqlclient`, Gunicorn, Argon2, criptografía,
-reportes, Pillow, WebAuthn, TOTP y QR. No instales `requirements-dev.txt` en
-producción: contiene herramientas de auditoría y carga.
+reportes, Pillow, WebAuthn, TOTP y QR. Gunicorn queda instalado dentro de
+`venv`; más adelante `systemd` lo ejecutará como servidor WSGI, no con
+`runserver`. No instales `requirements-dev.txt` en producción: contiene
+herramientas de auditoría y carga.
 
 ## 7. Configurar secretos y producción
 
@@ -540,6 +652,14 @@ python manage.py migrate
 python manage.py createsuperuser
 ```
 
+Si `migrate` falla antes de aplicar cambios con un error `1146` que menciona
+`configurarMetasApp_itemmeta`, y confirmaste que la base está vacía y no proviene
+de un respaldo anterior, ejecuta `python manage.py migrate --skip-checks` una sola
+vez para crear el esquema; después ejecuta `python manage.py check --deploy`.
+No uses `--fake` ni crees tablas manualmente. Si restauraste una base anterior,
+detente y compara primero las entradas de `django_migrations` con las tablas
+existentes: el registro puede no coincidir con el esquema restaurado.
+
 Las migraciones `correspondenciaApp.0004` y `.0005` no requieren limpiar nada en
 una base recién creada. No ejecutes `limpiar_cartas_legacy --apply` en este
 escenario. En una actualización de una base existente, primero toma backup,
@@ -603,7 +723,9 @@ conserva `ProtectSystem=strict` y limita
 `ReadWritePaths` a `media` y `logs`. Django carga `.env` con `python-dotenv`;
 no agregues ese archivo también como `EnvironmentFile` de systemd.
 
-Instala y ajusta la unidad existente:
+Gunicorn ya quedó instalado desde `requirements.txt`. Instala y ajusta la unidad
+`systemd` para mantenerlo activo después de cerrar la sesión SSH y reiniciar la
+EC2:
 
 ```bash
 sudo cp deploy/systemd/sgr.service.example /etc/systemd/system/sgr.service
@@ -611,6 +733,7 @@ sudoedit /etc/systemd/system/sgr.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now sgr.service
 sudo systemctl enable --now httpd php-fpm
+sudo systemctl status mariadb httpd php-fpm sgr --no-pager
 ```
 
 La unidad debe ejecutar como usuario/grupo `sgr` y contener:
