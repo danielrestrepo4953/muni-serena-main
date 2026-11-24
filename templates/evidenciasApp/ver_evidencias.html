@@ -1,0 +1,73 @@
+{% extends 'base.html' %}
+{% block titulo %}Evidencias de actividad | SGR La Serena{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+    <div>
+        <p class="text-uppercase text-muted small fw-semibold mb-1">Detalle de evidencias</p>
+        <h1 class="h3 mb-1">Evidencias de ACT-{{ actividad.pk }}</h1>
+        <p class="text-muted mb-0">{{ actividad.descripcion }}</p>
+    </div>
+    <a href="{% url 'dashboard_evidencias' %}" class="btn btn-outline-secondary">
+        <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Volver a evidencias
+    </a>
+</div>
+
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+        <div class="row g-3 small">
+            <div class="col-12 col-md-4"><strong>Funcionario:</strong> {{ actividad.funcionario.nombre }}</div>
+            <div class="col-12 col-md-4"><strong>Fecha:</strong> {{ actividad.fecha|date:"d/m/Y" }}</div>
+            <div class="col-12 col-md-4"><strong>Código:</strong> <code>{{ actividad.codigo_evidencia }}</code></div>
+            <div class="col-12">
+                <strong>Período:</strong> {{ periodo_asociado.nombre|default:"Sin período" }}
+                {% if programacion_asociada %}
+                · Instancia {{ programacion_asociada.instancia.numero }}
+                ({{ programacion_asociada.inicio_real|default:programacion_asociada.fecha_inicio|date:"d/m/Y" }}
+                – {{ programacion_asociada.cierre_real|default:programacion_asociada.fecha_fin|date:"d/m/Y" }})
+                {% endif %}
+            </div>
+            {% if actividad.compromiso %}<div class="col-12"><strong>Compromiso:</strong> {{ actividad.compromiso }}</div>{% endif %}
+        </div>
+    </div>
+</div>
+
+{% if evidencias %}
+<div class="row g-4">
+    {% for evidencia in evidencias %}
+    <div class="col-12 col-sm-6 col-xl-4">
+        <article class="card h-100 shadow-sm">
+            {% if evidencia.es_imagen %}
+            <a href="{{ evidencia.archivo.url }}" target="_blank" rel="noopener" aria-label="Abrir imagen {{ evidencia.archivo.name }}">
+                <img src="{{ evidencia.archivo.url }}" class="card-img-top sgr-evidence-img" alt="Evidencia de ACT-{{ actividad.pk }}">
+            </a>
+            {% else %}
+            <div class="d-flex flex-column justify-content-center align-items-center bg-light text-secondary sgr-evidence-placeholder">
+                {% if evidencia.extension == 'PDF' %}
+                <i class="bi bi-file-earmark-pdf sgr-file-icon" aria-hidden="true"></i>
+                {% elif evidencia.extension == 'XLS' or evidencia.extension == 'XLSX' %}
+                <i class="bi bi-file-earmark-spreadsheet sgr-file-icon" aria-hidden="true"></i>
+                {% elif evidencia.extension == 'DOC' or evidencia.extension == 'DOCX' %}
+                <i class="bi bi-file-earmark-word sgr-file-icon" aria-hidden="true"></i>
+                {% else %}
+                <i class="bi bi-file-earmark-text sgr-file-icon" aria-hidden="true"></i>
+                {% endif %}
+                <span class="small mt-2">{{ evidencia.extension }}</span>
+            </div>
+            {% endif %}
+            <div class="card-body d-flex flex-column">
+                <p class="card-text small text-muted text-truncate" title="{{ evidencia.archivo.name }}">{{ evidencia.archivo.name }}</p>
+                <p class="small text-muted mb-3">Subida el {{ evidencia.subido_en|date:"d/m/Y H:i" }}</p>
+                <a href="{{ evidencia.archivo.url }}" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm mt-auto">
+                    <i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>Ver archivo
+                </a>
+            </div>
+        </article>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="alert alert-light border text-center" role="status">
+    Esta actividad no tiene evidencias adjuntas.
+</div>
+{% endif %}
+{% endblock %}

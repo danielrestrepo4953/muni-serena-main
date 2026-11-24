@@ -1,0 +1,57 @@
+{% if 'edit' in nav_actions.agenda or 'create' in nav_actions.evidencias %}
+<div class="d-flex justify-content-between align-items-start mt-3 pt-2 border-top">
+    {% if 'edit' in nav_actions.agenda %}
+        {% if task.estados_disponibles %}
+        <form action="{% url 'cambiar_estado' task.id %}" method="POST" class="w-100 me-2"{% if vista == 'tabla' %} data-tabla-estado{% endif %}>
+            {% csrf_token %}
+            {% if vista == 'tabla' %}<input type="hidden" name="vista" value="tabla">{% endif %}
+            <div class="input-group input-group-sm">
+                <select name="estado" class="form-select form-select-sm sgr-width-auto" aria-label="Cambiar estado del compromiso">
+                    <option value="" selected disabled>Mover a...</option>
+                    {% for estado in task.estados_disponibles %}<option value="{{ estado }}">Mover a {{ estado }}</option>{% endfor %}
+                </select>
+                <button type="submit" class="btn btn-sm btn-outline-dark" title="Aplicar el estado elegido" aria-label="Aplicar el estado elegido">
+                    <i class="bi bi-arrow-right-circle" aria-hidden="true"></i> Mover
+                </button>
+            </div>
+            <input type="text" name="observacion" class="form-control form-control-sm mt-1" placeholder="Observación de avance (opcional)" aria-label="Observación de avance">
+            {% if vista != 'tabla' %}
+            <button type="button" class="btn btn-link btn-sm p-0 mt-1 text-secondary kanban-drag-handle" title="Arrastrar compromiso" aria-label="Arrastrar compromiso">
+                <i class="bi bi-grip-vertical" aria-hidden="true"></i> <span>Arrastrar</span>
+            </button>
+            {% endif %}
+        </form>
+        {% else %}
+        <span class="badge text-bg-success"><i class="bi bi-check2-circle" aria-hidden="true"></i> Etapa final alcanzada</span>
+        {% endif %}
+    {% else %}
+    <span class="small text-muted">Solo lectura</span>
+    {% endif %}
+    <div class="d-flex align-items-center gap-2">
+        {% if 'create' in nav_actions.evidencias %}
+        <button type="button" class="btn btn-sm btn-outline-warning" title="Agregar evidencia al compromiso" aria-label="Agregar evidencia al compromiso COMP-{{ task.pk }}"
+                data-modal-url="{% url 'subir_evidencia' %}?compromiso={{ task.id }}&volver=agenda" data-modal-title="Agregar evidencia a COMP-{{ task.pk }}">
+            <i class="bi bi-camera" aria-hidden="true"></i>
+            <span class="d-none d-sm-inline">Evidencia</span>
+        </button>
+        {% endif %}
+        {% if 'view' in nav_actions.actividades %}
+        <button type="button" class="btn btn-link btn-sm p-0 text-success text-decoration-none" title="Actividades del compromiso" aria-label="Ver actividades del compromiso"
+                data-modal-url="{% url 'compromisos_actividades' task.id %}" data-modal-title="Actividades del compromiso COMP-{{ task.pk }}">
+            <i class="bi bi-list-check" aria-hidden="true"></i>
+            <span class="badge text-bg-light border">{{ task.actividades_app.all|length }}</span>
+        </button>
+        {% endif %}
+        {% if 'edit' in nav_actions.agenda %}
+        <button type="button" class="btn btn-link btn-sm p-0 text-primary text-decoration-none" title="Editar" aria-label="Editar"
+                data-modal-url="{% url 'editar_compromiso' task.id %}" data-modal-title="Editar compromiso"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>
+        {% endif %}
+        {% if 'delete' in nav_actions.agenda %}
+        <form action="{% url 'eliminar_compromiso' task.id %}" method="post" class="d-inline" data-confirm="¿Desea eliminar este compromiso?" data-ajax-delete>
+            {% csrf_token %}
+            <button type="submit" class="btn btn-link btn-sm p-0 text-danger text-decoration-none" title="Eliminar" aria-label="Eliminar"><i class="bi bi-trash" aria-hidden="true"></i></button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+{% endif %}

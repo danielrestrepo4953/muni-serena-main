@@ -1,0 +1,50 @@
+<div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead class="table-light">
+            <tr>
+                <th>Usuario</th>
+                <th>Código institucional</th>
+                <th>RUT</th>
+                <th>Correo</th>
+                <th>Roles</th>
+                <th>Delegación</th>
+                <th>Correo verificado</th>
+                <th>Estado</th>
+                {% if 'edit' in nav_actions.usuarios or 'delete' in nav_actions.usuarios %}<th>Acciones</th>{% endif %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for cuenta in cuentas %}
+            <tr data-row>
+                <td class="fw-semibold">
+                    {{ cuenta.get_username }}
+                </td>
+                <td><code class="small">{{ cuenta.security_profile.codigo_funcionario|default:"—" }}</code></td>
+                <td>{{ cuenta.security_profile.rut|default:"—" }}</td>
+                <td>{{ cuenta.email|default:"—" }}</td>
+                <td>
+                    {% for asignacion in cuenta.asignaciones_roles.all %}<span class="badge text-bg-light border me-1">{{ asignacion.rol.nombre }}</span>{% empty %}<span class="text-muted">Sin rol</span>{% endfor %}
+                </td>
+                <td>{{ cuenta.security_profile.delegacion.nombre|default:"—" }}</td>
+                <td>
+                    {% if cuenta.security_profile.correo_verificado %}<span class="badge text-bg-success">Verificado</span>{% else %}<span class="badge text-bg-warning">Pendiente</span>{% endif %}
+                </td>
+                <td>
+                    {% if cuenta.is_active %}<span class="badge text-bg-success">Activa</span>{% else %}<span class="badge text-bg-danger">Inactiva</span>{% endif %}
+                </td>
+                {% if 'edit' in nav_actions.usuarios or 'delete' in nav_actions.usuarios %}
+                <td class="text-nowrap">
+                    {% if 'edit' in nav_actions.usuarios %}<button type="button" class="btn btn-sm btn-outline-primary" data-modal-url="{% url 'editar_cuenta' cuenta.pk %}" data-modal-title="Editar cuenta" title="Editar" aria-label="Editar"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>{% endif %}
+                    {% if 'delete' in nav_actions.usuarios %}<form class="d-inline" method="post" action="{% url 'eliminar_cuenta' cuenta.pk %}" data-confirm="¿Eliminar la cuenta {{ cuenta.get_username }}?" data-ajax-delete>
+                        {% csrf_token %}
+                        <button class="btn btn-sm btn-outline-danger" type="submit" title="Eliminar" aria-label="Eliminar"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                    </form>{% endif %}
+                </td>
+                {% endif %}
+            </tr>
+            {% empty %}
+            <tr><td colspan="{% if 'edit' in nav_actions.usuarios or 'delete' in nav_actions.usuarios %}9{% else %}8{% endif %}" class="text-center text-muted py-4">No hay cuentas que coincidan con la búsqueda.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

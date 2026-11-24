@@ -1,0 +1,14 @@
+{% for registro in registros %}
+<tr>
+    <td class="text-nowrap">{{ registro.fecha }}</td>
+    <td class="text-nowrap"><code>{{ registro.hora }}</code></td>
+    <td>{{ registro.usuario }}</td>
+    <td>{{ registro.evento }}</td>
+    <td><span class="badge bg-light text-dark border">{{ registro.identificador }}</span></td>
+    <td>{{ registro.ip|default:'-' }}</td>
+    <td class="text-muted">{{ registro.valor_antiguo }}</td>
+    <td class="fw-semibold">{{ registro.valor_nuevo }}</td>
+</tr>
+{% empty %}
+<tr class="auditoria-vacio"><td colspan="8" class="text-center text-muted py-4">No hay registros para mostrar.</td></tr>
+{% endfor %}

@@ -1,0 +1,15 @@
+{% if page_obj.paginator.num_pages > 1 %}
+<nav class="sgr-paginador justify-content-end mb-2" aria-label="Paginación de la columna">
+    {% if page_obj.has_previous %}
+    <a class="sgr-chip" href="?{% if filtro_query %}{{ filtro_query }}&amp;{% endif %}page_{{ clave }}={{ page_obj.previous_page_number }}" aria-label="Página anterior">&laquo;</a>
+    {% else %}
+    <span class="sgr-chip is-disabled" aria-hidden="true">&laquo;</span>
+    {% endif %}
+    <span class="sgr-chip is-active" aria-current="page">{{ page_obj.number }}/{{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}
+    <a class="sgr-chip" href="?{% if filtro_query %}{{ filtro_query }}&amp;{% endif %}page_{{ clave }}={{ page_obj.next_page_number }}" aria-label="Página siguiente">&raquo;</a>
+    {% else %}
+    <span class="sgr-chip is-disabled" aria-hidden="true">&raquo;</span>
+    {% endif %}
+</nav>
+{% endif %}

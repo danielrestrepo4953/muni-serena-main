@@ -1,0 +1,171 @@
+{% extends 'base.html' %}
+
+{% block titulo %}{{ titulo }} | SGR La Serena{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">{{ titulo }}</h1>
+        <p class="text-muted mb-0">Completa los datos de la carta y su plazo de respuesta.</p>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-body">
+        <form
+            method="post"
+            enctype="multipart/form-data"
+            novalidate
+            data-carta-form
+            data-original-compromiso-id="{{ compromiso_original_id }}"
+            data-original-compromiso-automatico="{{ compromiso_original_automatico|yesno:'true,false' }}"
+            data-original-territorio-id="{{ territorio_original_id }}"
+        >
+            {% csrf_token %}
+            <input type="hidden" name="confirmar_eliminacion_compromiso_auto" value="">
+            {{ form.plazo_fuente }}
+            {% if form.non_field_errors %}
+            <div id="sgr-form-errors" class="d-none" aria-live="polite">
+                {% for error in form.non_field_errors %}<p data-kind="error">{{ error }}</p>{% endfor %}
+            </div>
+            {% endif %}
+
+            <div class="row g-3">
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="{{ form.fecha_recepcion.id_for_label }}">Fecha de recepción <span class="text-danger">*</span></label>
+                    {{ form.fecha_recepcion }}
+                    {% for error in form.fecha_recepcion.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="{{ form.dias_plazo.id_for_label }}">Plazo (días) <span class="text-danger">*</span></label>
+                    {{ form.dias_plazo }}
+                    {% for error in form.dias_plazo.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="{{ form.dirigida_a.id_for_label }}">Dirigida a <span class="text-danger">*</span></label>
+                    {{ form.dirigida_a }}
+                    {% for error in form.dirigida_a.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="numero-carta">N° de carta</label>
+                    <input
+                        id="numero-carta"
+                        class="form-control"
+                        value="{% if form.instance.pk %}{{ form.instance.pk }}{% else %}Se asignará al guardar{% endif %}"
+                        disabled
+                    >
+                </div>
+            </div>
+
+            <div class="row g-3 mb-3">
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="{{ form.fono_contacto.id_for_label }}">Fono de contacto</label>
+                    {{ form.fono_contacto }}
+                    {% for error in form.fono_contacto.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="{{ form.fecha_actividad.id_for_label }}">Fecha de la actividad</label>
+                    {{ form.fecha_actividad }}
+                    {% for error in form.fecha_actividad.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="{{ form.encargado_seguimiento.id_for_label }}">Encargado de seguimiento</label>
+                    {{ form.encargado_seguimiento }}
+                    {% for error in form.encargado_seguimiento.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="{{ form.unidad.id_for_label }}">Unidad</label>
+                    {{ form.unidad }}
+                    {% for error in form.unidad.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="{{ form.pronunciamiento.id_for_label }}">Pronunciamiento</label>
+                    {{ form.pronunciamiento }}
+                    {% for error in form.pronunciamiento.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="{{ form.derivada_a.id_for_label }}">Derivada a</label>
+                    {{ form.derivada_a }}
+                    {% for error in form.derivada_a.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="{{ form.estatus.id_for_label }}">Estatus</label>
+                    {{ form.estatus }}
+                    {% for error in form.estatus.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label" for="{{ form.observacion.id_for_label }}">Observación</label>
+                {{ form.observacion }}
+                {% for error in form.observacion.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label" for="{{ form.remitente.id_for_label }}">Remitente <span class="text-danger">*</span></label>
+                {{ form.remitente }}
+                {% for error in form.remitente.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label" for="{{ form.asunto.id_for_label }}">Asunto <span class="text-danger">*</span></label>
+                {{ form.asunto }}
+                {% for error in form.asunto.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+            </div>
+
+            <div class="row g-3">
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="{{ form.territorio.id_for_label }}">
+                        Territorio asignado al responsable
+                    </label>
+                    {{ form.territorio }}
+                    {% for error in form.territorio.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-md-8">
+                    <label class="form-label" for="{{ form.compromiso.id_for_label }}">Compromiso asociado</label>
+                    {{ form.compromiso }}
+                    {% if mostrar_compromiso_automatico %}
+                    <div class="form-text">Este compromiso fue creado automáticamente para la carta.</div>
+                    {% endif %}
+                    <div class="form-text">{{ form.compromiso.help_text }}</div>
+                    {% for error in form.compromiso.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="{{ form.estado.id_for_label }}">Estado <span class="text-danger">*</span></label>
+                    {{ form.estado }}
+                    {% for error in form.estado.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="{{ form.responsable.id_for_label }}">Responsable <span class="text-danger">*</span></label>
+                    {{ form.responsable }}
+                    {% for error in form.responsable.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+            </div>
+
+            <div class="row g-3">
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="{{ form.fecha_respuesta.id_for_label }}">Fecha objetivo de respuesta</label>
+                    {{ form.fecha_respuesta }}
+                    <div class="form-text">Se sincroniza con el plazo; al cambiar uno, se recalcula el otro.</div>
+                    {% for error in form.fecha_respuesta.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="{{ form.archivo.id_for_label }}">Adjunto</label>
+                    {{ form.archivo }}
+                    {% for error in form.archivo.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+            </div>
+
+            <div class="d-flex flex-column flex-sm-row justify-content-end gap-2 mt-4">
+                <a class="btn btn-outline-secondary" href="{% url 'lista_cartas' %}">Cancelar</a>
+                <button type="submit" class="btn btn-primary">Guardar carta</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{% load static %}
+<script src="{% static 'correspondenciaApp/carta-form.js' %}"></script>
+{% endblock %}

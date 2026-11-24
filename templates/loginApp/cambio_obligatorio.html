@@ -1,0 +1,115 @@
+{% extends 'base.html' %}
+{% block titulo %}Define tu nueva contraseña | SGR{% endblock %}
+{% block contenido %}
+<main class="row justify-content-center py-4">
+    <section class="col-12 col-lg-8">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body p-4 p-md-5">
+                <p class="text-uppercase text-muted small fw-semibold mb-1">Seguridad de la cuenta</p>
+                <h1 class="h3 mb-2">Define tu nueva contraseña</h1>
+                <p class="text-muted mb-4">
+                    Tu cuenta tiene una contraseña temporal. Verifica el código de 6 dígitos
+                    enviado a tu correo y luego crea tu contraseña definitiva. La sesión se mantiene abierta.
+                </p>
+
+                <ul class="nav nav-tabs mb-4" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link {% if not verificado %}active{% endif %}" id="tab-codigo"
+                                data-bs-toggle="tab" data-bs-target="#paso-codigo" type="button"
+                                role="tab" aria-controls="paso-codigo" aria-selected="{% if not verificado %}true{% else %}false{% endif %}">
+                            1. Código de correo
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link {% if verificado %}active{% endif %}" id="tab-clave"
+                                data-bs-toggle="tab" data-bs-target="#paso-clave" type="button"
+                                role="tab" aria-controls="paso-clave" aria-selected="{% if verificado %}true{% else %}false{% endif %}"
+                                {% if not verificado %}disabled{% endif %}>
+                            2. Nueva contraseña
+                        </button>
+                    </li>
+                </ul>
+
+                <div class="tab-content">
+                    <div class="tab-pane fade {% if not verificado %}show active{% endif %}" id="paso-codigo" role="tabpanel" aria-labelledby="tab-codigo">
+                        <form method="post" action="{% url 'cambio_obligatorio' %}" id="form-codigo" novalidate>
+                            {% csrf_token %}
+                            <input type="hidden" name="accion" value="verificar">
+                            <div class="mb-3">
+                                <label class="form-label" for="{{ codigo_form.code.id_for_label }}">{{ codigo_form.code.label }}</label>
+                                {{ codigo_form.code }}
+                                {% for error in codigo_form.code.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                            </div>
+                            <div id="codigo-error" class="alert alert-danger d-none" role="alert"></div>
+                            <div class="d-flex flex-wrap gap-2">
+                                <button type="submit" class="btn btn-primary">Verificar código</button>
+                            </div>
+                        </form>
+                        <form method="post" action="{% url 'cambio_obligatorio' %}" class="mt-3">
+                            {% csrf_token %}
+                            <input type="hidden" name="accion" value="reenviar">
+                            <button type="submit" class="btn btn-link p-0">Reenviar código</button>
+                        </form>
+                    </div>
+
+                    <div class="tab-pane fade {% if verificado %}show active{% endif %}" id="paso-clave" role="tabpanel" aria-labelledby="tab-clave">
+                        <form method="post" action="{% url 'cambio_obligatorio' %}" novalidate>
+                            {% csrf_token %}
+                            <input type="hidden" name="accion" value="guardar">
+                            {% for field in clave_form %}
+                            <div class="mb-3">
+                                <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                {{ field }}
+                                {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                                {% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                            </div>
+                            {% endfor %}
+                            {% for error in clave_form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endfor %}
+                            <button type="submit" class="btn btn-primary">Guardar nueva contraseña</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+</main>
+{% endblock %}
+
+{% block extra_js %}
+<script nonce="{{ request.csp_nonce }}">
+(function () {
+    'use strict';
+    var form = document.getElementById('form-codigo');
+    var errorBox = document.getElementById('codigo-error');
+    var tabClave = document.getElementById('tab-clave');
+    if (!form || !tabClave) return;
+
+    form.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        if (errorBox) { errorBox.classList.add('d-none'); errorBox.textContent = ''; }
+        try {
+            var response = await fetch(form.action, {
+                method: 'POST',
+                headers: {'X-Requested-With': 'XMLHttpRequest'},
+                body: new FormData(form),
+                credentials: 'same-origin'
+            });
+            var data = await response.json().catch(function () { return {}; });
+            if (response.ok && data.ok) {
+                tabClave.disabled = false;
+                var tab = bootstrap.Tab.getOrCreateInstance(tabClave);
+                tab.show();
+                return;
+            }
+            var mensaje = 'Código inválido o vencido. Revisa el código e inténtalo de nuevo.';
+            if (data.errors && data.errors.code) {
+                mensaje = data.errors.code.map(function (item) { return item.message; }).join(' ');
+            }
+            if (errorBox) { errorBox.textContent = mensaje; errorBox.classList.remove('d-none'); }
+        } catch (error) {
+            if (errorBox) { errorBox.textContent = 'No se pudo verificar el código. Inténtalo nuevamente.'; errorBox.classList.remove('d-none'); }
+        }
+    });
+})();
+</script>
+{% endblock %}

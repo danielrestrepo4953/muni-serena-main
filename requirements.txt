@@ -1,0 +1,18 @@
+# Dependencias del proyecto SGR La Serena
+# Versiones fijadas para despliegues reproducibles (OWASP A03:2025).
+# En la instancia EC2 (Linux) mysqlclient necesita antes:
+#   sudo apt install python3-dev default-libmysqlclient-dev build-essential pkg-config
+# Tras cambiar una versión: pip install -r requirements.txt && ejecutar la suite.
+
+Django==5.2.18
+python-dotenv==1.2.4
+cryptography==50.0.2       # cifrado reversible de campos sensibles (Fernet)
+argon2-cffi==25.1.0        # hashing Argon2id para contraseñas (OWASP A07)
+openpyxl==3.1.5            # exportación de reportes a Excel (.xlsx)
+reportlab==5.1.0           # exportación de informes a PDF
+Pillow==13.0.0             # validación del contenido real de las imágenes de evidencia
+mysqlclient==2.3.2         # conector MySQL/MariaDB para producción
+gunicorn==27.0.1           # servidor WSGI para EC2 (Linux)
+webauthn==3.0.1            # passkeys / WebAuthn (login sin contraseña)
+pyotp==2.9.0              # TOTP para autenticación en dos pasos
+qrcode==8.2               # QR de configuración 2FA (usa Pillow)

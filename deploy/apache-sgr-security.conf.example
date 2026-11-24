@@ -1,0 +1,42 @@
+# Endurecimiento Apache para SGR La Serena
+# Copiar como /etc/httpd/conf.d/sgr-security.conf y ajustar IP/dominio.
+# No reemplaza el vhost TLS existente: añade las directivas que faltan.
+
+TraceEnable off
+ServerTokens Prod
+ServerSignature Off
+
+# 1) Redirigir todo HTTP a HTTPS.
+<VirtualHost *:80>
+    ServerName 34.232.97.236.sslip.io
+    ServerAlias 34.232.97.236
+    Redirect permanent / https://34.232.97.236.sslip.io/
+</VirtualHost>
+
+# 2) En el <VirtualHost *:443> existente (sgr-ssl.conf) añadir:
+#    RequestHeader set X-Forwarded-Proto "https"
+#    # El cliente no debe poder fijar su propia IP: Apache sobrescribe XFF.
+#    ProxyAddHeaders Off
+#    RequestHeader set X-Forwarded-For "%{REMOTE_ADDR}s"
+#    ProxyPreserveHost On
+#    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+#    SSLProtocol -all +TLSv1.2 +TLSv1.3
+#
+# 3) Restringir phpMyAdmin (editar también /etc/httpd/conf.d/phpMyAdmin.conf).
+#    Si no se usa, dejar Require all denied.
+<Location /phpmyadmin>
+    Require ip 127.0.0.1
+    # Require ip 203.0.113.10
+</Location>
+
+# 4) Evitar listados de directorios en estáticos y MEDIA.
+<Directory /var/www/muni-serena/staticfiles>
+    Options -Indexes
+</Directory>
+<Directory /var/www/muni-serena/media>
+    Options -Indexes
+    Require all denied
+</Directory>
+
+# 5) El MEDIA se sirve por Django (/media/<path>) para validar sesión y
+#    delegación. No agregar un Alias /media/ público que lo omita.

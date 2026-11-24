@@ -1,0 +1,16 @@
+{% comment %}
+Barra de acciones reutilizable para los listados (Evaluación Sumativa 2).
+
+Expone crear cuando el módulo tiene una ruta real y el buscador con envío
+automático del parámetro GET "q". Edición y borrado pertenecen a cada registro.
+{% endcomment %}
+<form method="get" class="sgr-search-form mb-4" role="search" data-smart-search>
+    {% if preservar_vista %}<input type="hidden" name="vista" value="{{ vista_actual }}">{% endif %}
+    <label class="visually-hidden" for="sgr-search-{{ entidad|slugify }}">Buscar{% if entidad %} en {{ entidad }}{% endif %}</label>
+    <input type="search" id="sgr-search-{{ entidad|slugify }}" name="q" value="{{ q|default:'' }}"
+           class="form-control sgr-search-input"
+           placeholder="{% if search_placeholder %}{{ search_placeholder }}{% else %}Buscar{% if entidad %} en {{ entidad }}{% endif %}{% endif %}"
+           autocomplete="off" spellcheck="false">
+    <span class="visually-hidden" data-search-status aria-live="polite"></span>
+    <div class="small text-muted mt-1" data-search-feedback role="status" aria-live="polite"></div>
+</form>

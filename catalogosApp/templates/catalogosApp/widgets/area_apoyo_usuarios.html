@@ -1,0 +1,14 @@
+<div{% if widget.attrs.id %} id="{{ widget.attrs.id }}"{% endif %} data-area-apoyo-users>
+    <label class="form-label mt-2" for="{{ widget.attrs.id }}-buscar">Buscar usuario por nombre de usuario</label>
+    <input type="search" id="{{ widget.attrs.id }}-buscar" class="form-control mb-2"
+           placeholder="Escribe un nombre de usuario..." autocomplete="off"
+           data-area-apoyo-user-search>
+    <div class="area-apoyo-usuarios-lista" aria-label="Usuarios del área de apoyo">
+        {% for group, options, index in widget.optgroups %}
+            {% for option in options %}
+                {% include option.template_name with widget=option %}
+            {% endfor %}
+        {% endfor %}
+    </div>
+    <div class="form-text" data-area-apoyo-user-empty hidden>No hay usuarios que coincidan con la búsqueda.</div>
+</div>

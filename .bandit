@@ -1,0 +1,5 @@
+# B105/B106 marcan contraseñas de fixtures de prueba y de las cuentas demo.
+# No son secretos reales: las credenciales operativas viven en .env (fuera de Git).
+skips:
+  - B105
+  - B106

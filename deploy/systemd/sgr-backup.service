@@ -1,0 +1,13 @@
+[Unit]
+Description=Respaldo diario SGR La Serena
+After=network-online.target mariadb.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ec2-user
+Group=ec2-user
+EnvironmentFile=-/etc/sgr-backup.env
+ExecStart=/var/www/muni-serena/scripts/backup_sgr.sh
+Nice=10
+IOSchedulingClass=best-effort

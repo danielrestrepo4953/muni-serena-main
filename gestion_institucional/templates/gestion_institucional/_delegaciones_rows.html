@@ -1,0 +1,36 @@
+{% for del in delegaciones %}
+<tr>
+    <td><code class="small">{{ del.codigo|default:"—" }}</code></td>
+    <td class="sgr-delegacion-columna">
+        <span class="d-inline-block rounded-circle me-2 sgr-dot-14" data-color="{{ del.color|default:'#0d6efd' }}" aria-hidden="true"></span>
+        <strong>{{ del.nombre }}</strong>
+    </td>
+    <td>{{ del.comuna }}</td>
+    <td><span class="badge" data-color="{{ del.color|default:'#c62828' }}">{{ del.tipo }}</span></td>
+    <td>{{ del.direccion }}</td>
+    <td>{{ del.nombre_delegado|default:"—" }}</td>
+    <td>
+        {% if del.activo %}<span class="badge text-bg-success">Activa</span>{% else %}<span class="badge text-bg-secondary">Inactiva</span>{% endif %}
+    </td>
+    {% if 'edit' in nav_actions.delegaciones or 'delete' in nav_actions.delegaciones %}
+    <td class="text-nowrap">
+        {% if 'edit' in nav_actions.delegaciones %}<button type="button" class="btn btn-sm btn-outline-primary" data-modal-url="{% url 'editar_delegacion' del.pk %}" data-modal-title="Editar delegación" title="Editar" aria-label="Editar"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>{% endif %}
+        {% if 'delete' in nav_actions.delegaciones %}
+            {% if del.activo %}
+            <form class="d-inline" method="post" action="{% url 'desactivar_delegacion' del.pk %}" data-confirm="¿Desea desactivar la delegación {{ del.nombre }}?" data-ajax-delete>
+                {% csrf_token %}
+                <button class="btn btn-sm btn-outline-warning" type="submit" title="Desactivar" aria-label="Desactivar"><i class="bi bi-x-circle" aria-hidden="true"></i></button>
+            </form>
+            {% else %}
+            <form class="d-inline" method="post" action="{% url 'activar_delegacion' del.pk %}">
+                {% csrf_token %}
+                <button class="btn btn-sm btn-outline-success" type="submit" title="Activar" aria-label="Activar"><i class="bi bi-check-circle" aria-hidden="true"></i></button>
+            </form>
+            {% endif %}
+        {% endif %}
+    </td>
+    {% endif %}
+</tr>
+{% empty %}
+<tr><td colspan="8" class="text-center text-muted py-4">No se encontraron delegaciones.</td></tr>
+{% endfor %}

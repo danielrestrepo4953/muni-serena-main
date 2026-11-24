@@ -1,0 +1,19 @@
+<tr data-row="vecino-{{ vecino.pk }}">
+    <td class="fw-semibold">{{ vecino.nombre }}</td>
+    <td>{{ vecino.rut }}</td>
+    <td>{{ vecino.direccion }}</td>
+    <td>{{ vecino.telefono }}</td>
+    <td><span class="badge text-bg-light border">{{ vecino.territorio.nombre }}</span></td>
+    <td><span class="badge {% if vecino.estado %}text-bg-success{% else %}text-bg-danger{% endif %}">{% if vecino.estado %}Activo{% else %}Inactivo{% endif %}</span></td>
+    {% if 'edit' in nav_actions.vecinos or 'delete' in nav_actions.vecinos %}
+    <td class="text-nowrap">
+        {% if 'edit' in nav_actions.vecinos %}<button type="button" class="btn btn-sm btn-outline-primary" data-modal-url="{% url 'editar_vecino' vecino.pk %}" data-modal-title="Editar vecino" title="Editar" aria-label="Editar vecino {{ vecino.nombre }}"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>{% endif %}
+        {% if 'delete' in nav_actions.vecinos %}
+        <form class="d-inline" method="post" action="{% url 'eliminar_vecino' vecino.pk %}" data-confirm="¿Eliminar el vecino {{ vecino.nombre }}?" data-ajax-delete>
+            {% csrf_token %}
+            <button class="btn btn-sm btn-outline-danger" type="submit" title="Eliminar" aria-label="Eliminar vecino {{ vecino.nombre }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+        </form>
+        {% endif %}
+    </td>
+    {% endif %}
+</tr>

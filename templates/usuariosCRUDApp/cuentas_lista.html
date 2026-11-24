@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Cuentas de acceso | SGR La Serena{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">Cuentas de acceso</h1>
+        <p class="text-muted mb-0">Cuentas de login, roles asignados y estado de verificación.</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-3">
+        <a class="btn btn-outline-primary" href="{% url 'exportar_cuentas' %}{% if q %}?q={{ q }}{% endif %}">Exportar a Excel</a>
+        {% if 'create' in nav_actions.usuarios %}
+        <button type="button" class="btn btn-primary" data-modal-url="{% url 'crear_cuenta' %}" data-modal-title="Crear cuenta de acceso">Crear cuenta</button>
+        {% endif %}
+    </div>
+</div>
+
+<form method="get" action="{% url 'cuentas_lista' %}" class="sgr-search-form mb-4" role="search" data-ajax-search data-search-target="#cuentas-tabla">
+    <label for="buscar-cuenta" class="visually-hidden">Buscar cuenta</label>
+    <input id="buscar-cuenta" class="form-control sgr-search-input" type="search" name="q" value="{{ q }}" placeholder="Usuario, correo o nombre" autocomplete="off" spellcheck="false">
+</form>
+
+<div id="cuentas-tabla" data-ajax-target>
+    {% include 'usuariosCRUDApp/_cuentas_tabla.html' %}
+</div>
+{% endblock %}

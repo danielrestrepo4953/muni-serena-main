@@ -1,0 +1,115 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Nueva atención | SGR La Serena{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">{% if es_edicion %}Editar atención ciudadana{% else %}Ingresar atención ciudadana{% endif %}</h1>
+        <p class="text-muted mb-0">Completa el solicitante, el tipo y la sub atención.</p>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-body">
+        <form method="post" novalidate id="atencion-form">
+            {% csrf_token %}
+            {% if form.non_field_errors %}
+            <div class="alert alert-danger py-2" role="alert">
+                <ul class="mb-0 ps-3">{% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}</ul>
+            </div>
+            {% endif %}
+
+            <div class="mb-3">
+                <label class="form-label" for="{{ form.solicitante.id_for_label }}">Solicitante <span class="text-danger">*</span></label>
+                {{ form.solicitante }}
+                {% for error in form.solicitante.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+            </div>
+
+            <div class="row g-3">
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="{{ form.tipo.id_for_label }}">Tipo de atención <span class="text-danger">*</span></label>
+                    {{ form.tipo }}
+                    {% for error in form.tipo.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="{{ form.subatencion.id_for_label }}">Sub atención <span class="text-danger">*</span></label>
+                    <select name="subatencion" id="{{ form.subatencion.id_for_label }}" class="form-select">
+                        <option value="">Seleccione una sub atención</option>
+                        {% for sub in subatenciones_activas %}
+                        <option value="{{ sub.pk }}" data-tipo="{{ sub.tipo_atencion_id }}" {% if form.subatencion.value|stringformat:"s" == sub.pk|stringformat:"s" %}selected{% endif %}>{{ sub.nombre }}</option>
+                        {% endfor %}
+                    </select>
+                    {% for error in form.subatencion.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label" for="{{ form.descripcion.id_for_label }}">Descripción <span class="text-danger">*</span></label>
+                {{ form.descripcion }}
+                {% for error in form.descripcion.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+            </div>
+
+            {% if delegacion_fija %}
+            <div class="mb-3">
+                <label class="form-label">Delegación</label>
+                <input class="form-control" value="{{ delegacion_fija.nombre }} ({{ delegacion_fija.codigo }})" disabled>
+            </div>
+            {% else %}
+            <div class="mb-3">
+                <label class="form-label" for="{{ form.delegacion.id_for_label }}">Delegación <span class="text-danger">*</span></label>
+                {{ form.delegacion }}
+                {% for error in form.delegacion.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+            </div>
+            {% endif %}
+
+            <div class="mb-3">
+                <label class="form-label">Responsable</label>
+                <input class="form-control" value="{{ request.user.get_full_name|default:request.user.username }}" disabled>
+                <div class="form-text">Se registra automáticamente con la cuenta en sesión.</div>
+            </div>
+
+            <div class="d-flex flex-column flex-sm-row justify-content-end gap-2 mt-4">
+                <a class="btn btn-outline-secondary" href="{% url 'lista_atenciones' %}">Cancelar</a>
+                <button type="submit" class="btn btn-primary">{% if es_edicion %}Guardar cambios{% else %}Guardar atención{% endif %}</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script nonce="{{ request.csp_nonce }}">
+(function () {
+    const tipoSel = document.getElementById('{{ form.tipo.id_for_label }}');
+    const subSel = document.getElementById('{{ form.subatencion.id_for_label }}');
+    const form = document.getElementById('atencion-form');
+
+    function filtrarSubatenciones() {
+        const tipoId = tipoSel ? tipoSel.value : '';
+        if (!subSel) return;
+        for (const opt of subSel.options) {
+            if (!opt.value) continue;
+            opt.hidden = !!tipoId && opt.dataset.tipo !== tipoId;
+        }
+        const actual = subSel.options[subSel.selectedIndex];
+        if (actual && actual.value && actual.dataset.tipo !== tipoId) {
+            subSel.value = '';
+        }
+        subSel.disabled = !tipoId;
+    }
+
+    if (tipoSel) {
+        tipoSel.addEventListener('change', filtrarSubatenciones);
+    }
+    filtrarSubatenciones();
+
+    if (form) {
+        form.addEventListener('submit', function () {
+            const btn = form.querySelector('button[type="submit"]');
+            if (btn) btn.disabled = true;
+        });
+    }
+})();
+</script>
+{% endblock %}

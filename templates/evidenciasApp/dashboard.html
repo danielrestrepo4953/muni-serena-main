@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block titulo %}Evidencias por validar | SGR La Serena{% endblock %}
+
+{% block contenido %}
+<style nonce="{{ request.csp_nonce }}">
+    .evidencias-header {
+        border-left: 5px solid var(--sgr-red);
+    }
+
+    .evidencia-card {
+        border: 2px solid #dee2e6;
+        transition: border-color 0.2s ease, background-color 0.2s ease;
+    }
+
+    .evidencia-card.estado-aceptada {
+        border-color: #198754;
+        background-color: #f0fff7;
+    }
+
+    .evidencia-card.estado-rechazada {
+        border-color: #dc3545;
+        background-color: #fff5f5;
+    }
+
+    .evidencia-card.estado-correccion {
+        border-color: #fd7e14;
+        background-color: #fff9f0;
+    }
+
+    .evidencia-imagen {
+        width: 100%;
+        height: 190px;
+        object-fit: cover;
+    }
+
+    .estado-actual {
+        min-height: 24px;
+    }
+
+    .dropzone {
+        border: 2px dashed #ced4da;
+        border-radius: .5rem;
+        padding: 2rem;
+        text-align: center;
+        cursor: pointer;
+        transition: border-color .2s ease, background-color .2s ease;
+    }
+
+    .dropzone.dragover, .dropzone:focus {
+        border-color: var(--sgr-red);
+        background-color: #fff7f7;
+    }
+</style>
+
+{% include 'partials/barra_acciones.html' with entidad='evidencias' %}
+
+<div id="evidencias-live"
+     data-live-url="{{ url_fragmento_evidencias }}"
+     data-live-interval="12000">
+    {% include 'evidenciasApp/_dashboard_contenido.html' %}
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/sgr-evidencia-dropzone.js' %}?v=20261105"></script>
+{% endblock %}

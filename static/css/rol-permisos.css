@@ -1,0 +1,233 @@
+.bj-panel {
+    background-color: #fffdf7;
+    background-image: radial-gradient(#e6ded0 1px, transparent 1px);
+    background-size: 16px 16px;
+    border: 1px dashed #cbbfa9;
+    border-radius: .85rem;
+    padding: 1rem 1.1rem 0.75rem;
+}
+
+.bj-panel > .bj-title {
+    font-size: .8rem;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: #8a7f6a;
+    margin-bottom: .6rem;
+}
+
+.bj-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    align-items: center;
+    margin-bottom: .85rem;
+}
+
+.bj-toolbar .form-control {
+    max-width: 320px;
+}
+
+.bj-module {
+    border-bottom: 1px dotted #d8cdb8;
+    padding-bottom: .75rem;
+    margin-bottom: .75rem;
+    break-inside: avoid;
+}
+
+.bj-module:last-child {
+    border-bottom: none;
+}
+
+.bj-module h6 {
+    font-weight: 700;
+    color: #B80003;
+    margin: 0 0 .4rem;
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+}
+
+.bj-module h6::before {
+    content: "\2022";
+    font-size: 1.3rem;
+    line-height: 1;
+}
+
+.bj-list {
+    list-style: none;
+    margin: 0;
+    padding: 0 0 0 1.1rem;
+    display: flex;
+    flex-direction: column;
+    gap: .3rem;
+}
+
+.bj-item {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+}
+
+.bj-item .form-check-input {
+    margin: 0;
+}
+
+.bj-item label {
+    margin: 0;
+    cursor: pointer;
+}
+
+.bj-item .bj-marca {
+    color: #1a7f37;
+    font-weight: 700;
+    min-width: 1rem;
+}
+
+.bj-item.bj-permiso {
+    cursor: pointer;
+    border-radius: .45rem;
+    padding: .25rem .45rem;
+    margin: 0 -.45rem;
+    transition: background-color .15s ease, color .15s ease;
+}
+
+.bj-item.bj-permiso:hover,
+.bj-item.bj-permiso:focus-visible {
+    background-color: #f3ece0;
+    outline: none;
+}
+
+.bj-item.bj-permiso .bj-permiso-label {
+    font-weight: 500;
+}
+
+.bj-item.bj-permiso .bj-permiso-codigo {
+    margin-left: auto;
+    font-size: .75rem;
+}
+
+.bj-item.bj-permiso.bj-permiso-off .bj-marca {
+    color: #b8ad97;
+}
+
+.bj-item.bj-permiso.bj-permiso-off .bj-permiso-label {
+    color: #8a7f6a;
+    text-decoration: line-through;
+}
+
+.bj-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 1rem;
+}
+
+.bj-card {
+    background-color: #fffdf7;
+    background-image: radial-gradient(#e6ded0 1px, transparent 1px);
+    background-size: 14px 14px;
+    border: 1px dashed #cbbfa9;
+    border-radius: .85rem;
+    padding: .85rem 1rem 1rem;
+    break-inside: avoid;
+}
+
+.bj-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    margin-bottom: .6rem;
+    padding-bottom: .5rem;
+    border-bottom: 1px dotted #d8cdb8;
+}
+
+.bj-card-title {
+    font-size: .95rem;
+    font-weight: 700;
+    color: #B80003;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+}
+
+.bj-card-title::before {
+    content: "\2022";
+    font-size: 1.2rem;
+    line-height: 1;
+}
+
+.bj-card-count {
+    font-size: .75rem;
+    color: #8a7f6a;
+    background: #f3ece0;
+    border-radius: 999px;
+    padding: .1rem .55rem;
+    white-space: nowrap;
+}
+
+.bj-empty {
+    grid-column: 1 / -1;
+    text-align: center;
+    color: #8a7f6a;
+    padding: 2rem 1rem;
+    border: 1px dashed #cbbfa9;
+    border-radius: .85rem;
+}
+
+.bj-pager {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .3rem;
+    list-style: none;
+    padding: 0;
+    margin: .5rem 0 0;
+}
+
+.bj-pager .page-link {
+    border-radius: 999px;
+    border: 1px dashed #cbbfa9;
+    color: #6b6250;
+    min-width: 2.1rem;
+    text-align: center;
+}
+
+.bj-pager .active .page-link {
+    background-color: #B80003;
+    border-color: #B80003;
+    border-style: solid;
+    color: #fff;
+}
+
+.bj-count {
+    font-size: .8rem;
+    color: #8a7f6a;
+}
+
+.bj-summary {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+}
+
+.bj-accordion .accordion-item {
+    border: 1px dashed #cbbfa9;
+    border-radius: .75rem;
+    overflow: hidden;
+}
+
+.bj-accordion .accordion-button {
+    background-color: #fffdf7;
+    color: #6b6250;
+    font-weight: 600;
+}
+
+.bj-accordion .accordion-button:not(.collapsed) {
+    background-color: #f3ece0;
+    color: #B80003;
+    box-shadow: none;
+}
+
+.bj-accordion .accordion-body {
+    background-color: #fffdf7;
+}

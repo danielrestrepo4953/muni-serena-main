@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% block titulo %}Alertas | SGR{% endblock %}
+{% block contenido %}
+<h2 class="mb-3">Alertas</h2>
+<p class="text-muted">Vencimientos de compromisos, evidencias pendientes de revisión y usuarios inactivos.</p>
+
+<form method="get" class="sgr-search-form mb-4" role="search" data-smart-search>
+    <label for="buscar-alerta" class="visually-hidden">Buscar alerta</label>
+    <input id="buscar-alerta" class="form-control sgr-search-input" type="search" name="q" value="{{ q }}" placeholder="Buscar por mensaje, tipo, severidad o delegación" autocomplete="off" spellcheck="false">
+</form>
+
+<div class="table-responsive">
+    <table class="table table-sm align-middle">
+        <thead class="table-dark"><tr><th>Tipo</th><th>Severidad</th><th>Mensaje</th><th>Delegación</th><th>Fecha</th><th></th></tr></thead>
+        <tbody>
+            {% for a in alertas %}
+            <tr class="{% if not a.leida %}fw-semibold{% endif %}">
+                <td>{{ a.get_tipo_display }}</td>
+                <td><span class="badge {% if a.severidad == 'alta' %}bg-danger{% elif a.severidad == 'media' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ a.get_severidad_display }}</span></td>
+                <td>{{ a.mensaje }}</td>
+                <td>{{ a.delegacion|default:"—" }}</td>
+                <td>{{ a.creada_en|date:"d/m/Y H:i" }}</td>
+                <td>{% if not a.leida %}<form method="post" action="{% url 'marcar_alerta' a.pk %}">{% csrf_token %}<button class="btn btn-sm btn-outline-secondary" type="submit">Marcar leída</button></form>{% endif %}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6" class="text-center text-muted py-4">Sin alertas registradas.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% endblock %}

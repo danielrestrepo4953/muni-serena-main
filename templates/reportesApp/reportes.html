@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Reportes | SGR La Serena{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">Reportes</h1>
+        <p class="text-muted mb-0">Resumen general del sistema municipal y exportación a Excel.</p>
+    </div>
+    <div class="d-flex flex-column gap-2 align-items-end">
+        <form method="get" class="d-flex flex-wrap gap-2 justify-content-end align-items-center">
+            {% for clave, etiqueta in secciones_disponibles.items %}
+            <div class="form-check form-check-inline">
+                <input class="form-check-input" type="checkbox" name="secciones" value="{{ clave }}" id="sec-{{ clave }}" {% if clave in secciones_elegidas %}checked{% endif %}>
+                <label class="form-check-label small" for="sec-{{ clave }}">{{ etiqueta }}</label>
+            </div>
+            {% endfor %}
+            <button class="btn btn-outline-secondary btn-sm" type="submit">Aplicar filtros</button>
+        </form>
+        <div class="d-flex gap-2">
+            <a class="btn btn-excel btn-sm shadow-sm" href="{% url 'exportar_reporte_excel' %}">Exportar a Excel</a>
+            <a class="btn btn-danger btn-sm shadow-sm" href="{% url 'exportar_reporte_pdf' %}">Exportar a PDF</a>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm text-center"><div class="card-body"><p class="text-muted small mb-1">Delegaciones</p><p class="fs-2 fw-bold mb-0">{{ total_delegaciones }}</p><span class="text-muted small">{{ delegaciones_activas }} activas</span></div></div></div>
+    <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm text-center"><div class="card-body"><p class="text-muted small mb-1">Usuarios</p><p class="fs-2 fw-bold mb-0">{{ total_usuarios }}</p><span class="text-muted small">{{ total_roles }} roles</span></div></div></div>
+    <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm text-center"><div class="card-body"><p class="text-muted small mb-1">Vecinos</p><p class="fs-2 fw-bold mb-0">{{ total_vecinos }}</p><span class="text-muted small">{{ vecinos_activos }} activos</span></div></div></div>
+    <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm text-center"><div class="card-body"><p class="text-muted small mb-1">Catálogos</p><p class="fs-2 fw-bold mb-0">{{ total_tipos }}</p><span class="text-muted small">{{ total_subatenciones }} sub atenciones</span></div></div></div>
+    <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm text-center"><div class="card-body"><p class="text-muted small mb-1">Evidencias</p><p class="fs-2 fw-bold mb-0">{{ total_evidencias }}</p></div></div></div>
+    <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm text-center"><div class="card-body"><p class="text-muted small mb-1">Compromisos</p><p class="fs-2 fw-bold mb-0">{{ total_compromisos }}</p></div></div></div>
+    <div class="col-6 col-lg-3"><div class="card border-0 shadow-sm text-center"><div class="card-body"><p class="text-muted small mb-1">Casos sociales</p><p class="fs-2 fw-bold mb-0">{{ total_casos }}</p></div></div></div>
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-header bg-light"><h2 class="h6 mb-0">Vecinos por territorio</h2></div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr><th>Territorio</th><th class="text-end">Vecinos</th></tr>
+                </thead>
+                <tbody>
+                    {% for fila in vecinos_por_territorio %}
+                    <tr>
+                        <td><span class="d-inline-block rounded-circle me-2 sgr-dot-12" data-color="{{ fila.color|default:'#c62828' }}" aria-hidden="true"></span>{{ fila.nombre }}</td>
+                        <td class="text-end fw-semibold">{{ fila.total_vecinos }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="2" class="text-center text-muted py-4">Sin territorios registrados.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

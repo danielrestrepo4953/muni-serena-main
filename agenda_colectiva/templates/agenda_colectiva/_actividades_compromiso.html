@@ -1,0 +1,53 @@
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <p class="mb-0 fw-semibold">COMP-{{ compromiso.pk }} · {{ compromiso.vecino }}</p>
+        <p class="small text-muted mb-0">Actividades asociadas: {{ actividades|length }}</p>
+    </div>
+    {% if 'create' in nav_actions.actividades %}
+        {% if vision_global or compromiso.responsable_id == request.user.id %}
+        <a class="btn btn-sm btn-primary"
+           href="{% url 'actividades_app_crear' %}?compromiso={{ compromiso.pk }}">
+            <i class="bi bi-plus-circle" aria-hidden="true"></i> Crear actividad
+        </a>
+        {% endif %}
+    {% endif %}
+</div>
+
+{% if actividades %}
+<ul class="list-group list-group-flush">
+    {% for actividad in actividades %}
+    <li class="list-group-item px-0">
+        <div class="d-flex flex-wrap justify-content-between gap-2">
+            <div>
+                <a class="fw-semibold" href="{% url 'actividades_app_lista' %}?q=ACT-{{ actividad.pk }}">ACT-{{ actividad.pk }}</a>
+                <span class="small text-muted">· {{ actividad.fecha|date:"d/m/Y" }}</span>
+                <span class="badge text-bg-info ms-1">{{ actividad.get_estado_display }}</span>
+            </div>
+            <div class="small text-muted">
+                <i class="bi bi-person" aria-hidden="true"></i>
+                {{ actividad.cuenta.get_full_name|default:actividad.cuenta.get_username }}
+                <span class="text-secondary">(@{{ actividad.cuenta.get_username }})</span>
+            </div>
+        </div>
+        <p class="mb-2 mt-1">{{ actividad.descripcion }}</p>
+        {% if 'edit' in nav_actions.actividades and actividad.estado != 'Cerrada' %}
+        <form method="post" action="{% url 'actividades_app_cerrar' actividad.pk %}" data-cerrar-actividad>
+            {% csrf_token %}
+            <div class="input-group input-group-sm sgr-cierre-actividad">
+                <input type="text" name="observacion" class="form-control" placeholder="Observación al cerrar (opcional)" aria-label="Observación al cerrar la actividad ACT-{{ actividad.pk }}">
+                <button type="submit" class="btn btn-outline-success">
+                    <i class="bi bi-check2-circle" aria-hidden="true"></i> Cerrar actividad
+                </button>
+            </div>
+        </form>
+        {% else %}
+        <span class="badge text-bg-secondary sgr-estado-actividad">{{ actividad.get_estado_display }}</span>
+        {% endif %}
+    </li>
+    {% endfor %}
+</ul>
+{% else %}
+<div class="alert alert-light border text-center text-muted mb-0">
+    Este compromiso todavía no tiene actividades. Puedes crear una con el botón de arriba.
+</div>
+{% endif %}

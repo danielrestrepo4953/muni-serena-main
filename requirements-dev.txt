@@ -1,0 +1,6 @@
+# Herramientas de auditoría de seguridad (no se instalan en producción)
+pip-audit==2.10.1
+bandit==1.9.4
+
+# Pruebas de carga / estrés
+locust==2.47.0

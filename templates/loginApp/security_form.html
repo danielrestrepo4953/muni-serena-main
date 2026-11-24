@@ -1,0 +1,87 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block titulo %}{{ title }} | SGR La Serena{% endblock %}
+
+{% block contenido %}
+<main class="row justify-content-center py-4">
+    <section class="col-12 col-md-8 col-lg-6">
+        <div class="card shadow-sm border-0">
+            <div class="card-body p-4">
+                <h1 class="h3">{{ title }}</h1>
+                <p class="text-muted">{{ description }}</p>
+                <form method="post" novalidate>
+                    {% csrf_token %}
+                    <div id="sgr-form-errors" class="d-none" aria-live="polite">
+                        {% for error in form.non_field_errors %}<p data-kind="error">{{ error }}</p>{% endfor %}
+                        {% for field in form %}{% for error in field.errors %}<p data-kind="error">{{ field.label }}: {{ error }}</p>{% endfor %}{% endfor %}
+                    </div>
+                    {% for field in form %}
+                        {% if field.is_hidden %}
+                        {{ field }}
+                        {% elif field.name == 'rut_vecino' and form.fields.vecino %}
+                        <div class="mb-3">
+                            <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                            <div class="position-relative" data-beneficiario-autocomplete>
+                                {{ field.as_widget }}
+                                <div id="sugerencias-vecino" class="list-group position-absolute top-100 start-0 w-100 shadow-sm" role="listbox" aria-label="Vecinos sugeridos" hidden></div>
+                            </div>
+                            {% if 'create' in nav_actions.vecinos %}
+                            <a class="btn btn-outline-primary btn-sm mt-2" href="{% url 'crear_vecino' %}" target="_blank" rel="noopener">
+                                <i class="bi bi-person-plus me-1" aria-hidden="true"></i>Registrar nuevo vecino
+                            </a>
+                            {% endif %}
+                            <button type="button" class="btn btn-link btn-sm mt-2 p-0" data-beneficiario-cambiar hidden>Cambiar vecino</button>
+                            {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                            {% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% else %}
+                        <div class="mb-3">
+                            <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                            {{ field.as_widget }}
+                            {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                        </div>
+                        {% endif %}
+                    {% endfor %}
+                    <button class="btn btn-primary" type="submit">{{ button_label }}</button>
+                </form>
+                {% if secondary_url %}
+                    {% if secondary_is_post %}
+                        <form method="post" action="{% url secondary_url %}" class="mt-3">
+                            {% csrf_token %}
+                            <button id="sgr-resend-button" class="btn btn-link p-0" type="submit"
+                                {% if resend_seconds %}disabled data-resend-seconds="{{ resend_seconds }}"{% endif %}>{{ secondary_label }}</button>
+                        </form>
+                    {% else %}
+                        <a class="d-inline-block mt-3" href="{% if secondary_url_args %}{% url secondary_url secondary_url_args.0 %}{% else %}{% url secondary_url %}{% endif %}">{{ secondary_label }}</a>
+                    {% endif %}
+                {% endif %}
+            </div>
+        </div>
+    </section>
+</main>
+{% endblock %}
+
+{% block extra_js %}
+{% if form.fields.vecino %}<script src="{% static 'atencion_social/beneficiario-autocomplete.js' %}?v=20261118-presidencia"></script>{% endif %}
+{% if form.fields.presidente_vecino %}<script src="{% static 'vecinosApp/juntas-form.js' %}"></script>{% endif %}
+<script nonce="{{ request.csp_nonce }}">
+    (function () {
+        var btn = document.getElementById('sgr-resend-button');
+        if (!btn) { return; }
+        var baseLabel = btn.textContent.trim();
+        var seconds = parseInt(btn.dataset.resendSeconds || '0', 10);
+        function tick() {
+            if (seconds <= 0) {
+                btn.disabled = false;
+                btn.textContent = baseLabel;
+                return;
+            }
+            btn.textContent = baseLabel + ' (' + seconds + 's)';
+            seconds -= 1;
+            setTimeout(tick, 1000);
+        }
+        tick();
+    })();
+</script>
+{% endblock %}

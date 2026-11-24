@@ -1,0 +1,39 @@
+<article class="border rounded p-2 mb-2 bg-white carta-kanban-card" data-carta-id="{{ carta.pk }}" role="listitem">
+    <div class="d-flex justify-content-between align-items-start gap-2">
+        <strong>{{ carta.codigo }}</strong>
+        <div class="d-flex align-items-center gap-2">
+            {% if carta.estado == 'Respondida' %}
+            <span class="badge bg-success">Respondida</span>
+            {% elif carta.vencida %}
+            <span class="badge bg-danger">Vencida</span>
+            {% else %}
+            <span class="badge bg-light text-dark border">{{ carta.dias_restantes }}d</span>
+            {% endif %}
+            {% if 'edit' in nav_actions.cartas %}
+            <button type="button" class="btn btn-sm btn-outline-secondary carta-drag-handle"
+                    aria-label="Mover carta {{ carta.codigo }}. También puede cambiar el estado desde Editar.">
+                <i class="bi bi-grip-vertical" aria-hidden="true"></i>
+            </button>
+            {% endif %}
+        </div>
+    </div>
+    <p class="mb-1 mt-1"><strong>{{ carta.remitente }}</strong></p>
+    <p class="small text-muted mb-2">{{ carta.asunto|truncatechars:90 }}</p>
+    <div class="small text-muted">
+        {{ carta.territorio.nombre|default:"Sin territorio" }} ·
+        {{ carta.fecha_recepcion|date:"d/m/Y" }}
+    </div>
+    {% if carta.compromiso %}
+    <div class="small mt-1">
+        <a href="{% url 'tubo_tablero' %}?q=COMP-{{ carta.compromiso.pk }}">COMP-{{ carta.compromiso.pk }} · {{ carta.compromiso.vecino }}</a>
+    </div>
+    {% endif %}
+    {% if 'edit' in nav_actions.cartas %}
+    <div class="d-flex align-items-center gap-2 mt-2">
+        <button type="button" class="btn btn-sm btn-outline-primary" data-modal-url="{% url 'editar_carta' carta.pk %}" data-modal-title="Editar carta #{{ carta.pk }}">Editar</button>
+        <form method="post" action="{% url 'cambiar_estado_carta' carta.pk %}" class="d-none" data-carta-estado-form>
+            {% csrf_token %}
+        </form>
+    </div>
+    {% endif %}
+</article>

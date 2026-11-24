@@ -1,0 +1,148 @@
+{% extends 'base.html' %}
+{% block titulo %}Inicio | SGR La Serena{% endblock %}
+
+{% block extra_css %}
+<style nonce="{{ request.csp_nonce }}">
+    .inicio-hero {
+        background: linear-gradient(120deg, var(--sgr-red-dark, #7a0002), var(--sgr-red, #b80003));
+    }
+    .inicio-tile {
+        display: flex;
+        align-items: center;
+        gap: .85rem;
+        height: 100%;
+        padding: 1rem 1.1rem;
+        border: 1px solid #ececec;
+        border-radius: 1rem;
+        background: #fff;
+        color: inherit;
+        text-decoration: none;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
+        transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease;
+    }
+    .inicio-tile:hover {
+        border-color: var(--sgr-red);
+        box-shadow: 0 6px 16px rgba(184, 0, 3, .12);
+        transform: translateY(-2px);
+    }
+    .inicio-tile-icon {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        border-radius: .85rem;
+        background: var(--sgr-red-soft);
+        color: var(--sgr-red-dark);
+        font-size: 1.25rem;
+    }
+    .inicio-metric {
+        border: 1px solid #ececec;
+        border-radius: 1rem;
+        background: #fff;
+        padding: 1rem 1.1rem;
+        height: 100%;
+    }
+    .inicio-metric .valor {
+        font-size: 1.8rem;
+        font-weight: 700;
+        line-height: 1;
+        color: var(--sgr-red-dark);
+    }
+    .inicio-metric .etiqueta {
+        color: #6c757d;
+        font-size: .85rem;
+    }
+</style>
+{% endblock %}
+
+{% block contenido %}
+<section class="inicio-hero text-white p-4 p-md-5 mb-4 shadow-sm rounded-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-end gap-3">
+        <div>
+            <p class="text-uppercase small fw-semibold mb-2 opacity-75">{{ hoy|date:"j/m/Y" }}</p>
+            <h1 class="display-6 fw-bold mb-2">{{ saludo }}, {{ nombre_usuario }}</h1>
+            <p class="mb-0 opacity-75">{{ info_perfil.descripcion }}</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+            {% if clima %}
+            <span class="badge bg-light text-dark fs-6 px-3 py-2">
+                <i class="bi {{ clima.icono }}" aria-hidden="true"></i>
+                {{ clima.temperatura }}°C · {{ clima.descripcion }}
+                <span class="visually-hidden">Actualizado a las {{ clima.actualizado }}</span>
+            </span>
+            {% endif %}
+            <span class="badge bg-light text-primary fs-6 px-3 py-2">{{ info_perfil.badge }}</span>
+        </div>
+    </div>
+</section>
+
+<h2 class="h5 mb-1">{{ info_perfil.titulo }}</h2>
+<p class="text-muted">Estas son las tareas que debes completar y los indicadores de tu ámbito.</p>
+
+{% if metricas %}
+<div class="row g-3 mb-4">
+    {% for metrica in metricas %}
+    <div class="col-6 col-md-4 col-xl-3">
+        <div class="inicio-metric d-flex align-items-center gap-3">
+            <span class="inicio-tile-icon"><i class="bi {{ metrica.icono }}" aria-hidden="true"></i></span>
+            <span>
+                <span class="valor d-block">{{ metrica.valor }}</span>
+                <span class="etiqueta">{{ metrica.etiqueta }}</span>
+            </span>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+
+<div class="row g-4">
+    <div class="col-12 col-lg-7">
+        <div class="card border-0 shadow-sm h-100">
+            <div class="card-header bg-white border-bottom py-3">
+                <h2 class="h5 mb-0"><i class="bi bi-check2-square" aria-hidden="true"></i> Tareas por completar</h2>
+            </div>
+            <ul class="list-group list-group-flush">
+                {% for tarea in tareas %}
+                <li class="list-group-item d-flex align-items-start gap-3 py-3">
+                    <span class="inicio-tile-icon"><i class="bi {{ tarea.icono }}" aria-hidden="true"></i></span>
+                    <div class="flex-grow-1">
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="fw-semibold">{{ tarea.titulo }}</span>
+                            {% if tarea.cantidad %}<span class="badge text-bg-danger rounded-pill">{{ tarea.cantidad }}</span>{% endif %}
+                        </div>
+                        <p class="text-muted small mb-0">{{ tarea.detalle }}</p>
+                    </div>
+                    {% if tarea.url %}<a class="btn btn-sm btn-outline-primary align-self-center" href="{% url tarea.url %}{{ tarea.url_query }}">Ir</a>{% endif %}
+                </li>
+                {% empty %}
+                <li class="list-group-item text-muted py-4">No tienes tareas pendientes. ¡Buen trabajo!</li>
+                {% endfor %}
+            </ul>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-5">
+        <div class="card border-0 shadow-sm h-100">
+            <div class="card-header bg-white border-bottom py-3">
+                <h2 class="h5 mb-0"><i class="bi bi-grid" aria-hidden="true"></i> Accesos rápidos</h2>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    {% for acceso in accesos %}
+                    <div class="col-12 col-sm-6">
+                        <a class="inicio-tile" href="{{ acceso.href }}">
+                            <span class="inicio-tile-icon"><i class="bi {{ acceso.icono }}" aria-hidden="true"></i></span>
+                            <span class="fw-semibold">{{ acceso.etiqueta }}</span>
+                        </a>
+                    </div>
+                    {% empty %}
+                    <p class="text-muted mb-0">Tu perfil todavía no tiene módulos asignados.</p>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

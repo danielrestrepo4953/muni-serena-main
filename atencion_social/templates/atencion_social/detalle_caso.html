@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+{% block titulo %}Historial de {{ caso.nombre_vecino }}{% endblock %}
+{% block contenido %}
+<div class="row mb-4">
+    <div class="col-md-8">
+        <h3>Historial del Caso: {{ caso.nombre_vecino }}</h3>
+        <p class="mb-1"><strong>RUT:</strong> {{ caso.rut_vecino }}</p>
+        <p class="mb-1"><strong>Dirección:</strong> {{ caso.direccion }}</p>
+        <p class="mb-3"><strong>Contacto:</strong> {{ caso.telefono }}</p>
+
+        <h4 class="mt-4">Gestiones Realizadas ({{ caso.total_atenciones }} de un máximo de 3)</h4>
+        <div class="timeline mt-3">
+            {% for atencion in caso.atenciones.all %}
+            <div class="card mb-3 border-start border-4 border-success">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between mb-2">
+                        <span class="badge bg-success">Etapa {{ atencion.etapa }}</span>
+                        <span class="text-muted small"><strong>Fecha Registro:</strong> {{ atencion.fecha }}</span>
+                    </div>
+                    <p class="mb-1"><strong>Servicio:</strong> {{ atencion.servicio }}</p>
+                    <p class="mb-1">
+                        <strong>Tipo:</strong> {{ atencion.tipo_atencion|default:"—" }} ·
+                        <strong>Subtipo:</strong> {{ atencion.subtipo_atencion|default:"—" }}
+                    </p>
+                    {% if atencion.requiere_visita %}<span class="badge bg-warning text-dark">Requiere visita domiciliaria</span>{% endif %}
+                    {% if atencion.ingresa_tubo %}<span class="badge bg-primary">Ingresó al tubo de trabajo</span>{% endif %}
+                    <p class="mb-1"><strong>Observación:</strong> {{ atencion.observacion }}</p>
+                    {% if atencion.evidencia %}
+                    <p class="mb-1">
+                        <strong>Evidencia adjunta:</strong>
+                        <a href="{{ atencion.evidencia.imagen_url }}" target="_blank" rel="noopener">{{ atencion.evidencia.titulo }}</a>
+                        <span class="badge {% if atencion.evidencia.estado == 'Aceptada' %}bg-success{% elif atencion.evidencia.estado == 'Rechazada' %}bg-danger{% elif atencion.evidencia.estado == 'Corrección solicitada' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ atencion.evidencia.estado }}</span>
+                    </p>
+                    {% endif %}
+                    <p class="mb-0"><strong>Estado:</strong> <span class="badge bg-info">{{ atencion.resultado }}</span></p>
+                </div>
+            </div>
+            {% empty %}
+            <p class="text-muted">No se han ingresado gestiones secuenciales para este caso.</p>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="card border-dark">
+            <div class="card-header bg-dark text-white">Ingresar Próxima Gestión</div>
+            <div class="card-body">
+                {% if limite_alcanzado %}
+                <p class="text-danger my-0" role="status">
+                    Se ha completado la secuencia máxima de 3 gestiones para este beneficiario de acuerdo con las reglas de negocio del SGR de La Serena. No es posible incorporar más etapas de atención.
+                </p>
+                {% else %}
+                <p class="text-muted small">Al registrar una atención, se añadirá automáticamente como la <strong>etapa {{ caso.total_atenciones|add:"1" }}</strong> vinculada a este caso.</p>
+                <button type="button" class="btn btn-success w-100 mt-2" data-modal-url="{% url 'agregar_atencion' caso.id %}" data-modal-title="Registrar gestión">Registrar gestión</button>
+                {% endif %}
+                <hr>
+                {% if compromiso %}
+                <a href="{% url 'tubo_tablero' %}?caso={{ caso.id }}" class="btn btn-outline-primary w-100 mb-2">Ver compromiso #{{ compromiso.pk }} en la agenda</a>
+                {% else %}
+                <a href="{% url 'tubo_tablero' %}?caso={{ caso.id }}" class="btn btn-outline-primary w-100 mb-2">Crear compromiso desde este caso</a>
+                {% endif %}
+                <a href="{% url 'lista_casos' %}" class="btn btn-outline-secondary w-100">Volver a la Lista de Casos</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,136 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block titulo %}Resumen Colectivo - SGR{% endblock %}
+
+{% block contenido %}
+<div class="d-flex justify-content-between align-items-center mb-2">
+    <h1 class="fw-bold mb-0">Resumen Colectivo y Rendimiento Global</h1>
+    <a href="{% url 'tubo_tablero' %}" class="btn btn-outline-secondary">Volver al kanban</a>
+</div>
+<p class="text-muted mb-5">Cumplimiento consolidado de los compromisos adquiridos por la delegación.</p>
+
+<div class="row mb-5 text-center">
+    <div class="col-md-3 mb-3">
+        <div class="card border-0 shadow-sm bg-primary text-white p-4">
+            <h3>{{ total }}</h3>
+            <p class="mb-0">Compromisos Totales</p>
+        </div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="card border-0 shadow-sm bg-success text-white p-4">
+            <h3>{{ realizados }}</h3>
+            <p class="mb-0">Realizados</p>
+        </div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="card border-0 shadow-sm bg-warning text-dark p-4">
+            <h3>{{ pendientes }}</h3>
+            <p class="mb-0">Pendientes</p>
+        </div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="card border-0 shadow-sm bg-dark text-white p-4">
+            <h3>{{ porcentaje }}%</h3>
+            <p class="mb-0">Avance (meta 80%)</p>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-6 mb-4">
+        <div class="card shadow-sm h-100">
+            <div class="card-body">
+                <h4 class="fw-bold mb-4">Meta Colectiva del Equipo</h4>
+                <p>La normativa municipal establece que las delegaciones deben operar con un umbral colectivo mínimo del <strong>80.00%</strong> de compromisos cerrados.</p>
+
+                <div class="progress mb-3 sgr-progress-35">
+                    <div class="progress-bar {% if alert %}bg-danger{% else %}bg-success{% endif %}" role="progressbar" data-progreso="{{ porcentaje }}" aria-valuenow="{{ porcentaje }}" aria-valuemin="0" aria-valuemax="100">
+                        {{ porcentaje }}%
+                    </div>
+                </div>
+
+                {% if alert %}
+                <p class="text-danger" role="status">
+                    <strong>¡Atención!</strong> El porcentaje de cumplimiento colectivo está bajo la meta del 80%. Es prioritario acompañar a los equipos territoriales con retrasos.
+                </p>
+                {% else %}
+                <p class="text-success" role="status">
+                    <strong>¡Buen trabajo!</strong> El equipo territorial se encuentra sobre el umbral mínimo del 80%.
+                </p>
+                {% endif %}
+
+                <h6 class="fw-bold mt-4">Compromisos por estado</h6>
+                <ul class="list-group">
+                    {% for fila in por_estado %}
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        {{ fila.estado }}
+                        <span class="badge bg-secondary rounded-pill">{{ fila.total }}</span>
+                    </li>
+                    {% endfor %}
+                </ul>
+
+                <h6 class="fw-bold mt-4">Actividades registradas</h6>
+                <p class="mb-0">Completadas/validadas: <strong>{{ actividades_completadas }}</strong> de {{ total_actividades }}.</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-6 mb-4">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-dark text-white">
+                <h5 class="card-title mb-0">Compromisos por funcionario / responsable</h5>
+            </div>
+            <div class="card-body p-0">
+                <table class="table table-sm mb-0">
+                    <thead>
+                        <tr>
+                            <th>Responsable</th>
+                            <th class="text-center">Total</th>
+                            <th class="text-center">Realizados</th>
+                            <th class="text-center">Pendientes</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for fila in por_responsable %}
+                        <tr>
+                            <td>{{ fila.nombre }}</td>
+                            <td class="text-center">{{ fila.total }}</td>
+                            <td class="text-center text-success">{{ fila.realizados }}</td>
+                            <td class="text-center text-warning">{{ fila.pendientes }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="4" class="text-center text-muted py-3">Sin compromisos registrados.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-12">
+        <div class="card shadow-sm">
+            <div class="card-header bg-dark text-white">
+                <h5 class="card-title mb-0">Listado de Requerimientos Ciudadanos</h5>
+            </div>
+            <div class="card-body">
+                <div class="list-group">
+                    {% for c in compromisos %}
+                    <div class="list-group-item d-flex justify-content-between align-items-start border-0 border-bottom px-0">
+                        <div class="ms-2 me-auto">
+                            <div class="fw-bold text-dark">{{ c.vecino }}</div>
+                            <span class="small text-muted d-block">{{ c.territorio }} &bull; Límite: {{ c.fecha_compromiso }}</span>
+                        </div>
+                        <span class="badge {% if c.estado == 'Realizado' %}bg-success{% else %}bg-warning text-dark{% endif %} rounded-pill">{{ c.estado }}</span>
+                    </div>
+                    {% empty %}
+                    <p class="text-muted mb-0">Aún no hay compromisos registrados en esta delegación.</p>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

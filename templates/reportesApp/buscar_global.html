@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block titulo %}Búsqueda global | SGR{% endblock %}
+{% block contenido %}
+<h2 class="mb-3">Búsqueda global</h2>
+<form method="get" class="mb-4">
+    <div class="input-group">
+        <input type="search" name="q" value="{{ q }}" class="form-control" placeholder="Ej. COMP-012, ACT-001, 12.345.678-9 o nombre del vecino">
+        <button class="btn btn-primary" type="submit">Buscar</button>
+    </div>
+    <div class="form-text mt-2">
+        La búsqueda reconoce RUT con o sin puntos, códigos como COMP-012 / ACT-… / EVI-… y nombres o texto parcial.
+    </div>
+</form>
+
+{% if q %}
+<p class="text-muted">{{ total }} resultado(s) para «{{ q }}».</p>
+{% for titulo, items in grupos %}
+<div class="card mb-3">
+    <div class="card-header bg-light"><strong>{{ titulo }}</strong></div>
+    <ul class="list-group list-group-flush">
+        {% for item in items %}<li class="list-group-item"><a href="{{ item.url }}">{{ item.texto }}</a></li>{% endfor %}
+    </ul>
+</div>
+{% empty %}
+<div class="alert alert-secondary">Sin resultados para «{{ q }}».</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

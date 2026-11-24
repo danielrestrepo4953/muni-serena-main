@@ -1,0 +1,40 @@
+venv/
+.venv/
+*.pyc
+__pycache__/
+db.sqlite3
+db.sqlite3.bak*
+staticfiles/
+.DS_Store
+
+# Variables de entorno: nunca se suben al repositorio
+.env
+
+# Configuración local de Command Code
+.commandcode/
+
+# Respaldos y variantes del entorno (nunca subir)
+.env.save
+.env.bak.*
+*.env
+
+# Logs locales (generados por el logging de la aplicación)
+logs/
+*.log
+
+# Claves, respaldos y archivos subidos (nunca versionar)
+*.key
+*.pem
+*.ppk
+*.sql
+*.dump
+*.sqlite3
+FIELD_ENCRYPTION_KEY*
+backups/
+media/
+*.sql.gz
+*.sql.gz.enc
+*.tar.gz.enc
+
+# Datos personales de carga masiva: no se versionan
+scripts/*.csv

@@ -1,0 +1,125 @@
+<div class="row">
+    {% if estados_filtro_activos %}
+    <div class="col-12 mb-2">
+        <a class="btn btn-sm btn-outline-secondary" href="{{ url_todos_estados }}">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i> Ver todos los estados
+        </a>
+        <span class="small text-muted ms-2">
+            Filtrando:
+            {% for estado in estados_filtro %}{% if not forloop.first %}, {% endif %}{{ estado }}{% endfor %}
+        </span>
+    </div>
+    {% endif %}
+
+    <div class="col-md-3">
+        <div class="card bg-light border-secondary h-100">
+            <div class="card-header bg-secondary text-white fw-bold d-flex justify-content-between align-items-center gap-2">
+                <span>1. INGRESADO ({{ conteos_estado.ingresado }})</span>
+                <a class="btn btn-sm {% if filtros_estado.ingresado.seleccionado %}btn-light{% else %}btn-outline-light{% endif %}"
+                   href="{{ filtros_estado.ingresado.url }}"
+                   role="button"
+                   aria-pressed="{{ filtros_estado.ingresado.seleccionado|yesno:'true,false' }}"
+                   aria-label="{% if filtros_estado.ingresado.seleccionado %}Quitar Ingresado del filtro{% else %}Filtrar por Ingresado{% endif %}"
+                   title="{% if filtros_estado.ingresado.seleccionado %}Quitar del filtro{% else %}Agregar al filtro{% endif %}">
+                    <i class="bi {% if filtros_estado.ingresado.seleccionado %}bi-check-square-fill{% else %}bi-square{% endif %}" aria-hidden="true"></i>
+                </a>
+            </div>
+            <div class="card-body p-2 kanban-dropzone" data-kanban-state="Ingresado">
+                {% include 'agenda_colectiva/_paginador_columna.html' with page_obj=kanban.ingresado clave='ingresado' %}
+                {% for task in kanban.ingresado %}
+                    {% include 'agenda_colectiva/card_tarea.html' with task=task %}
+                {% empty %}
+                    {% if estados_filtro_activos and 'Ingresado' not in estados_filtro %}
+                    <p class="text-muted small text-center my-3">Estado excluido por el filtro.</p>
+                    {% else %}
+                    {% include 'agenda_colectiva/_tarjeta_fantasma.html' with estado='Ingresado' %}
+                    {% endif %}
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-3">
+        <div class="card bg-light border-warning h-100">
+            <div class="card-header bg-warning text-dark fw-bold d-flex justify-content-between align-items-center gap-2">
+                <span>2. PENDIENTE ({{ conteos_estado.pendiente }})</span>
+                <a class="btn btn-sm {% if filtros_estado.pendiente.seleccionado %}btn-dark{% else %}btn-outline-dark{% endif %}"
+                   href="{{ filtros_estado.pendiente.url }}"
+                   role="button"
+                   aria-pressed="{{ filtros_estado.pendiente.seleccionado|yesno:'true,false' }}"
+                   aria-label="{% if filtros_estado.pendiente.seleccionado %}Quitar Pendiente del filtro{% else %}Filtrar por Pendiente{% endif %}"
+                   title="{% if filtros_estado.pendiente.seleccionado %}Quitar del filtro{% else %}Agregar al filtro{% endif %}">
+                    <i class="bi {% if filtros_estado.pendiente.seleccionado %}bi-check-square-fill{% else %}bi-square{% endif %}" aria-hidden="true"></i>
+                </a>
+            </div>
+            <div class="card-body p-2 kanban-dropzone" data-kanban-state="Pendiente">
+                {% include 'agenda_colectiva/_paginador_columna.html' with page_obj=kanban.pendiente clave='pendiente' %}
+                {% for task in kanban.pendiente %}
+                    {% include 'agenda_colectiva/card_tarea.html' with task=task %}
+                {% empty %}
+                    {% if estados_filtro_activos and 'Pendiente' not in estados_filtro %}
+                    <p class="text-muted small text-center my-3">Estado excluido por el filtro.</p>
+                    {% else %}
+                    {% include 'agenda_colectiva/_tarjeta_fantasma.html' with estado='Pendiente' %}
+                    {% endif %}
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-3">
+        <div class="card bg-light border-primary h-100">
+            <div class="card-header bg-primary text-white fw-bold d-flex justify-content-between align-items-center gap-2">
+                <span>3. EN PROCESO ({{ conteos_estado.en_proceso }})</span>
+                <a class="btn btn-sm {% if filtros_estado.en_proceso.seleccionado %}btn-light{% else %}btn-outline-light{% endif %}"
+                   href="{{ filtros_estado.en_proceso.url }}"
+                   role="button"
+                   aria-pressed="{{ filtros_estado.en_proceso.seleccionado|yesno:'true,false' }}"
+                   aria-label="{% if filtros_estado.en_proceso.seleccionado %}Quitar En Proceso del filtro{% else %}Filtrar por En Proceso{% endif %}"
+                   title="{% if filtros_estado.en_proceso.seleccionado %}Quitar del filtro{% else %}Agregar al filtro{% endif %}">
+                    <i class="bi {% if filtros_estado.en_proceso.seleccionado %}bi-check-square-fill{% else %}bi-square{% endif %}" aria-hidden="true"></i>
+                </a>
+            </div>
+            <div class="card-body p-2 kanban-dropzone" data-kanban-state="En Proceso">
+                {% include 'agenda_colectiva/_paginador_columna.html' with page_obj=kanban.en_proceso clave='en_proceso' %}
+                {% for task in kanban.en_proceso %}
+                    {% include 'agenda_colectiva/card_tarea.html' with task=task %}
+                {% empty %}
+                    {% if estados_filtro_activos and 'En Proceso' not in estados_filtro %}
+                    <p class="text-muted small text-center my-3">Estado excluido por el filtro.</p>
+                    {% else %}
+                    {% include 'agenda_colectiva/_tarjeta_fantasma.html' with estado='En Proceso' %}
+                    {% endif %}
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-3">
+        <div class="card bg-light border-success h-100">
+            <div class="card-header bg-success text-white fw-bold d-flex justify-content-between align-items-center gap-2">
+                <span>4. REALIZADO ({{ conteos_estado.realizado }})</span>
+                <a class="btn btn-sm {% if filtros_estado.realizado.seleccionado %}btn-light{% else %}btn-outline-light{% endif %}"
+                   href="{{ filtros_estado.realizado.url }}"
+                   role="button"
+                   aria-pressed="{{ filtros_estado.realizado.seleccionado|yesno:'true,false' }}"
+                   aria-label="{% if filtros_estado.realizado.seleccionado %}Quitar Realizado del filtro{% else %}Filtrar por Realizado{% endif %}"
+                   title="{% if filtros_estado.realizado.seleccionado %}Quitar del filtro{% else %}Agregar al filtro{% endif %}">
+                    <i class="bi {% if filtros_estado.realizado.seleccionado %}bi-check-square-fill{% else %}bi-square{% endif %}" aria-hidden="true"></i>
+                </a>
+            </div>
+            <div class="card-body p-2 kanban-dropzone" data-kanban-state="Realizado">
+                {% include 'agenda_colectiva/_paginador_columna.html' with page_obj=kanban.realizado clave='realizado' %}
+                {% for task in kanban.realizado %}
+                    {% include 'agenda_colectiva/card_tarea.html' with task=task %}
+                {% empty %}
+                    {% if estados_filtro_activos and 'Realizado' not in estados_filtro %}
+                    <p class="text-muted small text-center my-3">Estado excluido por el filtro.</p>
+                    {% else %}
+                    {% include 'agenda_colectiva/_tarjeta_fantasma.html' with estado='Realizado' %}
+                    {% endif %}
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>

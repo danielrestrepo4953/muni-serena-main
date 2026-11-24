@@ -1,0 +1,19 @@
+{% comment %}
+Contenedor único de modal para todos los formularios de crear/editar.
+El cuerpo se carga por fetch desde sgr-modal-form.js según data-modal-url.
+{% endcomment %}
+<div class="modal fade" id="sgrModalForm" tabindex="-1" aria-labelledby="sgrModalFormTitulo" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-dark text-white">
+                <h2 class="h5 modal-title" id="sgrModalFormTitulo">Formulario</h2>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body" id="sgrModalFormBody">
+                <div class="sgr-skeleton sgr-skeleton-line sgr-skeleton-w-42"></div>
+                <div class="sgr-skeleton sgr-skeleton-line mt-3 sgr-skeleton-w-100"></div>
+                <div class="sgr-skeleton sgr-skeleton-line sgr-skeleton-w-78"></div>
+            </div>
+        </div>
+    </div>
+</div>

@@ -1,0 +1,144 @@
+{% extends 'base.html' %}
+{% block titulo %}Ficha de {{ funcionario.nombre }}{% endblock %}
+{% block contenido %}
+<div class="row">
+    <div class="col-md-8">
+        <h2>Ficha de Personal: {{ funcionario.nombre }}</h2>
+        <h5 class="text-muted">{{ funcionario.cargo_ref.nombre|default:funcionario.cargo }} | Delegación {{ funcionario.delegacion|default:"Sin delegación (Alcalde)" }}</h5>
+        <p class="mb-2">
+            <span class="badge bg-secondary">Rol: {% if roles_cuenta %}{{ roles_cuenta|join:", " }}{% else %}Sin rol asignado{% endif %}</span>
+        </p>
+        <p class="mb-2 small text-muted">
+            <strong>Usuario:</strong> {{ funcionario.cuenta.get_username|default:"Sin cuenta vinculada" }} ·
+            <strong>Código:</strong> {{ funcionario.cuenta.security_profile.codigo_funcionario|default:"—" }} ·
+            <strong>Correo:</strong> {{ funcionario.cuenta.email|default:"—" }}
+        </p>
+        <p class="mb-2 small text-muted">
+            <strong>Último ingreso:</strong> {{ ultimo_ingreso|default:"Sin registro" }} ·
+            <strong>Días desde el inicio de sesión:</strong> {{ dias_sin_ingresar|default_if_none:"—" }}
+        </p>
+        <p class="mb-2 small text-muted">
+            <strong>Último registro:</strong> {% if fecha_ultimo_registro %}{{ fecha_ultimo_registro|date:'d/m/Y H:i' }}{% else %}Sin registros{% endif %} ·
+            <strong>Días desde el último registro:</strong> {{ dias_desde_ultimo_registro|default_if_none:"—" }} ·
+            <strong>Registros:</strong> {{ total_registros }} ·
+            <strong>Promedio diario:</strong> {{ promedio_diario|default_if_none:"—" }}
+        </p>
+        <hr>
+
+        <div class="card mb-4 border-{{ color }}">
+            <div class="card-body bg-light">
+                <h5 class="card-title">Resultado de Desempeño Semanal</h5>
+                <div class="row align-items-center">
+                    <div class="col-md-6">
+                        <p class="fs-4 my-1">Estatus: <span class="badge bg-{{ color }}">{{ color_label }}</span></p>
+                        <p class="mb-1"><strong>Cumplimiento Actual:</strong> {{ cumplimiento }}%</p>
+                        <p class="mb-1"><strong>Meta Esperada al Día:</strong> {{ esperado_hoy }}%</p>
+                        <p class="mb-0 text-muted">Cálculo basado en el día {{ dias_transcurridos }} de {{ dias_totales }} totales.</p>
+                        {% if ausencias %}
+                        <p class="mb-0 small text-muted">Días ajustados por ausencias: {{ ausencias }} (base {{ dias_totales_base }}).</p>
+                        {% endif %}
+                        {% if 'edit' in nav_actions.desempeno %}
+                        <button type="button" class="btn btn-outline-primary btn-sm mt-2"
+                                data-modal-url="{% url 'editar_semaforo' funcionario.id %}"
+                                data-modal-title="Ajustar semáforo de {{ funcionario.nombre }}">
+                            Ajustar ausencias
+                        </button>
+                        {% endif %}
+                    </div>
+                    <div class="col-md-6 text-center">
+                        <div class="display-3 fw-bold text-{{ color }}">{{ cumplimiento }}%</div>
+                        <span class="text-muted">del total acumulado</span>
+                    </div>
+                </div>
+                <div class="progress sgr-progress mt-3 sgr-progress-22">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated bg-{{ color }}"
+                         role="progressbar" data-progreso="{{ cumplimiento }}"
+                         aria-valuenow="{{ cumplimiento }}" aria-valuemin="0" aria-valuemax="100">
+                        <span class="fw-semibold">{{ cumplimiento }}%</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="d-flex justify-content-between align-items-center">
+            <h4 class="mb-2">Items de Medición Específicos</h4>
+        </div>
+        <div class="list-group mb-4">
+            {% for item in funcionario.items_vigentes %}
+            <div class="list-group-item" data-row>
+                <h6 class="mb-1">{{ item.nombre }}</h6>
+                <small class="text-muted">Ponderador: {{ item.ponderador }}% · Meta: {{ item.item_meta.nombre|default:"Sin meta asociada" }}</small>
+                <p class="mb-0">Avance: <strong>{{ item.avance }}</strong> de una meta de {{ item.meta }} unidades.</p>
+                </div>
+            {% empty %}
+            <p class="text-muted small mb-0">{% if sin_metas_pendientes %}Sin metas pendientes para el período activo.{% else %}Sin ítems de medición registrados.{% endif %}</p>
+            {% endfor %}
+        </div>
+
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h4 class="mb-0">Felicitaciones y Penalizaciones</h4>
+            {% if puede_ajustar_desempeno and periodo_abierto %}
+            <button type="button" class="btn btn-outline-primary btn-sm"
+                    data-modal-url="{% url 'crear_reconocimiento' funcionario.pk %}"
+                    data-modal-title="Agregar ajuste a {{ funcionario.nombre }}">
+                Agregar ajuste
+            </button>
+            {% endif %}
+        </div>
+        <div class="list-group mb-4">
+            {% for r in reconocimientos %}
+            <div class="list-group-item {% if r.revertido_en %}opacity-75{% endif %}">
+                <div class="d-flex w-100 justify-content-between">
+                    <span class="badge {% if r.tipo == 'Felicitación' %}bg-success{% else %}bg-danger{% endif %}">{{ r.tipo }} ({{ r.valor }} pp)</span>
+                    <small class="text-muted">
+                        {{ r.fecha|date:'d/m/Y' }} ·
+                        {% if r.periodo %}{{ r.periodo.nombre }}{% elif r.programacion %}{{ r.programacion.periodo.nombre }}{% else %}Histórico{% endif %}
+                    </small>
+                </div>
+                <p class="mb-0">{{ r.motivo }}</p>
+                {% if r.efecto %}<p class="small text-muted mb-0">Efecto: {{ r.efecto }}</p>{% endif %}
+                {% if r.revertido_en %}
+                <p class="small text-danger mb-0">Revertido el {{ r.revertido_en|date:'d/m/Y H:i' }} por {{ r.revertido_por }}. {{ r.motivo_reversion }}</p>
+                {% elif puede_ajustar_desempeno and r.pk in reconocimientos_revertibles %}
+                <button type="button" class="btn btn-sm btn-outline-danger mt-2"
+                        data-modal-url="{% url 'revertir_reconocimiento' funcionario.pk r.pk %}"
+                        data-modal-title="Revertir ajuste">
+                    Revertir
+                </button>
+                {% endif %}
+            </div>
+            {% empty %}
+            <p class="text-muted small mb-0">Sin felicitaciones ni penalizaciones registradas.</p>
+            {% endfor %}
+        </div>
+
+        <h4>Comentarios y consultas</h4>
+        <div class="list-group mb-2">
+            {% for c in comentarios %}
+            <div class="list-group-item">
+                <small class="text-muted">{{ c.autor.get_username|default:"—" }} · {{ c.creado_en|date:"d/m/Y H:i" }}</small>
+                <p class="mb-0">{{ c.texto }}</p>
+            </div>
+            {% empty %}
+            <p class="text-muted small mb-0">Sin comentarios.</p>
+            {% endfor %}
+        </div>
+        <form method="post" action="{% url 'agregar_comentario' %}" class="d-flex gap-2 mb-4">
+            {% csrf_token %}
+            <input type="hidden" name="content_type" value="{{ content_type_id }}">
+            <input type="hidden" name="object_id" value="{{ funcionario.pk }}">
+            <input type="text" name="texto" class="form-control form-control-sm" placeholder="Escribe un comentario o consulta..." required>
+            <button class="btn btn-sm btn-primary" type="submit">Enviar</button>
+        </form>
+    </div>
+
+    <div class="col-md-4">
+        {% if tiene_historial_periodos %}
+        <a href="{% url 'ficha_personal_historial' funcionario.id %}" class="btn btn-outline-primary w-100 mb-2">
+            <i class="bi bi-clock-history me-1" aria-hidden="true"></i>Revisar períodos anteriores
+        </a>
+        {% endif %}
+        <a href="{% url 'ficha_personal_lista' %}" class="btn btn-outline-secondary w-100">Volver a la Lista</a>
+    </div>
+</div>
+{% endblock %}

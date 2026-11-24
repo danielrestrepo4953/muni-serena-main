@@ -1,0 +1,292 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csp-nonce" content="{{ request.csp_nonce }}">
+    <title>{% block titulo %}SGR La Serena 2026{% endblock %}</title>
+    <!-- Bootstrap CSS Local -->
+    <link rel="stylesheet" href="{% static 'css/bootstrap.min.css' %}">
+    <link rel="stylesheet" href="{% static 'css/sgr-theme.css' %}?v=20261123-5">
+    <link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.css' %}">
+    <script src="{% static 'js/sweetalert2.all.min.js' %}"></script>
+    {% block extra_css %}{% endblock %}
+    <style nonce="{{ request.csp_nonce }}">
+        body {
+            background-color: #ffffff;
+        }
+        .navbar-brand img {
+            max-height: 40px;
+        }
+        .sgr-topbar-context {
+            color: #fff;
+            font-size: .85rem;
+            display: inline-flex;
+            align-items: center;
+            gap: .5rem;
+            flex-wrap: wrap;
+        }
+        .sgr-topbar-context select {
+            min-width: 190px;
+        }
+    </style>
+</head>
+<body data-session-idle-minutes="{{ session_idle_minutes }}"{% if request.user.is_authenticated and security_email_verified %} data-session-ping-url="{% url 'mantener_sesion' %}"{% endif %}{% if mostrar_tour %} data-tour-url="{% url 'completar_tour' %}"{% endif %}>
+<a class="sgr-skip-link" href="#sgr-contenido">Saltar al contenido principal</a>
+
+    <header class="sgr-topbar">
+        <div class="container-fluid d-flex align-items-center gap-3">
+            {% if request.user.is_authenticated and security_email_verified %}
+            <button class="btn sgr-menu-toggle d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sgrSidebar" aria-controls="sgrSidebar" aria-label="Abrir aplicaciones">
+                <span aria-hidden="true">&#9776;</span>
+            </button>
+            {% endif %}
+            <a class="sgr-brand d-flex align-items-center" href="{% if request.user.is_authenticated and security_email_verified %}{% url 'perfil' %}{% else %}{% url 'login' %}{% endif %}">
+                <img src="{% static 'img/escudo-blanco.svg' %}" alt="Escudo de La Serena">
+                <span>SGR La Serena</span>
+            </a>
+            {% if request.user.is_authenticated and security_email_verified %}
+            <div class="sgr-topbar-context ms-auto">
+                {% if delegaciones_autorizadas|length > 1 %}
+                <form method="post" action="{% url 'cambiar_delegacion' %}" class="d-flex align-items-center gap-1 mb-0">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <label class="visually-hidden" for="delegacion-select">Delegación activa</label>
+                    <select id="delegacion-select" name="delegacion_id" class="form-select form-select-sm" data-auto-submit>
+                        {% for d in delegaciones_autorizadas %}
+                        <option value="{{ d.pk }}" {% if delegacion_activa.pk == d.pk %}selected{% endif %}>{{ d.codigo }} · {{ d.nombre }}</option>
+                        {% endfor %}
+                    </select>
+                </form>
+                {% elif delegacion_activa %}
+                <span class="sgr-chip"><i class="bi bi-geo-alt" aria-hidden="true"></i> Delegado: {{ delegacion_activa.nombre }}</span>
+                {% endif %}
+                {% if periodo_medicion_actual %}
+                {% if 'metas' in nav_modules %}
+                <a class="sgr-chip text-decoration-none" href="{% url 'periodos_lista' %}" title="Ir a la gestión de metas del período: {{ periodo_medicion_actual.nombre }}">
+                    <i class="bi bi-calendar3" aria-hidden="true"></i>
+                    {{ periodo_medicion_actual.nombre }} ·
+                    {% if periodo_medicion_actual.dias_restantes is not None %}
+                    {{ periodo_medicion_actual.dias_restantes }} días restantes
+                    {% else %}
+                    sin fecha de término
+                    {% endif %}
+                    <i class="bi bi-chevron-right small" aria-hidden="true"></i>
+                </a>
+                {% else %}
+                <span class="sgr-chip" title="Período de medición actual: {{ periodo_medicion_actual.nombre }}">
+                    <i class="bi bi-calendar3" aria-hidden="true"></i>
+                    {{ periodo_medicion_actual.nombre }} ·
+                    {% if periodo_medicion_actual.dias_restantes is not None %}
+                    {{ periodo_medicion_actual.dias_restantes }} días restantes
+                    {% else %}
+                    sin fecha de término
+                    {% endif %}
+                </span>
+                {% endif %}
+                {% endif %}
+                {% if trimestre_actual %}
+                {% if 'gestiona_trimestres' in nav_caps %}
+                <a class="sgr-chip text-decoration-none" href="{% url 'calendario' %}"
+                   title="Ver el calendario trimestral ({{ trimestre_actual.fecha_inicio|date:'d/m/Y' }} al {{ trimestre_actual.fecha_fin|date:'d/m/Y' }})">
+                    <i class="bi bi-calendar-range" aria-hidden="true"></i>
+                    Trimestre: {{ trimestre_actual.nombre }}
+                </a>
+                {% else %}
+                <span class="sgr-chip" title="Trimestre en curso: {{ trimestre_actual.fecha_inicio|date:'d/m/Y' }} al {{ trimestre_actual.fecha_fin|date:'d/m/Y' }}">
+                    <i class="bi bi-calendar-range" aria-hidden="true"></i>
+                    Trimestre: {{ trimestre_actual.nombre }}
+                </span>
+                {% endif %}
+                {% endif %}
+                <span class="sgr-chip"><i class="bi bi-person" aria-hidden="true"></i> {{ request.user.get_full_name|default:request.user.username }}</span>
+                <span class="sgr-chip"><i class="bi bi-person-badge" aria-hidden="true"></i> Rol: {{ roles_usuario|join:", "|default:"Sin rol" }}</span>
+            </div>
+            {% elif not request.user.is_authenticated %}
+            <a class="sgr-topbar-login ms-auto" href="{% url 'login' %}">Iniciar sesión</a>
+            {% endif %}
+        </div>
+    </header>
+
+    {% if request.user.is_authenticated and security_email_verified %}
+    <div class="sgr-app-shell">
+        <aside class="sgr-sidebar offcanvas-lg offcanvas-start" tabindex="-1" id="sgrSidebar" aria-labelledby="sgrSidebarLabel">
+            <div class="offcanvas-header d-lg-none">
+                <h2 class="offcanvas-title" id="sgrSidebarLabel">Aplicaciones</h2>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" data-bs-target="#sgrSidebar" aria-label="Cerrar"></button>
+            </div>
+            <div class="offcanvas-body">
+                <nav class="sgr-side-nav" aria-label="Aplicaciones">
+                    <a class="sgr-side-link" href="{% url 'inicio' %}"{% if request.path == '/' %} aria-current="page"{% endif %}><i class="bi bi-house-door" aria-hidden="true"></i> Inicio</a>
+                    <a class="sgr-side-link" href="{% url 'buscar_global' %}"{% if request.path|slice:':8' == '/reportes/' and 'buscar' in request.path %} aria-current="page"{% endif %}><i class="bi bi-search" aria-hidden="true"></i> Buscar</a>
+
+                    {% if 'delegaciones' in nav_modules or 'desempeno' in nav_modules or 'actividades' in nav_modules or 'agenda' in nav_modules or 'social' in nav_modules or 'evidencias' in nav_modules or 'metas' in nav_modules or 'catalogos' in nav_modules or 'vecinos' in nav_modules or 'juntas' in nav_modules or 'calificaciones' in nav_modules %}
+                    <div class="sgr-side-group">
+                        <button class="sgr-side-title sgr-side-toggle" type="button"
+                                data-bs-toggle="collapse" data-bs-target="#sgr-nav-mantenedores"
+                                aria-expanded="false" aria-controls="sgr-nav-mantenedores"
+                                data-sgr-nav-toggle>
+                            <span class="sgr-side-toggle-copy">
+                                <span class="sgr-side-toggle-label"><i class="bi bi-tools" aria-hidden="true"></i> Mantenedores</span>
+                                <small class="sgr-side-toggle-hint" aria-hidden="true"></small>
+                            </span>
+                            <span class="sgr-side-toggle-meta">
+                                <span class="sgr-side-count" data-sgr-nav-count aria-hidden="true"></span>
+                                <i class="bi bi-chevron-down" aria-hidden="true"></i>
+                            </span>
+                        </button>
+                        <div class="collapse sgr-side-collapse" id="sgr-nav-mantenedores">
+                        {% if 'delegaciones' in nav_modules %}<a class="sgr-side-link" href="{% url 'delegaciones_lista' %}"{% if request.path|slice:':14' == '/delegaciones/' %} aria-current="page"{% endif %}><i class="bi bi-geo-alt" aria-hidden="true"></i> Delegaciones</a>{% endif %}
+                        {% if 'desempeno' in nav_modules %}<a class="sgr-side-link" href="{% url 'ficha_personal_lista' %}"{% if request.path|slice:':19' == '/desempeno/personal' %} aria-current="page"{% endif %}><i class="bi bi-person-vcard" aria-hidden="true"></i> Fichas de desempeño</a>{% endif %}
+                        {% if 'desempeno' in nav_modules %}<a class="sgr-side-link" href="{% url 'mi_tablero' %}"{% if request.path|slice:':21' == '/desempeno/mi-tablero' %} aria-current="page"{% endif %}><i class="bi bi-speedometer2" aria-hidden="true"></i> Mi tablero</a>{% endif %}
+                        {% if 'desempeno' in nav_modules %}<a class="sgr-side-link" href="{% url 'tablero_delegacion' %}"{% if request.path|slice:':27' == '/desempeno/tablero-delegaci' %} aria-current="page"{% endif %}><i class="bi bi-grid-1x2" aria-hidden="true"></i> Tablero de delegación</a>{% endif %}
+                        {% if 'desempeno' in nav_modules %}<a class="sgr-side-link" href="{% url 'vista_global' %}"{% if request.path|slice:':22' == '/desempeno/vista-global' %} aria-current="page"{% endif %}><i class="bi bi-globe-americas" aria-hidden="true"></i> Vista global</a>{% endif %}
+                        {% if 'actividades' in nav_modules %}<a class="sgr-side-link" href="{% url 'actividades_app_lista' %}"{% if request.path|slice:':17' == '/actividades-app/' %} aria-current="page"{% endif %}><i class="bi bi-list-check" aria-hidden="true"></i> Registro de Actividades</a>{% endif %}
+                        {% if 'agenda' in nav_modules %}<a class="sgr-side-link" href="{% url 'tubo_tablero' %}"{% if request.path|slice:':8' == '/agenda/' %} aria-current="page"{% endif %}><i class="bi bi-kanban" aria-hidden="true"></i> Agenda colectiva</a>{% endif %}
+                        {% if 'social' in nav_modules %}<a class="sgr-side-link" href="{% url 'lista_casos' %}"{% if request.path|slice:':8' == '/social/' %} aria-current="page"{% endif %}><i class="bi bi-people" aria-hidden="true"></i> Atención social</a>{% endif %}
+                        {% if 'evidencias' in nav_modules %}<a class="sgr-side-link" href="{% url 'dashboard_evidencias' %}"{% if request.path|slice:':12' == '/evidencias/' %} aria-current="page"{% endif %}><i class="bi bi-images" aria-hidden="true"></i> Evidencias</a>{% endif %}
+                        {% if 'metas' in nav_modules %}<a class="sgr-side-link" href="{% url 'periodos_lista' %}"{% if request.path|slice:':7' == '/metas/' %} aria-current="page"{% endif %}><i class="bi bi-bullseye" aria-hidden="true"></i> Metas</a>{% endif %}
+                        {% if 'metas' in nav_modules and 'edit' in nav_actions.metas and 'abrir_periodos' in nav_caps %}<a class="sgr-side-link" href="{% url 'programacion_global' %}"{% if request.path|slice:':20' == '/metas/programacion/' %} aria-current="page"{% endif %}><i class="bi bi-calendar-range" aria-hidden="true"></i> Programar períodos</a>{% endif %}
+                        {% if 'catalogos' in nav_modules %}<a class="sgr-side-link" href="{% url 'tipos_lista' %}"{% if request.path|slice:':16' == '/catalogos/tipos' %} aria-current="page"{% endif %}><i class="bi bi-tags" aria-hidden="true"></i> Tipos de atención</a>{% endif %}
+                        {% if 'catalogos' in nav_modules %}<a class="sgr-side-link" href="{% url 'actividades_servicios_lista' %}"{% if request.path|slice:':32' == '/catalogos/actividades-servicios' %} aria-current="page"{% endif %}><i class="bi bi-diagram-3" aria-hidden="true"></i> Actividades y servicios</a>{% endif %}
+                        {% if 'catalogos' in nav_modules %}<a class="sgr-side-link" href="{% url 'unidades_lista' %}"{% if request.path|slice:':19' == '/catalogos/unidades' %} aria-current="page"{% endif %}><i class="bi bi-collection" aria-hidden="true"></i> Unidades / catálogos</a>{% endif %}
+                        {% if 'catalogos' in nav_modules %}<a class="sgr-side-link" href="{% url 'areas_apoyo_lista' %}"{% if request.path|slice:':21' == '/catalogos/areas-apoyo' %} aria-current="page"{% endif %}><i class="bi bi-life-preserver" aria-hidden="true"></i> Áreas de apoyo</a>{% endif %}
+                        {% if 'catalogos' in nav_modules %}<a class="sgr-side-link" href="{% url 'cargos_lista' %}"{% if request.path|slice:':15' == '/catalogos/cargos' %} aria-current="page"{% endif %}><i class="bi bi-briefcase" aria-hidden="true"></i> Cargos</a>{% endif %}
+                        {% if 'vecinos' in nav_modules %}<a class="sgr-side-link" href="{% url 'vecinos_lista' %}"{% if request.path|slice:':9' == '/vecinos/' and request.path|slice:':16' != '/vecinos/juntas/' %} aria-current="page"{% endif %}><i class="bi bi-person-lines-fill" aria-hidden="true"></i> Vecinos</a>{% endif %}
+                        {% if 'juntas' in nav_modules %}<a class="sgr-side-link" href="{% url 'juntas_lista' %}"{% if request.path|slice:':16' == '/vecinos/juntas/' %} aria-current="page"{% endif %}><i class="bi bi-people-fill" aria-hidden="true"></i> Juntas vecinales</a>{% endif %}
+                        {% if 'calificaciones' in nav_modules %}<a class="sgr-side-link" href="{% url 'calificaciones_lista' %}"{% if request.path|slice:':16' == '/calificaciones/' %} aria-current="page"{% endif %}><i class="bi bi-cash-coin" aria-hidden="true"></i> Calificaciones tributarias</a>{% endif %}
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    {% if 'atenciones' in nav_modules or 'cartas' in nav_modules or 'calendario' in nav_modules %}
+                    <div class="sgr-side-group">
+                        <button class="sgr-side-title sgr-side-toggle" type="button"
+                                data-bs-toggle="collapse" data-bs-target="#sgr-nav-transacciones"
+                                aria-expanded="false" aria-controls="sgr-nav-transacciones"
+                                data-sgr-nav-toggle>
+                            <span class="sgr-side-toggle-copy">
+                                <span class="sgr-side-toggle-label"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> Transacciones</span>
+                                <small class="sgr-side-toggle-hint" aria-hidden="true"></small>
+                            </span>
+                            <span class="sgr-side-toggle-meta">
+                                <span class="sgr-side-count" data-sgr-nav-count aria-hidden="true"></span>
+                                <i class="bi bi-chevron-down" aria-hidden="true"></i>
+                            </span>
+                        </button>
+                        <div class="collapse sgr-side-collapse" id="sgr-nav-transacciones">
+                        {% if 'atenciones' in nav_modules %}<a class="sgr-side-link" href="{% url 'lista_atenciones' %}"{% if request.path|slice:':10' == '/atencion/' %} aria-current="page"{% endif %}><i class="bi bi-pencil-square" aria-hidden="true"></i> Ingreso de atención</a>{% endif %}
+                        {% if 'cartas' in nav_modules %}<a class="sgr-side-link" href="{% url 'lista_cartas' %}"{% if request.path|slice:':8' == '/cartas/' %} aria-current="page"{% endif %}><i class="bi bi-envelope-paper" aria-hidden="true"></i> Cartas</a>{% endif %}
+                        {% if 'calendario' in nav_modules %}<a class="sgr-side-link" href="{% url 'calendario' %}"{% if request.path|slice:':12' == '/calendario/' %} aria-current="page"{% endif %}><i class="bi bi-calendar3" aria-hidden="true"></i> Calendario trimestral</a>{% endif %}
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    {% if 'usuarios' in nav_modules or 'roles' in nav_modules or 'auditoria' in nav_modules or 'resumen' in nav_modules or 'reportes' in nav_modules %}
+                    <div class="sgr-side-group">
+                        <button class="sgr-side-title sgr-side-toggle" type="button"
+                                data-bs-toggle="collapse" data-bs-target="#sgr-nav-administracion"
+                                aria-expanded="false" aria-controls="sgr-nav-administracion"
+                                data-sgr-nav-toggle>
+                            <span class="sgr-side-toggle-copy">
+                                <span class="sgr-side-toggle-label"><i class="bi bi-shield-check" aria-hidden="true"></i> Administración y control</span>
+                                <small class="sgr-side-toggle-hint" aria-hidden="true"></small>
+                            </span>
+                            <span class="sgr-side-toggle-meta">
+                                <span class="sgr-side-count" data-sgr-nav-count aria-hidden="true"></span>
+                                <i class="bi bi-chevron-down" aria-hidden="true"></i>
+                            </span>
+                        </button>
+                        <div class="collapse sgr-side-collapse" id="sgr-nav-administracion">
+                        {% if 'usuarios' in nav_modules %}<a class="sgr-side-link" href="{% url 'usuarios_lista' %}"{% if request.path|slice:':10' == '/usuarios/' %} aria-current="page"{% endif %}><i class="bi bi-person-gear" aria-hidden="true"></i> Usuarios</a>{% endif %}
+                        {% if 'roles' in nav_modules %}<a class="sgr-side-link" href="{% url 'inicio_rolCRUD' %}"{% if request.path|slice:':7' == '/roles/' %} aria-current="page"{% endif %}><i class="bi bi-shield-lock" aria-hidden="true"></i> Roles</a>{% endif %}
+                        {% if 'auditoria' in nav_modules %}<a class="sgr-side-link" href="{% url 'registros_auditoria' %}"{% if request.path|slice:':11' == '/auditoria/' %} aria-current="page"{% endif %}><i class="bi bi-clipboard-data" aria-hidden="true"></i> Auditoría</a>{% endif %}
+                        {% if 'consultar_auditoria' in nav_caps %}<a class="sgr-side-link" href="{% url 'papelera' %}"><i class="bi bi-trash3" aria-hidden="true"></i> Papelera</a>{% endif %}
+                        {% if 'auditoria' in nav_modules %}<a class="sgr-side-link" href="{% url 'lista_alertas' %}"><i class="bi bi-bell" aria-hidden="true"></i> Alertas</a>{% endif %}
+                        {% if 'resumen' in nav_modules %}<a class="sgr-side-link" href="/resumen-alcalde/"{% if request.path|slice:':16' == '/resumen-alcalde/' %} aria-current="page"{% endif %}><i class="bi bi-graph-up-arrow" aria-hidden="true"></i> Resumen alcalde</a>{% endif %}
+                        {% if 'reportes' in nav_modules %}<a class="sgr-side-link" href="{% url 'reportes' %}"{% if request.path|slice:':10' == '/reportes/' %} aria-current="page"{% endif %}><i class="bi bi-file-earmark-bar-graph" aria-hidden="true"></i> Reportes</a>{% endif %}
+                        </div>
+                    </div>
+                    {% endif %}
+                    {% if not nav_modules %}<p class="sgr-side-empty">No tienes aplicaciones asignadas.</p>{% endif %}
+                </nav>
+                <div class="sgr-side-account">
+                    <a class="sgr-side-link" href="{% url 'perfil' %}"><i class="bi bi-person-circle" aria-hidden="true"></i> Mi perfil</a>
+                    <form method="post" action="{% url 'reiniciar_tour' %}">
+                        {% csrf_token %}
+                        <button class="sgr-side-link sgr-side-tour" type="submit">
+                            <i class="bi bi-compass" aria-hidden="true"></i> Repetir tour de inicio
+                        </button>
+                    </form>
+                    <form method="post" action="{% url 'logout' %}" data-confirm="¿Desea cerrar la sesión?">
+                        {% csrf_token %}
+                        <button class="sgr-side-link sgr-side-logout" type="submit"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Cerrar sesión</button>
+                    </form>
+                </div>
+            </div>
+        </aside>
+    {% endif %}
+
+    <div class="{% if request.user.is_authenticated and security_email_verified %}sgr-main-column{% else %}sgr-anonymous-column{% endif %}">
+    <main id="sgr-contenido" tabindex="-1" class="{% if request.user.is_authenticated and security_email_verified %}sgr-page-content{% else %}sgr-anonymous-content container{% endif %}{% if request.user.is_authenticated and security_email_verified and delegacion_activa %} sgr-page-content--satelite{% endif %}">
+        <div id="sgr-messages" class="d-none" aria-live="polite">
+            {% for message in messages %}<p data-kind="{{ message.tags }}">{{ message }}</p>{% endfor %}
+        </div>
+        {% if page_obj %}<div class="sgr-paginador-posicion sgr-paginador-top">{% include 'partials/paginacion.html' with paginador_ubicacion='inicio' %}</div>{% endif %}
+        {% block contenido %}{% endblock %}
+        {% if page_obj %}<div class="sgr-paginador-posicion sgr-paginador-bottom">{% include 'partials/paginacion.html' with paginador_ubicacion='fin' %}</div>{% endif %}
+    </main>
+
+    {% if request.user.is_authenticated and security_email_verified %}
+    <footer class="sgr-footer">
+        <div>
+            <img src="{% static 'img/muni-logo-blanco.png' %}" alt="Ilustre Municipalidad de La Serena" height="32" class="mb-2">
+            <div>Ilustre Municipalidad de La Serena · Arturo Prat 451, La Serena · Teléfono: (56) (51) 2 206600</div>
+            <div class="small">Contacto SGR: <a class="link-light" href="mailto:sgr.laserena.2026@gmail.com">sgr.laserena.2026@gmail.com</a> · Atención de lunes a viernes, 8:30 a 14:00 h</div>
+            <div class="small">Sistema de Gestión de Requerimientos — Departamento de Modernización y TIC's</div>
+        </div>
+    </footer>
+    {% endif %}
+    </div>
+    {% if request.user.is_authenticated and security_email_verified %}</div>{% endif %}
+
+    {% block modales %}{% endblock %}
+    {% if request.user.is_authenticated and security_email_verified %}
+    {% include 'partials/modal_form.html' %}
+    {% endif %}
+
+    <!-- Bootstrap JS Bundle Local -->
+    <script src="{% static 'js/bootstrap.bundle.min.js' %}"></script>
+    <script src="{% static 'js/sgr-alerts.js' %}"></script>
+    <script src="{% static 'js/sgr-search.js' %}?v=20261123-3"></script>
+    <script src="{% static 'js/sgr-nav.js' %}"></script>
+    <script src="{% static 'js/sgr-password-toggle.js' %}"></script>
+    <script src="{% static 'js/sgr-progress.js' %}"></script>
+    <script src="{% static 'js/sgr-modal-form.js' %}?v=20261123-4"></script>
+    <script src="{% static 'js/sgr-live.js' %}?v=20261123-2"></script>
+    <script src="{% static 'js/sgr-vecino-picker.js' %}?v=20261123-3"></script>
+    <script src="{% static 'js/sgr-skeleton.js' %}?v=20261123-3"></script>
+    <script src="{% static 'js/sgr-actividad-evidencias.js' %}"></script>
+    <script src="{% static 'js/sgr-atencion-subtipo.js' %}"></script>
+    <script src="{% static 'js/sgr-session-keepalive.js' %}?v=20261123-3"></script>
+    <script src="{% static 'js/sgr-forms.js' %}"></script>
+    <script src="{% static 'js/sgr-dynamic-styles.js' %}"></script>
+    {% if mostrar_tour %}<script src="{% static 'js/sgr-tour.js' %}?v=20261123-6"></script>{% endif %}
+    <script nonce="{{ request.csp_nonce }}">
+        (function () {
+            var parametros = new URLSearchParams(window.location.search);
+            var urlModal = parametros.get('abrir_modal');
+            if (!urlModal || !window.sgrAbrirModal) { return; }
+            var titulo = parametros.get('abrir_titulo') || 'Formulario';
+            parametros.delete('abrir_modal');
+            parametros.delete('abrir_titulo');
+            var consulta = parametros.toString();
+            history.replaceState({}, '', window.location.pathname
+                + (consulta ? '?' + consulta : '') + window.location.hash);
+            window.sgrAbrirModal(urlModal, titulo);
+        })();
+    </script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

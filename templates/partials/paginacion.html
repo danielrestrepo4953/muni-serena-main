@@ -1,0 +1,45 @@
+{% load querystring %}
+{% if page_obj.paginator.num_pages %}
+{% with ubicacion=paginador_ubicacion|default:'unico' grupo=paginador_grupo|default:'' parametro=page_obj.parametro_pagina|default:'page' parametro_por_pagina=page_obj.parametro_por_pagina|default:'per_page' %}
+{% querystring_sin_pagina parametro parametro_por_pagina as filtros %}
+<div class="sgr-paginador-bloque d-flex flex-wrap align-items-center gap-3">
+    <span class="text-muted small">Total de resultados: {{ total|default:page_obj.paginator.count }}</span>
+    <form method="get" class="d-flex align-items-center gap-2 mb-0" role="search">
+        {% for clave, valores in request.GET.lists %}
+            {% if clave != parametro and clave != parametro_por_pagina %}
+                {% for valor in valores %}<input type="hidden" name="{{ clave }}" value="{{ valor }}">{% endfor %}
+            {% endif %}
+        {% endfor %}
+        <label class="text-muted small mb-0" for="per-page-{{ grupo }}-{{ ubicacion }}">Filas por página</label>
+        <select id="per-page-{{ grupo }}-{{ ubicacion }}" name="{{ parametro_por_pagina }}" class="form-select form-select-sm w-auto" data-auto-submit>
+            {% for opcion in page_obj.per_page_opciones %}
+            <option value="{{ opcion }}"{% if opcion == page_obj.paginator.per_page %} selected{% endif %}>{{ opcion }}</option>
+            {% endfor %}
+        </select>
+    </form>
+    {% if page_obj.paginator.num_pages > 1 %}
+    <nav class="sgr-paginador" aria-label="Paginación">
+        {% if page_obj.has_previous %}
+        <a class="sgr-chip" href="?{% if filtros %}{{ filtros }}&amp;{% endif %}{{ parametro_por_pagina }}={{ page_obj.paginator.per_page }}&amp;{{ parametro }}={{ page_obj.previous_page_number }}" aria-label="Página anterior">&laquo;</a>
+        {% else %}
+        <span class="sgr-chip is-disabled" aria-hidden="true">&laquo;</span>
+        {% endif %}
+        {% for num in page_obj.page_range_elided|default:page_obj.paginator.page_range %}
+        {% if num == page_obj.paginator.ELLIPSIS %}
+        <span class="sgr-chip is-disabled" aria-hidden="true">{{ num }}</span>
+        {% elif num == page_obj.number %}
+        <span class="sgr-chip is-active" aria-current="page">{{ num }}</span>
+        {% else %}
+        <a class="sgr-chip" href="?{% if filtros %}{{ filtros }}&amp;{% endif %}{{ parametro_por_pagina }}={{ page_obj.paginator.per_page }}&amp;{{ parametro }}={{ num }}">{{ num }}</a>
+        {% endif %}
+        {% endfor %}
+        {% if page_obj.has_next %}
+        <a class="sgr-chip" href="?{% if filtros %}{{ filtros }}&amp;{% endif %}{{ parametro_por_pagina }}={{ page_obj.paginator.per_page }}&amp;{{ parametro }}={{ page_obj.next_page_number }}" aria-label="Página siguiente">&raquo;</a>
+        {% else %}
+        <span class="sgr-chip is-disabled" aria-hidden="true">&raquo;</span>
+        {% endif %}
+    </nav>
+    {% endif %}
+</div>
+{% endwith %}
+{% endif %}

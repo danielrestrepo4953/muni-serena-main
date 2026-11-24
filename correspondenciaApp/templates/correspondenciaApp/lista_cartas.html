@@ -1,0 +1,90 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Tubo de cartas | SGR La Serena{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">Tubo de cartas</h1>
+        <p class="text-muted mb-0">Cartas recibidas en la oficina de partes y dirigidas a la Alcaldesa. Plazo de respuesta: 15 días.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-secondary" href="{% url 'cartas_kanban' %}{% if q %}?q={{ q|urlencode }}{% endif %}">Vista kanban</a>
+        {% if 'create' in nav_actions.cartas %}
+        <button type="button" class="btn btn-primary" data-modal-url="{% url 'crear_carta' %}" data-modal-title="Registrar carta">+ Registrar carta</button>
+        {% endif %}
+    </div>
+</div>
+
+<form method="get" class="sgr-search-form mb-4" role="search" data-smart-search>
+    <label for="buscar-carta" class="visually-hidden">Buscar carta</label>
+    <input id="buscar-carta" class="form-control sgr-search-input" type="search" name="q" value="{{ q }}" placeholder="Código, remitente, asunto, estado o territorio" autocomplete="off" spellcheck="false">
+</form>
+
+<div class="table-responsive">
+    <table class="table table-striped table-hover align-middle">
+        <thead class="table-secondary">
+            <tr>
+                <th>Código</th>
+                <th>N°</th>
+                <th>Recepción</th>
+                <th>Remitente</th>
+                <th>Dirigida a</th>
+                <th>Territorio</th>
+                <th>Unidad</th>
+                <th>Estado</th>
+                <th>Estatus</th>
+                <th>Plazo</th>
+                <th>Responsable</th>
+                <th>Compromiso</th>
+                <th>Acciones</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for carta in cartas %}
+            <tr>
+                <td class="fw-semibold">{{ carta.codigo }}</td>
+                <td>{{ carta.pk }}</td>
+                <td>{{ carta.fecha_recepcion|date:"d/m/Y" }}</td>
+                <td>{{ carta.remitente }}</td>
+                <td>{{ carta.dirigida_a }}</td>
+                <td>{{ carta.territorio.nombre|default:"—" }}</td>
+                <td>{{ carta.unidad.nombre|default:"—" }}</td>
+                <td>{{ carta.estado }}</td>
+                <td>{{ carta.estatus|default:"—" }}</td>
+                <td>
+                    {% if carta.estado == 'Respondida' %}
+                    <span class="badge bg-success">Respondida</span>
+                    {% elif carta.vencida %}
+                    <span class="badge bg-danger">Vencida {{ carta.dias_restantes }}d</span>
+                    {% elif carta.dias_restantes <= 5 %}
+                    <span class="badge bg-warning text-dark">{{ carta.dias_restantes }}d</span>
+                    {% else %}
+                    <span class="badge bg-light text-dark border">{{ carta.dias_restantes }}d</span>
+                    {% endif %}
+                </td>
+                <td>{{ carta.responsable.nombre|default:"—" }}</td>
+                <td>
+                    {% if carta.compromiso %}
+                    <a href="{% url 'tubo_tablero' %}?q=COMP-{{ carta.compromiso.pk }}">COMP-{{ carta.compromiso.pk }} · {{ carta.compromiso.vecino }}</a>
+                    {% else %}—{% endif %}
+                </td>
+                <td class="text-nowrap">
+                    {% if 'edit' in nav_actions.cartas %}
+                    <button type="button" class="btn btn-sm btn-outline-primary" data-modal-url="{% url 'editar_carta' carta.pk %}" data-modal-title="Editar carta #{{ carta.pk }}" title="Editar" aria-label="Editar"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>
+                    {% endif %}
+                    {% if 'delete' in nav_actions.cartas %}
+                    <form method="post" action="{% url 'eliminar_carta' carta.pk %}" class="d-inline" data-confirm="¿Eliminar esta carta?">
+                        {% csrf_token %}
+                        <button class="btn btn-sm btn-outline-danger" type="submit" title="Eliminar" aria-label="Eliminar"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="13" class="text-center text-muted py-4">No hay cartas registradas.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

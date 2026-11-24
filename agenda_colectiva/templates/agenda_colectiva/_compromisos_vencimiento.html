@@ -1,0 +1,68 @@
+<div class="accordion mb-4" id="agenda-vencimientos">
+    <div class="accordion-item border-warning">
+        <h2 class="accordion-header" id="titulo-proximos-vencer">
+            <button class="accordion-button collapsed text-dark bg-warning-subtle fw-semibold" type="button"
+                    data-bs-toggle="collapse" data-bs-target="#lista-proximos-vencer"
+                    aria-expanded="false" aria-controls="lista-proximos-vencer">
+                <i class="bi bi-alarm me-2" aria-hidden="true"></i>
+                Compromisos próximos a vencer · {{ proximos_a_vencer|length }}
+                <span class="small fw-normal ms-2">(próximos {{ dias_proximo_vencimiento }} días)</span>
+            </button>
+        </h2>
+        <div id="lista-proximos-vencer" class="accordion-collapse collapse"
+             aria-labelledby="titulo-proximos-vencer" data-bs-parent="#agenda-vencimientos">
+            <div class="accordion-body">
+                <ul class="list-unstyled mb-0">
+                    {% for compromiso in proximos_a_vencer %}
+                    <li class="py-2{% if not forloop.last %} border-bottom{% endif %}">
+                        <a class="d-block text-reset text-decoration-none rounded px-1 py-1 sgr-fila-enlace"
+                           href="{% url 'tubo_tablero' %}?compromiso={{ compromiso.pk }}"
+                           aria-label="Abrir el compromiso COMP-{{ compromiso.pk }} de {{ compromiso.vecino }}">
+                            <strong>COMP-{{ compromiso.pk }}</strong> · {{ compromiso.vecino }}
+                            <span class="text-muted">— límite {{ compromiso.fecha_compromiso|date:'d/m/Y' }}</span>
+                            <span class="badge text-bg-secondary ms-1">{{ compromiso.estado }}</span>
+                            <span class="small text-muted">· {{ compromiso.territorio.nombre }}</span>
+                            <i class="bi bi-chevron-right small ms-1" aria-hidden="true"></i>
+                        </a>
+                    </li>
+                    {% empty %}
+                    <li class="text-muted">No hay compromisos próximos a vencer.</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <div class="accordion-item border-danger">
+        <h2 class="accordion-header" id="titulo-vencidos">
+            <button class="accordion-button collapsed text-white bg-danger fw-semibold" type="button"
+                    data-bs-toggle="collapse" data-bs-target="#lista-compromisos-vencidos"
+                    aria-expanded="false" aria-controls="lista-compromisos-vencidos">
+                <i class="bi bi-exclamation-triangle me-2" aria-hidden="true"></i>
+                Compromisos vencidos · {{ vencidos|length }}
+            </button>
+        </h2>
+        <div id="lista-compromisos-vencidos" class="accordion-collapse collapse"
+             aria-labelledby="titulo-vencidos" data-bs-parent="#agenda-vencimientos">
+            <div class="accordion-body">
+                <ul class="list-unstyled mb-0">
+                    {% for compromiso in vencidos %}
+                    <li class="py-2{% if not forloop.last %} border-bottom{% endif %}">
+                        <a class="d-block text-reset text-decoration-none rounded px-1 py-1 sgr-fila-enlace"
+                           href="{% url 'tubo_tablero' %}?compromiso={{ compromiso.pk }}"
+                           aria-label="Abrir el compromiso vencido COMP-{{ compromiso.pk }} de {{ compromiso.vecino }}">
+                            <strong>COMP-{{ compromiso.pk }}</strong> · {{ compromiso.vecino }}
+                            <span class="text-danger">— venció {{ compromiso.fecha_compromiso|date:'d/m/Y' }}</span>
+                            <span class="badge text-bg-secondary ms-1">{{ compromiso.estado }}</span>
+                            <span class="small text-muted">· {{ compromiso.territorio.nombre }}</span>
+                            <i class="bi bi-chevron-right small ms-1" aria-hidden="true"></i>
+                        </a>
+                    </li>
+                    {% empty %}
+                    <li class="text-muted">No hay compromisos vencidos.</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>

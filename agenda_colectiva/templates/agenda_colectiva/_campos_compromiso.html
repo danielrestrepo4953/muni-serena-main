@@ -1,0 +1,69 @@
+{% if form.non_field_errors %}
+<div class="alert alert-danger py-2" role="alert">
+    <ul class="mb-0 ps-3">
+        {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+    </ul>
+</div>
+{% endif %}
+{% for field in form.hidden_fields %}{{ field }}{% endfor %}
+
+<div class="alert alert-light border py-2 small" role="note">
+    Completa el <strong>vecino, teléfono, descripción, fecha límite, territorio y responsable</strong>.
+    Los demás campos son opcionales.
+</div>
+
+<div class="mb-3" data-compromiso-field="vecino_registrado">
+    <label for="{{ form.vecino_registrado.id_for_label }}" class="form-label">{{ form.vecino_registrado.label }}</label>
+    <input type="search" class="form-control form-control-sm mb-1" data-vecino-buscar
+           placeholder="Ej. 12.345.678-9 o Amanda Flores" aria-label="Buscar vecino por nombre o RUT" autocomplete="off">
+    <div class="input-group">
+        <select name="{{ form.vecino_registrado.html_name }}" id="{{ form.vecino_registrado.id_for_label }}" class="form-select" data-vecino-select>
+            <option value="">Seleccione un vecino registrado</option>
+            {% for vecino in form.fields.vecino_registrado.queryset %}
+            <option value="{{ vecino.pk }}" data-nombre="{{ vecino.nombre }}" data-telefono="{{ vecino.telefono }}" data-rut="{{ vecino.rut }}"{% if form.vecino_registrado.value|stringformat:'s' == vecino.pk|stringformat:'s' %} selected{% endif %}>{{ vecino.nombre }} · {{ vecino.rut }}</option>
+            {% endfor %}
+        </select>
+        <button type="button" class="btn btn-outline-primary" data-modal-url="{% url 'crear_vecino' %}" data-modal-title="Registrar nuevo vecino" title="Registrar nuevo vecino">
+            <i class="bi bi-person-plus" aria-hidden="true"></i>
+            <span class="d-none d-sm-inline">Nuevo</span>
+        </button>
+    </div>
+    <input type="text" id="rut-vecino-registrado" class="form-control form-control-sm mt-1" readonly
+           placeholder="Se completa al elegir un vecino" aria-label="RUT del vecino registrado" tabindex="-1">
+    <div class="form-text">Al elegir un vecino se completan su nombre, teléfono y RUT.</div>
+    {% for error in form.vecino_registrado.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+</div>
+
+{% for field in form.visible_fields %}
+{% if field.name != 'vecino_registrado' %}
+<div class="mb-3{% if field.name == 'actividad_origen' %} d-none{% endif %}" data-compromiso-field="{{ field.name }}"{% if field.name == 'actividad_origen' %} id="actividad-origen-field"{% endif %}>
+    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+    {% if field.name == 'area_apoyo' %}
+    <select name="{{ field.html_name }}" id="{{ field.id_for_label }}" class="form-select">
+        <option value="">---------</option>
+        {% for area in form.fields.area_apoyo.queryset %}
+        <option value="{{ area.pk }}" data-delegaciones="{% for usuario in area.usuarios.all %}{{ usuario.security_profile.delegacion_id }}{% if not forloop.last %},{% endif %}{% endfor %}"{% if field.value|stringformat:'s' == area.pk|stringformat:'s' %} selected{% endif %}>{{ area.nombre }}</option>
+        {% endfor %}
+    </select>
+    {% elif field.name == 'caso_social' %}
+    <select name="{{ field.html_name }}" id="{{ field.id_for_label }}" class="form-select">
+        <option value="">---------</option>
+        {% for caso in form.fields.caso_social.queryset %}
+        <option value="{{ caso.pk }}" data-source-name="{{ caso.nombre_vecino }}" data-source-phone="{{ caso.telefono }}" data-source-territory="{{ caso.delegacion_id }}"{% if field.value|stringformat:'s' == caso.pk|stringformat:'s' %} selected{% endif %}>{{ caso.nombre_vecino }}</option>
+        {% endfor %}
+    </select>
+    {% elif field.name == 'actividad_origen' %}
+    <select name="{{ field.html_name }}" id="{{ field.id_for_label }}" class="form-select">
+        <option value="">---------</option>
+        {% for actividad in form.fields.actividad_origen.queryset %}
+        <option value="{{ actividad.pk }}" data-source-name="{{ actividad.contacto }}" data-source-phone="{{ actividad.telefono }}" data-source-territory="{{ actividad.funcionario.delegacion_id }}" data-source-responsable="{{ actividad.cuenta_id }}"{% if field.value|stringformat:'s' == actividad.pk|stringformat:'s' %} selected{% endif %}>ACT-{{ actividad.pk }} · {{ actividad.descripcion|truncatechars:80 }}</option>
+        {% endfor %}
+    </select>
+    {% else %}
+    {{ field }}
+    {% endif %}
+    {% if field.name == 'telefono' %}<div class="form-text">Se completa automáticamente al seleccionar un vecino de la delegación.</div>{% endif %}
+    {% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+</div>
+{% endif %}
+{% endfor %}

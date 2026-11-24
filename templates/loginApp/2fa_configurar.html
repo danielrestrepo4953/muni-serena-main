@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% block titulo %}Autenticación en dos pasos | SGR La Serena{% endblock %}
+{% block contenido %}
+<div class="row justify-content-center py-4">
+    <section class="col-12 col-lg-7">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body p-4">
+                <h1 class="h3 mb-2">Autenticación en dos pasos</h1>
+                {% if paso == 'password' %}
+                <p class="text-muted">
+                    Activa un segundo factor para proteger tu cuenta. Usarás una aplicación
+                    autenticadora (Google Authenticator, Authy u otra) y, si la pierdes,
+                    podrás pedir un código a tu correo.
+                </p>
+                <form method="post" novalidate>
+                    {% csrf_token %}
+                    <input type="hidden" name="accion" value="generar">
+                    <div class="mb-3">
+                        <label class="form-label" for="id_password_2fa">Contraseña actual</label>
+                        <input type="password" name="password" id="id_password_2fa" class="form-control"
+                               autocomplete="current-password" required>
+                    </div>
+                    <button class="btn btn-primary" type="submit">
+                        <i class="bi bi-shield-lock" aria-hidden="true"></i> Comenzar configuración
+                    </button>
+                </form>
+                {% else %}
+                <p class="text-muted">
+                    Escanea este código con tu aplicación autenticadora o ingresa la clave manual.
+                    Luego escribe el código de 6 dígitos para confirmar.
+                </p>
+                <div class="text-center my-3">
+                    <img src="data:image/png;base64,{{ qr }}" width="220" height="220"
+                         class="img-fluid border rounded p-2 bg-white"
+                         alt="Código QR para configurar la autenticación en dos pasos">
+                </div>
+                <p class="text-center">
+                    Clave manual: <code class="user-select-all">{{ secreto }}</code>
+                </p>
+                <form method="post" novalidate>
+                    {% csrf_token %}
+                    <input type="hidden" name="accion" value="confirmar">
+                    <div class="mb-3">
+                        <label class="form-label" for="id_codigo_2fa">Código de 6 dígitos</label>
+                        <input type="text" name="codigo" id="id_codigo_2fa" class="form-control"
+                               inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
+                               autocomplete="one-time-code" required autofocus>
+                    </div>
+                    <button class="btn btn-primary" type="submit">
+                        <i class="bi bi-check2-circle" aria-hidden="true"></i> Activar 2FA
+                    </button>
+                </form>
+                {% endif %}
+                <a class="d-inline-block mt-3" href="{% url 'perfil' %}">Volver al perfil</a>
+            </div>
+        </div>
+    </section>
+</div>
+{% endblock %}

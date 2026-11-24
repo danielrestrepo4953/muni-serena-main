@@ -1,0 +1,195 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block titulo %}Tubo de Trabajo Kanban - SGR{% endblock %}
+{% block contenido %}
+{% include 'partials/barra_acciones.html' with agregar_url='crear_compromiso' entidad='compromisos' preservar_vista=True vista_actual='kanban' search_placeholder='Buscar por folio (ej. COMP-012), vecino, RUT o teléfono' %}
+
+<div class="row mb-3 align-items-center">
+    <div class="col-md-8">
+        <h3>Agenda Colectiva: Tubo de Trabajo de La Serena</h3>
+        <p class="text-muted mb-2">Gestión de compromisos adquiridos con vecinos. Simulación interactiva de tablero Kanban.</p>
+        {% if delegacion_actual %}
+            <span class="badge bg-primary">Viendo solo: {{ delegacion_actual.nombre }}</span>
+        {% elif vision_global %}
+            <span class="badge bg-dark">Visión total: todas las delegaciones</span>
+        {% endif %}
+    </div>
+    <div class="col-md-4 text-md-end d-flex gap-2 justify-content-md-end flex-wrap">
+        <a href="{% url 'resumen_colectivo' %}" class="btn btn-outline-dark">
+            <i class="bi bi-bar-chart"></i> Resumen colectivo
+        </a>
+        <a href="{% url 'agenda_calendario' %}" class="btn btn-outline-secondary">
+            <i class="bi bi-calendar3"></i> Calendario
+        </a>
+        <a href="{% url 'tubo_tablero' %}?vista=tabla" class="btn btn-outline-secondary">Vista Tabla</a>
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modalCrear">
+            Crear Compromiso Vecinal
+        </button>
+    </div>
+</div>
+
+<div id="kanban-feedback" class="alert d-none" role="status" aria-live="polite"></div>
+{% include 'agenda_colectiva/_filtros_rapidos.html' %}
+<div id="kanban-live"
+     data-live-url="{{ url_fragmento_kanban }}"
+     data-live-interval="12000">
+    {% include 'agenda_colectiva/_kanban_estado.html' %}
+</div>
+
+{% endblock %}
+
+{% block modales %}
+<div class="modal fade modal-compromiso" id="modalCrear" tabindex="-1" aria-labelledby="modalCrearLabel" aria-hidden="true">
+  <div class="modal-dialog modal-fullscreen">
+    <div class="modal-content">
+      <div class="modal-header bg-dark text-white">
+        <h5 class="modal-title" id="modalCrearLabel">Registrar Nuevo Compromiso</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <form action="{% url 'crear_compromiso' %}" method="POST" novalidate data-live-form>
+          {% csrf_token %}
+          <div class="modal-body">
+              <div class="compromiso-form-grid">
+                  {% include 'agenda_colectiva/_campos_compromiso.html' %}
+              </div>
+          </div>
+          <div class="modal-footer">
+              <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
+              <button type="submit" class="btn btn-success">Registrar en Kanban</button>
+          </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'vendor/sortablejs/Sortable.min.js' %}"></script>
+<script src="{% static 'agenda_colectiva/notificaciones.js' %}"></script>
+<script src="{% static 'agenda_colectiva/kanban.js' %}?v=20261123-3"></script>
+<script src="{% static 'agenda_colectiva/actividades-compromiso.js' %}?v=20261123-3"></script>
+<script src="{% static 'agenda_colectiva/editar-compromiso.js' %}"></script>
+<script nonce="{{ request.csp_nonce }}">
+    (function () {
+        {% if modal_abierto %}
+        var modalEl = document.getElementById('modalCrear');
+        if (modalEl && window.bootstrap) {
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+        {% endif %}
+
+        var vecinoSelect = document.getElementById('{{ form.vecino_registrado.id_for_label|escapejs }}');
+        var hiddenVecino = document.getElementById('{{ form.vecino.id_for_label|escapejs }}');
+        var telefonoInput = document.getElementById('{{ form.telefono.id_for_label|escapejs }}');
+        var rutInput = document.getElementById('rut-vecino-registrado');
+        var casoSelect = document.getElementById('{{ form.caso_social.id_for_label|escapejs }}');
+        var actividadSelect = document.getElementById('{{ form.actividad_origen.id_for_label|escapejs }}');
+        var actividadField = document.getElementById('actividad-origen-field');
+        var territorioSelect = document.getElementById('{{ form.territorio.id_for_label|escapejs }}');
+        var responsableSelect = document.getElementById('{{ form.responsable.id_for_label|escapejs }}');
+        function completarContacto(opcion) {
+            if (!opcion || !opcion.value) return;
+            var nombre = opcion.getAttribute('data-source-name') || opcion.getAttribute('data-nombre');
+            var telefono = opcion.getAttribute('data-source-phone') || opcion.getAttribute('data-telefono');
+            var rut = opcion.getAttribute('data-rut');
+            if (nombre) hiddenVecino.value = nombre;
+            if (telefono) telefonoInput.value = telefono;
+            if (rutInput) rutInput.value = rut || '';
+        }
+
+        function filtrarOpciones(selector) {
+            var territorio = territorioSelect.value;
+            var responsable = responsableSelect.value;
+            Array.prototype.forEach.call(selector.options, function (opcion) {
+                if (!opcion.value) return;
+                var coincideTerritorio = !territorio || opcion.getAttribute('data-source-territory') === territorio;
+                var coincideResponsable = selector !== actividadSelect
+                    || (responsable && opcion.getAttribute('data-source-responsable') === responsable);
+                opcion.hidden = !(coincideTerritorio && coincideResponsable);
+                opcion.disabled = opcion.hidden;
+                if (opcion.hidden && opcion.selected) selector.value = '';
+            });
+        }
+
+        function actualizarFuentes() {
+            filtrarOpciones(casoSelect);
+            filtrarOpciones(actividadSelect);
+            if (casoSelect.value) sincronizarOrigen('caso');
+            else if (actividadSelect.value) sincronizarOrigen('actividad');
+            else sincronizarOrigen('');
+        }
+
+        function inicializarFiltroAreaApoyo(contenedor) {
+            var selectorTerritorio = contenedor.querySelector('[name="territorio"]');
+            var selectorArea = contenedor.querySelector('[name="area_apoyo"]');
+            if (!selectorTerritorio || !selectorArea || selectorArea.dataset.filtroDelegacionInicializado) return;
+            selectorArea.dataset.filtroDelegacionInicializado = 'true';
+
+            function filtrarAreas() {
+                var delegacionId = selectorTerritorio.value;
+                Array.prototype.forEach.call(selectorArea.options, function (opcion) {
+                    if (!opcion.value) return;
+                    var delegaciones = (opcion.getAttribute('data-delegaciones') || '').split(',');
+                    opcion.hidden = !delegacionId || delegaciones.indexOf(delegacionId) === -1;
+                    opcion.disabled = opcion.hidden;
+                    if (opcion.hidden && opcion.selected) selectorArea.value = '';
+                });
+            }
+
+            selectorTerritorio.addEventListener('change', filtrarAreas);
+            filtrarAreas();
+        }
+
+        inicializarFiltroAreaApoyo(document);
+        document.addEventListener('sgr:modal-cargado', function (evento) {
+            inicializarFiltroAreaApoyo(evento.detail.container);
+        });
+
+        function sincronizarOrigen(origen) {
+            var casoSeleccionado = casoSelect.value !== '';
+            var actividadSeleccionada = actividadSelect.value !== '';
+
+            if (origen === 'caso' && casoSeleccionado) {
+                actividadSelect.value = '';
+                actividadSelect.disabled = true;
+                actividadField.classList.add('d-none');
+                vecinoSelect.value = '';
+                completarContacto(casoSelect.options[casoSelect.selectedIndex]);
+            } else if (origen === 'actividad' && actividadSeleccionada) {
+                casoSelect.value = '';
+                casoSelect.disabled = true;
+                casoSelect.closest('.mb-3').classList.add('d-none');
+                vecinoSelect.value = '';
+                completarContacto(actividadSelect.options[actividadSelect.selectedIndex]);
+            } else if (!casoSeleccionado && !actividadSeleccionada) {
+                casoSelect.disabled = false;
+                actividadSelect.disabled = false;
+                casoSelect.closest('.mb-3').classList.remove('d-none');
+                actividadField.classList.remove('d-none');
+            }
+        }
+
+        if (vecinoSelect && hiddenVecino && telefonoInput && casoSelect && actividadSelect) {
+            territorioSelect.addEventListener('change', actualizarFuentes);
+            responsableSelect.addEventListener('change', actualizarFuentes);
+            vecinoSelect.addEventListener('change', function () {
+                if (vecinoSelect.value) {
+                    casoSelect.value = '';
+                    actividadSelect.value = '';
+                    casoSelect.disabled = false;
+                    actividadSelect.disabled = false;
+                    casoSelect.closest('.mb-3').classList.remove('d-none');
+                    actividadField.classList.remove('d-none');
+                    completarContacto(vecinoSelect.options[vecinoSelect.selectedIndex]);
+                }
+            });
+            casoSelect.addEventListener('change', function () { sincronizarOrigen('caso'); });
+            actividadSelect.addEventListener('change', function () { sincronizarOrigen('actividad'); });
+            actualizarFuentes();
+            if (vecinoSelect.value) completarContacto(vecinoSelect.options[vecinoSelect.selectedIndex]);
+            if (casoSelect.value) sincronizarOrigen('caso');
+            else if (actividadSelect.value) sincronizarOrigen('actividad');
+        }
+    })();
+</script>
+{% endblock %}

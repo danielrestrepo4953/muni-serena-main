@@ -1,0 +1,112 @@
+{% extends 'base.html' %}
+{% block titulo %}Tablero de delegación | SGR{% endblock %}
+{% block contenido %}
+{% if delegacion %}
+<section class="sgr-satelite-hero mb-4" aria-label="Ubicación de la delegación {{ delegacion.nombre }}">
+    <div class="sgr-satelite-hero-fondo" data-bg-image="{{ delegacion.imagen_satelital_url }}" aria-hidden="true"></div>
+    <div class="sgr-satelite-hero-contenido">
+        <p class="text-uppercase small fw-semibold mb-1 opacity-75">{{ delegacion.tipo }} · {{ delegacion.comuna }}</p>
+        <h2 class="h3 fw-bold mb-1">{{ delegacion.nombre }}</h2>
+        <p class="mb-0 opacity-75"><i class="bi bi-geo-alt" aria-hidden="true"></i> {{ delegacion.direccion }}</p>
+    </div>
+    <span class="sgr-satelite-credito">Imagen satelital © Esri, Maxar, Earthstar Geographics</span>
+</section>
+{% endif %}
+<h2 class="mb-1">Tablero de delegación</h2>
+<p class="text-muted">{{ total_funcionarios }} funcionarios · cada resultado usa el período asignado a su delegación.</p>
+
+<form method="get" class="sgr-search-form mb-4" role="search" data-smart-search>
+    <label for="buscar-funcionario" class="visually-hidden">Buscar funcionario</label>
+    <input id="buscar-funcionario" class="form-control sgr-search-input" type="search" name="q" value="{{ q }}" placeholder="Buscar por funcionario, cargo o usuario" autocomplete="off" spellcheck="false">
+</form>
+
+<div class="row g-3 mb-4" aria-label="Indicadores generales de la delegación">
+    <div class="col-12 col-md-6">
+        <section class="border rounded p-3 h-100" aria-labelledby="avance-diario-delegacion">
+            <h3 class="h6 text-muted mb-2" id="avance-diario-delegacion">Promedio de avance diario</h3>
+            <p class="h2 mb-1">
+                {% if promedio_avance_diario is not None %}{{ promedio_avance_diario }}%{% else %}—{% endif %}
+            </p>
+            <p class="small text-muted mb-0">Promedio simple del avance esperado de funcionarios con período e ítems activos.</p>
+        </section>
+    </div>
+    <div class="col-12 col-md-6">
+        <section class="border rounded p-3 h-100" aria-labelledby="cumplimiento-delegacion">
+            <h3 class="h6 text-muted mb-2" id="cumplimiento-delegacion">Cumplimiento total de la delegación</h3>
+            <p class="h2 mb-1">
+                {% if cumplimiento_total_delegacion is not None %}{{ cumplimiento_total_delegacion }}%{% else %}—{% endif %}
+            </p>
+            <p class="small text-muted mb-0">Promedio simple del cumplimiento actual de los mismos funcionarios.</p>
+        </section>
+    </div>
+</div>
+
+<section class="mb-3" aria-labelledby="rezago-heading">
+    <div class="d-flex justify-content-between align-items-center border-bottom py-2">
+        <h3 class="h5 mb-0" id="rezago-heading">Resumen de rezago (bajo el umbral mínimo) <span class="text-muted fw-normal">{{ total_rezago }}</span></h3>
+        <a class="btn btn-sm btn-outline-secondary" href="{{ url_toggle_rezago }}"
+           aria-expanded="{{ rezago_abierto|yesno:'true,false' }}" aria-controls="lista-rezago">
+            {% if rezago_abierto %}<i class="bi bi-chevron-up" aria-hidden="true"></i><span class="visually-hidden">Ocultar resumen de rezago</span>{% else %}<i class="bi bi-chevron-down" aria-hidden="true"></i><span class="visually-hidden">Mostrar resumen de rezago</span>{% endif %}
+        </a>
+    </div>
+    <div id="lista-rezago"{% if not rezago_abierto %} hidden{% endif %}>
+        {% include 'partials/paginacion.html' with page_obj=page_obj_rezago total=total_rezago paginador_grupo='rezago' paginador_ubicacion='inicio' %}
+        <div class="table-responsive mt-2">
+            <table class="table table-sm align-middle">
+                <thead class="table-dark"><tr><th>Funcionario</th><th>Período</th><th>Rol</th><th class="text-end">Cumplimiento</th><th class="text-end">Umbral</th><th class="text-end">Acción</th></tr></thead>
+                <tbody>
+                    {% for f in rezago %}
+                    <tr class="table-danger">
+                        <td>{{ f.funcionario.nombre }}</td>
+                        <td>{{ f.periodo.nombre|default:"—" }}</td>
+                        <td>{{ f.roles|default:"—" }}</td>
+                        <td class="text-end">{{ f.cumplimiento }}%</td>
+                        <td class="text-end">{{ f.umbral }}%</td>
+                        <td class="text-end"><a class="btn btn-sm btn-outline-dark" href="{% url 'ficha_personal_detalle' f.funcionario.pk %}">Metas y avances</a></td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="6" class="text-center text-muted">Sin funcionarios en rezago.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% include 'partials/paginacion.html' with page_obj=page_obj_rezago total=total_rezago paginador_grupo='rezago' paginador_ubicacion='fin' %}
+    </div>
+</section>
+
+<section class="mb-3" aria-labelledby="funcionarios-heading">
+    <div class="d-flex justify-content-between align-items-center border-bottom py-2">
+        <h3 class="h5 mb-0" id="funcionarios-heading">Todos los funcionarios <span class="text-muted fw-normal">{{ total_funcionarios }}</span></h3>
+        <a class="btn btn-sm btn-outline-secondary" href="{{ url_toggle_funcionarios }}"
+           aria-expanded="{{ funcionarios_abierto|yesno:'true,false' }}" aria-controls="lista-funcionarios">
+            {% if funcionarios_abierto %}<i class="bi bi-chevron-up" aria-hidden="true"></i><span class="visually-hidden">Ocultar lista de funcionarios</span>{% else %}<i class="bi bi-chevron-down" aria-hidden="true"></i><span class="visually-hidden">Mostrar lista de funcionarios</span>{% endif %}
+        </a>
+    </div>
+    <div id="lista-funcionarios"{% if not funcionarios_abierto %} hidden{% endif %}>
+        {% include 'partials/paginacion.html' with page_obj=page_obj_funcionarios total=total_funcionarios paginador_grupo='funcionarios' paginador_ubicacion='inicio' %}
+        <div class="table-responsive mt-2">
+            <table class="table table-sm align-middle">
+                <thead class="table-dark"><tr><th>Funcionario</th><th>Período</th><th>Rol</th><th class="text-end">Esperado hoy</th><th class="text-end">Cumplimiento</th><th class="text-end">Umbral</th><th>Semáforo</th><th class="text-end">Acción</th></tr></thead>
+                <tbody>
+                    {% for f in filas %}
+                    <tr>
+                        <td>{{ f.funcionario.nombre }}</td>
+                        <td>{{ f.periodo.nombre|default:"—" }}</td>
+                        <td>{{ f.roles|default:"—" }}</td>
+                        <td class="text-end">{{ f.esperado_hoy }}%</td>
+                        <td class="text-end">{{ f.cumplimiento }}%</td>
+                        <td class="text-end">{{ f.umbral }}%</td>
+                        <td><span class="badge bg-{{ f.color }}">{{ f.color_label }}</span></td>
+                        <td class="text-end"><a class="btn btn-sm btn-outline-dark" href="{% url 'ficha_personal_detalle' f.funcionario.pk %}">Metas y avances</a></td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="8" class="text-center text-muted">Sin funcionarios en la delegación.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% include 'partials/paginacion.html' with page_obj=page_obj_funcionarios total=total_funcionarios paginador_grupo='funcionarios' paginador_ubicacion='fin' %}
+    </div>
+</section>
+
+{% endblock %}

@@ -1,0 +1,166 @@
+{% extends 'base.html' %}
+{% block titulo %}Mis actividades | SGR{% endblock %}
+{% block contenido %}
+<div class="row mb-3 align-items-center">
+    <div class="col-md-8">
+        <h3 class="mb-1">Mis actividades</h3>
+        <p class="text-muted mb-0">Registro de actividades y estado de sus evidencias.</p>
+    </div>
+    <div class="col-md-4 text-md-end">
+        <button type="button" class="btn btn-primary" data-modal-url="{% url 'actividades_app_crear' %}" data-modal-title="Registrar actividad">
+            <i class="bi bi-plus-circle me-1" aria-hidden="true"></i>
+            Registrar actividad
+        </button>
+    </div>
+</div>
+
+<form method="get" class="sgr-search-form mb-3" role="search" data-smart-search>
+    <label class="visually-hidden" for="buscar-actividades">Buscar actividades</label>
+    <div class="input-group">
+        <span class="input-group-text" aria-hidden="true"><i class="bi bi-search"></i></span>
+        <input type="search" id="buscar-actividades" name="q" value="{{ q }}" class="form-control" placeholder="Ej. ACT-001, 12.345.678-9, vecino o usuario" autocomplete="off" spellcheck="false">
+    </div>
+    {% if mostrar_filtro_periodo and periodos %}
+    <div class="input-group mt-2">
+        <label class="input-group-text" for="filtro-periodo">Período</label>
+        <select id="filtro-periodo" name="periodo" class="form-select" data-auto-submit>
+            <option value="">Todos los períodos</option>
+            {% for periodo in periodos %}
+            <option value="{{ periodo.pk }}"{% if periodo.pk|stringformat:'s' == periodo_actual %} selected{% endif %}>{{ periodo.nombre }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    {% endif %}
+</form>
+
+<div class="d-flex justify-content-between align-items-center mb-2">
+    <span id="actividades-contador" class="small text-muted" aria-live="polite"></span>
+</div>
+
+<div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <caption class="visually-hidden">Listado de actividades registradas por el usuario</caption>
+        <thead class="table-dark">
+            <tr>
+                <th scope="col">ID</th>
+                {% if mostrar_funcionario %}<th scope="col">Actividad de</th>{% endif %}
+                <th scope="col">Fecha</th>
+                <th scope="col">Descripción</th>
+                <th scope="col">Contacto</th>
+                <th scope="col">Teléfono</th>
+                <th scope="col">Ítem</th>
+                <th scope="col">Período</th>
+                <th scope="col">Compromiso relacionado</th>
+                <th scope="col">Código de evidencias</th>
+                <th scope="col">Evidencias adjuntas</th>
+                <th scope="col">Estado de evidencia</th>
+                <th scope="col">Comentarios del verificador</th>
+                <th scope="col" class="text-end">Acciones</th>
+            </tr>
+        </thead>
+        <tbody id="actividades-lista">
+            {% for actividad in actividades %}
+            <tr data-search-row class="{% if actividad.estado == 'Aprobada' %}table-success{% elif actividad.estado == 'Rechazada' %}table-danger{% elif actividad.estado == 'Correccion solicitada' %}table-warning{% elif actividad.estado == 'Cerrada' %}table-secondary{% endif %}">
+                <td>ACT-{{ actividad.pk }}</td>
+                {% if mostrar_funcionario %}
+                <td>
+                    <span class="fw-semibold">{{ actividad.funcionario.nombre }}</span>
+                    <span class="d-block small text-muted" title="{{ actividad.cuenta.email }}">
+                        <i class="bi bi-person-circle" aria-hidden="true"></i>
+                        @{{ actividad.cuenta.get_username }}
+                    </span>
+                </td>
+                {% endif %}
+                <td>{{ actividad.fecha|date:"d/m/Y" }}</td>
+                <td>
+                    {{ actividad.descripcion }}
+                    {% if actividad.compromiso_id %}
+                    <span class="badge text-bg-light border ms-1" title="Actividad basada en un compromiso de la agenda">
+                        <i class="bi bi-kanban" aria-hidden="true"></i> COMP-{{ actividad.compromiso_id }}
+                    </span>
+                    {% endif %}
+                </td>
+                <td>
+                    {{ actividad.contacto }}
+                    {% if actividad.vecino_rut %}<span class="d-block small text-muted">RUT: {{ actividad.vecino_rut }}</span>{% endif %}
+                </td>
+                <td>{{ actividad.telefono }}</td>
+                <td>{{ actividad.item|default:"—" }}</td>
+                <td>
+                    {% if actividad.periodo_asociado %}
+                    <span>{{ actividad.periodo_asociado.nombre }}</span>
+                    {% if actividad.programacion_asociada %}
+                    <span class="d-block small text-muted">
+                        Instancia {{ actividad.programacion_asociada.instancia.numero }} ·
+                        {{ actividad.programacion_asociada.inicio_real|default:actividad.programacion_asociada.fecha_inicio|date:"d/m/Y" }}
+                        – {{ actividad.programacion_asociada.cierre_real|default:actividad.programacion_asociada.fecha_fin|date:"d/m/Y" }}
+                    </span>
+                    {% endif %}
+                    {% else %}
+                    <span class="text-muted">Sin período</span>
+                    {% endif %}
+                </td>
+                <td>{{ actividad.compromiso|default:"—" }}</td>
+                <td><code>{{ actividad.codigo_evidencia }}</code></td>
+                <td>
+                    <div class="d-flex flex-column gap-1">
+                        {% for evidencia in actividad.evidencias.all %}
+                        <a class="small text-truncate" href="{{ evidencia.archivo.url }}" target="_blank" rel="noopener" title="Abrir {{ evidencia.archivo.name }}">
+                            <i class="bi bi-paperclip me-1" aria-hidden="true"></i>{{ evidencia.archivo.name|cut:'evidencias/actividades/' }}
+                        </a>
+                        {% empty %}
+                        <span class="small text-muted">Sin archivos adjuntos.</span>
+                        {% endfor %}
+                    </div>
+                </td>
+                <td>
+                    {% if actividad.estado == 'Aprobada' %}
+                    <span class="badge text-bg-success">Aprobada</span>
+                    {% elif actividad.estado == 'Rechazada' %}
+                    <span class="badge text-bg-danger">Rechazada</span>
+                    {% elif actividad.estado == 'Correccion solicitada' %}
+                    <span class="badge text-bg-warning">Requiere corrección</span>
+                    {% elif actividad.estado == 'Cerrada' %}
+                    <span class="badge text-bg-dark">Cerrada</span>
+                    {% else %}
+                    <span class="badge text-bg-secondary">Pendiente</span>
+                    {% endif %}
+                </td>
+                <td>{{ actividad.observacion_verificacion|default:"—" }}</td>
+                <td class="text-end text-nowrap">
+                    {% if actividad.mostrar_accion_verificar %}
+                    <button type="button" class="btn btn-sm btn-outline-success" title="Verificar actividad" aria-label="Verificar actividad" data-modal-url="{% url 'actividades_app_verificar' actividad.pk %}" data-modal-title="Verificar actividad ACT-{{ actividad.pk }}">
+                        <i class="bi bi-shield-check" aria-hidden="true"></i>
+                    </button>
+                    {% endif %}
+                    {% if 'edit' in nav_actions.actividades and actividad.estado != 'Aprobada' and actividad.estado != 'Cerrada' %}
+                    <button type="button" class="btn btn-sm btn-outline-primary" title="Editar actividad" aria-label="Editar actividad" data-modal-url="{% url 'actividades_app_editar' actividad.pk %}" data-modal-title="Editar actividad ACT-{{ actividad.pk }}">
+                        <i class="bi bi-pencil-square" aria-hidden="true"></i>
+                    </button>
+                    {% endif %}
+                    {% if 'delete' in nav_actions.actividades %}
+                    {% if actividad.estado != 'Aprobada' or puede_eliminar_aprobadas %}
+                    <form method="post" action="{% url 'actividades_app_eliminar' actividad.pk %}" class="d-inline" data-confirm="¿Eliminar la actividad ACT-{{ actividad.pk }}?" data-ajax-delete>
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Eliminar actividad" aria-label="Eliminar actividad">
+                            <i class="bi bi-trash" aria-hidden="true"></i>
+                        </button>
+                    </form>
+                    {% endif %}
+                    {% endif %}
+                </td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="{% if mostrar_funcionario %}14{% else %}13{% endif %}" class="text-center text-muted py-4">No hay actividades registradas.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div id="actividades-sin-resultados" class="alert alert-light border text-center text-muted d-none" role="status">
+    No hay actividades que coincidan con la búsqueda.
+</div>
+
+{% endblock %}

@@ -1,0 +1,118 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block titulo %}Permisos | SGR La Serena{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/rol-permisos.css' %}">
+{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">Permisos</h1>
+        <p class="text-muted mb-0">Haz clic sobre un permiso para activarlo o desactivarlo.</p>
+    </div>
+    <span class="badge text-bg-secondary fs-6 px-3 py-2">{{ total }} permisos</span>
+</div>
+
+<form method="get" class="sgr-search-form mb-4" role="search" data-smart-search>
+    <label for="buscar-permiso" class="visually-hidden">Buscar permiso</label>
+    <input id="buscar-permiso" class="form-control sgr-search-input" type="search" name="q" value="{{ q }}" placeholder="Filtrar por módulo, permiso o descripción" autocomplete="off" spellcheck="false">
+</form>
+
+<div class="bj-grid" aria-label="Cuaderno de permisos agrupados por módulo">
+    {% for grupo in grupos %}
+    <section class="bj-card">
+        <header class="bj-card-header">
+            <h2 class="bj-card-title">{{ grupo.etiqueta }}</h2>
+            <span class="bj-card-count">{{ grupo.items|length }}</span>
+        </header>
+        <ul class="bj-list">
+            {% for p in grupo.items %}
+            <li class="bj-item {% if 'edit' in nav_actions.roles %}bj-permiso{% endif %} {% if not p.activo %}bj-permiso-off{% endif %}"
+                {% if 'edit' in nav_actions.roles %}data-permiso-id="{{ p.pk }}" data-toggle-url="{% url 'toggle_permiso' p.pk %}" role="button" tabindex="0" aria-pressed="{{ p.activo|yesno:'true,false' }}" title="Clic para {{ p.activo|yesno:'desactivar,activar' }} {{ grupo.etiqueta|lower }} — {{ p.etiqueta|lower }}"{% endif %}>
+                <span class="bj-marca" aria-hidden="true">{{ p.activo|yesno:'✓,○' }}</span>
+                <span class="bj-permiso-label">{{ p.etiqueta }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% empty %}
+    <div class="bj-empty" role="status">
+        <p class="mb-0">No hay permisos que coincidan con la búsqueda.</p>
+    </div>
+    {% endfor %}
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script nonce="{{ request.csp_nonce }}">
+(function () {
+    const getCookie = (name) => {
+        const match = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+        return match ? decodeURIComponent(match[1]) : '';
+    };
+
+    const toggleItem = async (item) => {
+        const url = item.dataset.toggleUrl;
+        if (!url) return;
+        const body = new URLSearchParams();
+        body.set('csrfmiddlewaretoken', getCookie('csrftoken'));
+
+        const resp = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'X-CSRFToken': getCookie('csrftoken'),
+                'X-Requested-With': 'XMLHttpRequest',
+                'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: body.toString(),
+            credentials: 'same-origin',
+        });
+
+        if (!resp.ok) {
+            throw new Error('No fue posible actualizar el permiso.');
+        }
+        const data = await resp.json();
+        const activo = Boolean(data.activo);
+        item.classList.toggle('bj-permiso-off', !activo);
+        item.setAttribute('aria-pressed', activo ? 'true' : 'false');
+        item.querySelector('.bj-marca').textContent = activo ? '✓' : '○';
+        if (window.sgrNotificar) {
+            const etiqueta = item.querySelector('.bj-permiso-label');
+            window.sgrNotificar(
+                activo ? 'Permiso activado' : 'Permiso desactivado',
+                etiqueta ? etiqueta.textContent.trim() : '',
+                'success',
+            );
+        }
+    };
+
+    document.querySelectorAll('.bj-permiso').forEach((item) => {
+        const activar = (event) => {
+            if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') {
+                return;
+            }
+            event.preventDefault();
+            toggleItem(item).catch((error) => {
+                if (window.Swal) {
+                    window.Swal.fire({
+                        title: 'Error',
+                        text: error.message,
+                        icon: 'error',
+                        confirmButtonText: 'Aceptar',
+                        confirmButtonColor: '#990000',
+                    });
+                } else {
+                    window.alert(error.message);
+                }
+            });
+        };
+        item.addEventListener('click', activar);
+        item.addEventListener('keydown', activar);
+    });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block titulo %}{{ titulo_formulario|default:"Crear rol" }} | SGR La Serena{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/rol-permisos.css' %}">
+{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-4">
+	<div>
+		<h1 class="h3 mb-1">{{ titulo_formulario|default:"Crear rol" }}</h1>
+		<p class="text-muted mb-0">Define la información y las capacidades del nuevo rol.</p>
+	</div>
+	<a href="{% url 'inicio_rolCRUD' %}" class="btn btn-outline-secondary">Volver a roles</a>
+</div>
+
+<div id="sgr-form-errors" class="d-none" aria-live="polite">
+	{% for field in form %}{% for error in field.errors %}<p data-kind="error">{{ field.label }}: {{ error }}</p>{% endfor %}{% endfor %}
+	{% for error in form.non_field_errors %}<p data-kind="error">{{ error }}</p>{% endfor %}
+</div>
+
+<section class="card shadow-sm border-0">
+	<div class="card-body">
+		<form method="post" novalidate>
+			{% csrf_token %}
+			{% include 'rolCRUDApp/_rol_form_fields.html' %}
+			<hr class="my-4">
+			<div class="d-flex flex-column flex-sm-row justify-content-end gap-2">
+				<a href="{% url 'inicio_rolCRUD' %}" class="btn btn-outline-secondary">Cancelar</a>
+				<button type="submit" class="btn btn-primary">
+					{% if modo_edicion %}Guardar cambios{% else %}Guardar rol{% endif %}
+				</button>
+			</div>
+		</form>
+	</div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/sgr-permisos.js' %}"></script>
+{% endblock %}

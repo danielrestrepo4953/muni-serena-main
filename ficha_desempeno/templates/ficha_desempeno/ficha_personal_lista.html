@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% block titulo %}Fichas de Desempeño - SGR{% endblock %}
+{% block contenido %}
+{% include 'partials/barra_acciones.html' with entidad='funcionarios' %}
+
+<div class="row">
+    <div class="col-12">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <h3 class="mb-1">Estatus Diario de Funcionarios Municipales</h3>
+                <p class="text-muted mb-0">Listado del equipo con evaluación automatizada de metas acumuladas respecto del día actual (Día 46 de 91 del período de evaluación SGR).</p>
+            </div>
+        </div>
+
+        {% if por_delegacion %}
+        <div class="card shadow-sm mb-4 mt-3">
+            <div class="card-header bg-light"><strong>Cumplimiento promedio por delegación</strong></div>
+            <div class="card-body p-0">
+                <table class="table table-sm mb-0">
+                    <thead><tr><th>Delegación</th><th class="text-center">Funcionarios</th><th class="text-center">Cumplimiento promedio</th></tr></thead>
+                    <tbody>
+                        {% for fila in por_delegacion %}
+                        <tr>
+                            <td>{{ fila.nombre }}</td>
+                            <td class="text-center">{{ fila.cantidad }}</td>
+                            <td class="text-center">{{ fila.promedio }}%</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+        <div class="row mt-4">
+            {% for f in funcionarios %}
+            <div class="col-md-4 mb-4" data-row>
+                <div class="card h-100 border-{{ f.color }}">
+                    <div class="card-header bg-{{ f.color }} text-white">
+                        <h5 class="card-title my-0">{{ f.nombre }}</h5>
+                    </div>
+                    <div class="card-body">
+                        <p class="mb-1"><strong>Usuario:</strong> {{ f.cuenta.get_username|default:"Sin cuenta vinculada" }}</p>
+                        <p class="mb-1"><strong>Código:</strong> <code class="small">{{ f.cuenta.security_profile.codigo_funcionario|default:"—" }}</code></p>
+                        <p class="mb-1"><strong>Cargo:</strong> {{ f.cargo }}</p>
+                        <p class="mb-1"><strong>Delegación:</strong> {{ f.delegacion|default:"Sin delegación (Alcalde)" }}</p>
+                        <p class="mb-1"><strong>Rol:</strong> {{ f.roles|default:"Sin rol asignado" }}</p>
+                        <p class="mb-1"><strong>Cumplimiento Real:</strong> <span class="badge bg-{{ f.color }}">{{ f.cumplimiento }}%</span></p>
+                        <div class="progress sgr-progress mb-3 sgr-progress-14">
+                            <div class="progress-bar bg-{{ f.color }}" role="progressbar" data-progreso="{{ f.cumplimiento }}" aria-valuenow="{{ f.cumplimiento }}" aria-valuemin="0" aria-valuemax="100"></div>
+                        </div>
+                        <div class="d-grid gap-2">
+                            <a href="{% url 'ficha_personal_detalle' f.id %}" class="btn btn-outline-dark btn-sm">Ver Ficha Detallada</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}

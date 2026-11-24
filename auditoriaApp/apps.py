@@ -1,0 +1,9 @@
+from django.apps import AppConfig
+
+
+class AuditoriaappConfig(AppConfig):
+    default_auto_field = 'django.db.models.BigAutoField'
+    name = 'auditoriaApp'
+
+    def ready(self):
+        from . import signals

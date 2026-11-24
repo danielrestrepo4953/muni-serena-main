@@ -1,0 +1,103 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Resumen del alcalde | SGR La Serena{% endblock %}
+
+{% block contenido %}
+{% include 'partials/barra_acciones.html' with entidad='delegaciones' %}
+
+<form method="get" class="mb-3 d-flex flex-wrap align-items-center gap-2">
+    {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
+    <label class="form-label mb-0" for="filtro-trimestre">Trimestre</label>
+    <select id="filtro-trimestre" name="trimestre" class="form-select w-auto" data-auto-submit>
+        <option value="">Todos los trimestres</option>
+        {% for trimestre in trimestres %}
+        <option value="{{ trimestre.pk }}"{% if trimestre_actual and trimestre.pk == trimestre_actual.pk %} selected{% endif %}>{{ trimestre.nombre }}</option>
+        {% endfor %}
+    </select>
+    {% if trimestre_actual %}<span class="badge text-bg-secondary">Compromisos del trimestre: {{ trimestre_actual.nombre }}</span>{% endif %}
+</form>
+
+<section class="resumen-hero text-white p-4 p-md-5 mb-4 shadow-sm">
+    <div class="d-flex flex-wrap justify-content-between align-items-end gap-3">
+        <div>
+            <p class="text-uppercase small fw-semibold mb-2 opacity-75">Panel ejecutivo municipal</p>
+            <h1 class="display-6 fw-bold mb-2">Resumen general de la ciudad</h1>
+            {% if periodo %}
+            <p class="mb-0 opacity-75">
+                Seguimiento territorial del período: {{ periodo.nombre }} ·
+                día {{ periodo.dias_transcurridos|default:"—" }} de {{ periodo.dias_totales|default:"—" }}
+                {% if periodo.dias_restantes is not None %}· {{ periodo.dias_restantes }} días restantes{% endif %}
+            </p>
+            {% else %}
+            <p class="mb-0 opacity-75">Sin período de medición activo. Los indicadores se calculan con los datos registrados.</p>
+            {% endif %}
+        </div>
+        <span class="badge bg-light text-primary fs-6 px-3 py-2">Datos en tiempo real</span>
+    </div>
+</section>
+
+<div class="row g-3 mb-4">
+    {% for kpi in kpis %}
+    <div class="col-6 col-md-4 col-xl-3">
+        <div class="card indicador-card h-100 shadow-sm">
+            <div class="card-body">
+                <p class="text-muted small mb-1"><i class="bi {{ kpi.icono }}" aria-hidden="true"></i> {{ kpi.etiqueta }}</p>
+                <p class="display-6 fw-bold mb-0">{{ kpi.valor }}</p>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-header bg-white border-bottom py-3">
+        <h2 class="h5 mb-1">Indicadores por delegación</h2>
+        <p class="text-muted small mb-0">Registros reales del sistema agrupados por territorio.</p>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle tabla-resumen mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Delegación</th>
+                    <th class="text-center">Atenciones ciudadanas</th>
+                    <th class="text-center">Casos sociales</th>
+                    <th class="text-center">Atenciones de caso</th>
+                    <th class="text-center">Evidencias</th>
+                    <th class="text-center">Compromisos</th>
+                    <th class="text-center">Vecinos</th>
+                    <th class="text-center">Juntas vecinales</th>
+                    <th class="text-center">Funcionarios</th>
+                    <th class="text-center">Cumplimiento</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for fila in filas %}
+                <tr>
+                    <td class="fw-semibold sgr-delegacion-columna">{{ fila.delegacion.nombre }}</td>
+                    <td class="text-center">{{ fila.atenciones }}</td>
+                    <td class="text-center">{{ fila.casos }}</td>
+                    <td class="text-center">{{ fila.atenciones_caso }}</td>
+                    <td class="text-center">
+                        {{ fila.evidencias }}
+                        {% if fila.evidencias_pendientes %}<small class="text-muted d-block">{{ fila.evidencias_pendientes }} pendientes</small>{% endif %}
+                    </td>
+                    <td class="text-center">
+                        {{ fila.compromisos }}
+                        {% if fila.compromisos_realizados %}<small class="text-muted d-block">{{ fila.compromisos_realizados }} realizados</small>{% endif %}
+                    </td>
+                    <td class="text-center">{{ fila.vecinos }}</td>
+                    <td class="text-center">{{ fila.juntas }}</td>
+                    <td class="text-center">{{ fila.funcionarios }}</td>
+                    <td class="text-center">
+                        <span class="badge rounded-pill text-bg-{{ fila.color }} fs-6" aria-label="Cumplimiento: {{ fila.cumplimiento }} por ciento">{{ fila.cumplimiento }}%</span>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="10" class="text-center text-muted py-4">Sin delegaciones para mostrar.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% endblock %}

@@ -1,0 +1,35 @@
+<div class="sgr-vecino-widget" data-vecino-widget
+     data-url="{% url 'crear_vecino_rapido' %}"
+     data-territorio="{{ widget.attrs.data_territorio|default:'' }}">
+    <input type="search" class="form-control form-control-sm mb-1" data-vecino-buscar
+           placeholder="Buscar por nombre o RUT…" aria-label="Buscar vecino por nombre o RUT" autocomplete="off">
+    {% include "django/forms/widgets/select.html" %}
+    <div class="mt-1">
+        <button type="button" class="btn btn-sm btn-outline-primary" data-vecino-nuevo>
+            <i class="bi bi-person-plus" aria-hidden="true"></i> Agregar vecino
+        </button>
+    </div>
+    <div class="border rounded p-2 mt-2 d-none" data-vecino-form>
+        <div class="row g-2">
+            <div class="col-12">
+                <input class="form-control form-control-sm" data-campo="nombre" placeholder="Nombre completo" aria-label="Nombre del nuevo vecino">
+            </div>
+            <div class="col-12 col-sm-6">
+                <input class="form-control form-control-sm" data-campo="rut" placeholder="Ej: 12.345.678-9" aria-label="RUT del nuevo vecino">
+            </div>
+            <div class="col-12 col-sm-6">
+                <input class="form-control form-control-sm" data-campo="telefono" placeholder="Ej: +56 9 1234 5678" aria-label="Teléfono del nuevo vecino">
+            </div>
+            <div class="col-12">
+                <input class="form-control form-control-sm" data-campo="direccion" placeholder="Dirección" aria-label="Dirección del nuevo vecino">
+            </div>
+        </div>
+        <div class="d-flex gap-2 mt-2">
+            <button type="button" class="btn btn-sm btn-success" data-vecino-guardar>
+                <i class="bi bi-check2" aria-hidden="true"></i> Guardar y seleccionar
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-vecino-cancelar>Cancelar</button>
+        </div>
+        <div class="small text-danger mt-1" data-vecino-error role="alert"></div>
+    </div>
+</div>

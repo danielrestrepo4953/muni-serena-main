@@ -1,0 +1,174 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Historial de desempeño | SGR{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+    <div>
+        <p class="text-primary fw-semibold mb-1">CRONOLOGÍA DE RENDIMIENTO</p>
+        <h1 class="h2 mb-1">{{ funcionario.nombre }}</h1>
+        <p class="text-muted mb-0">{{ funcionario.cargo_ref.nombre|default:funcionario.cargo }} · {{ funcionario.delegacion.nombre|default:"Sin delegación" }}</p>
+    </div>
+    <a class="btn btn-outline-secondary" href="{% if desde_tablero_personal %}{% url 'mi_tablero' %}{% else %}{% url 'ficha_personal_detalle' funcionario.pk %}{% endif %}">
+        <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>{% if desde_tablero_personal %}Volver a mi tablero{% else %}Volver a la ficha{% endif %}
+    </a>
+</div>
+
+{% if snapshots %}
+<form method="get" class="row g-2 align-items-end mb-4">
+    <div class="col-12 col-md-8 col-lg-6">
+        <label class="form-label" for="periodo-historico">Período cerrado</label>
+        <select class="form-select" name="periodo" id="periodo-historico" data-auto-submit>
+            {% for opcion in snapshots %}
+            <option value="{{ opcion.pk }}"{% if snapshot.pk == opcion.pk %} selected{% endif %}>
+                {{ opcion.periodo_nombre }} · {{ opcion.fecha_inicio|date:'d/m/Y' }} a {{ opcion.fecha_cierre|date:'d/m/Y' }}
+            </option>
+            {% endfor %}
+        </select>
+    </div>
+</form>
+
+{% if snapshot %}
+<section class="border-bottom pb-4 mb-4" aria-labelledby="resumen-periodo">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+        <div>
+            <p class="text-muted small mb-1">{{ snapshot.delegacion_nombre }}</p>
+            <h2 class="h4 mb-1" id="resumen-periodo">{{ snapshot.periodo_nombre }}</h2>
+            <p class="text-muted mb-0">{{ snapshot.fecha_inicio|date:'d/m/Y' }} a {{ snapshot.fecha_cierre|date:'d/m/Y' }}</p>
+        </div>
+        <div class="text-md-end">
+            <p class="small text-muted mb-1">Cumplimiento final</p>
+            <p class="display-6 fw-bold mb-0">{{ snapshot.cumplimiento_total }}%</p>
+            <p class="small text-muted mb-0">Máximo computable: {{ snapshot.maximo_computable }}%</p>
+            {% if snapshot.semaforo_estado %}
+            <p class="mt-2 mb-0"><span class="badge bg-{{ snapshot.semaforo_color }}">{{ snapshot.semaforo_estado }}</span></p>
+            <p class="small text-muted mb-0">Esperado al cierre: {{ snapshot.semaforo_esperado }}%</p>
+            {% else %}
+            <p class="small text-muted mb-0">Semáforo no disponible en este snapshot antiguo.</p>
+            {% endif %}
+        </div>
+    </div>
+    <div class="row g-3 mt-2">
+        <div class="col-12 col-sm-4">
+            <div class="border rounded p-3 h-100">
+                <p class="small text-muted mb-1">Aporte ponderado de ítems</p>
+                <strong>{{ snapshot.cumplimiento_items }}%</strong>
+            </div>
+        </div>
+        <div class="col-12 col-sm-4">
+            <div class="border rounded p-3 h-100">
+                <p class="small text-muted mb-1">Ajustes aplicados al total</p>
+                <strong>{{ snapshot.ajustes_total }}%</strong>
+            </div>
+        </div>
+        <div class="col-12 col-sm-4">
+            <div class="border rounded p-3 h-100">
+                <p class="small text-muted mb-1">Resultado después del máximo</p>
+                <strong>{{ snapshot.cumplimiento_total }}%</strong>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="mb-5" aria-labelledby="compromisos-historicos">
+    <h2 class="h5 mb-3" id="compromisos-historicos">Compromisos asignados al cierre</h2>
+    {% if snapshot.detalle_operativo_congelado %}
+    <div class="list-group">
+        {% for compromiso in snapshot.compromisos.all %}
+        <div class="list-group-item d-flex flex-wrap justify-content-between gap-2">
+            <span><strong>#{{ compromiso.compromiso_id_origen }}</strong> {{ compromiso.descripcion }}</span>
+            <span class="badge text-bg-secondary">{{ compromiso.estado }}</span>
+            <small class="text-muted">{{ compromiso.fecha_compromiso|date:'d/m/Y' }}</small>
+        </div>
+        {% empty %}
+        <p class="text-muted">No había compromisos asignados al cierre de este período.</p>
+        {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-muted">Este snapshot se creó antes de guardar el detalle histórico de compromisos.</p>
+    {% endif %}
+</section>
+
+<section class="mb-5" aria-labelledby="evidencias-historicas">
+    <h2 class="h5 mb-3" id="evidencias-historicas">Evidencias vinculadas a metas del período</h2>
+    {% if snapshot.detalle_operativo_congelado %}
+    <div class="list-group">
+        {% for evidencia in snapshot.evidencias.all %}
+        <div class="list-group-item d-flex flex-wrap justify-content-between gap-2">
+            <span><strong>{{ evidencia.codigo|default:'Evidencia' }}</strong> {{ evidencia.titulo }} <small class="text-muted">· {{ evidencia.item_nombre }}</small></span>
+            <span class="badge text-bg-secondary">{{ evidencia.estado }}</span>
+            <small class="text-muted">{{ evidencia.fecha|date:'d/m/Y' }}</small>
+        </div>
+        {% empty %}
+        <p class="text-muted">No había evidencias vinculadas a metas de este período.</p>
+        {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-muted">Este snapshot se creó antes de guardar el detalle histórico de evidencias.</p>
+    {% endif %}
+</section>
+
+<section class="mb-5" aria-labelledby="items-historicos">
+    <h2 class="h5 mb-3" id="items-historicos">Desempeño por ítem</h2>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead class="table-dark">
+                <tr>
+                    <th>Ítem</th>
+                    <th>Estado al cierre</th>
+                    <th class="text-end">Meta</th>
+                    <th class="text-end">Avance</th>
+                    <th class="text-end">Ponderación</th>
+                    <th class="text-end">Cumplimiento</th>
+                    <th class="text-end">Aporte ponderado</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in snapshot.items.all %}
+                <tr>
+                    <td>{{ item.nombre }}</td>
+                    <td>{% if item.activo %}<span class="badge text-bg-success">Activo</span>{% else %}<span class="badge text-bg-secondary">Inactivo</span>{% endif %}</td>
+                    <td class="text-end">{{ item.meta }}</td>
+                    <td class="text-end">{{ item.avance }}</td>
+                    <td class="text-end">{{ item.ponderador }}%</td>
+                    <td class="text-end">{{ item.porcentaje_cumplimiento }}%</td>
+                    <td class="text-end fw-semibold">{{ item.resultado_ponderado }}%</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="7" class="text-center text-muted">El período cerró sin ítems de desempeño.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section aria-labelledby="ajustes-historicos">
+    <h2 class="h5 mb-3" id="ajustes-historicos">Reconocimientos y penalizaciones</h2>
+    <div class="table-responsive">
+        <table class="table table-sm align-middle">
+            <thead class="table-light"><tr><th>Fecha</th><th>Tipo</th><th>Motivo</th><th>Efecto</th><th class="text-end">Valor</th></tr></thead>
+            <tbody>
+                {% for ajuste in snapshot.ajustes.all %}
+                <tr>
+                    <td>{{ ajuste.fecha|date:'d/m/Y' }}</td>
+                    <td>{{ ajuste.tipo }}</td>
+                    <td>{{ ajuste.motivo }}</td>
+                    <td>{{ ajuste.efecto|default:'—' }}</td>
+                    <td class="text-end">{{ ajuste.valor }}%</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="text-center text-muted">Sin reconocimientos ni penalizaciones en este período.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+{% else %}
+<div class="border-top py-5 text-center">
+    <i class="bi bi-clock-history fs-2 text-muted" aria-hidden="true"></i>
+    <h2 class="h5 mt-3">Aún no hay períodos históricos</h2>
+    <p class="text-muted mb-0">No existen períodos pasados con snapshot para consultar.</p>
+</div>
+{% endif %}
+{% endblock %}

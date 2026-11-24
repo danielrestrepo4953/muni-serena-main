@@ -1,0 +1,126 @@
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.test import TestCase
+
+from .decorators import user_has_capability, user_has_role_permission
+from .models import UserRole, permiso, rol
+from .permisos import MODULO_CLAVES, permisos_de_rol, permisos_de_usuario, roles_asignables
+
+User = get_user_model()
+
+
+def _permisos(codigos):
+    return list(permiso.objects.filter(codigo__in=codigos))
+
+
+class PermisoTests(TestCase):
+    def setUp(self):
+        self.rol = rol.objects.create(nombre='Rol base', descripcion='Pruebas')
+        self.rol.permisos.add(*_permisos(['agenda.view', 'agenda.create']))
+        self.user = User.objects.create_user(
+            username='roluser', email='rol@example.org', password='Municipal@2026Segura',
+        )
+        UserRole.objects.create(user=self.user, rol=self.rol)
+
+    def test_permiso_concedido(self):
+        self.assertTrue(user_has_role_permission(self.user, 'agenda.view'))
+        self.assertTrue(user_has_role_permission(self.user, 'agenda.create'))
+
+    def test_permiso_no_concedido(self):
+        self.assertFalse(user_has_role_permission(self.user, 'agenda.delete'))
+        self.assertFalse(user_has_role_permission(self.user, 'usuarios.view'))
+
+    def test_manage_implica_todas_las_acciones(self):
+        self.rol.permisos.add(*_permisos(['agenda.manage']))
+        for accion in ('view', 'create', 'edit', 'delete'):
+            self.assertTrue(user_has_role_permission(self.user, f'agenda.{accion}'))
+
+    def test_superusuario_pasa_siempre(self):
+        root = User.objects.create_superuser(
+            username='root', email='root@example.org', password='Municipal@2026Segura',
+        )
+        self.assertTrue(user_has_role_permission(root, 'cualquier.cosa'))
+        self.assertTrue(user_has_capability(root, 'valida_evidencias'))
+
+    def test_rol_inactivo_no_otorga_permisos(self):
+        self.rol.estado = False
+        self.rol.save(update_fields=['estado'])
+        self.assertFalse(user_has_role_permission(self.user, 'agenda.view'))
+
+    def test_capacidad_requerida(self):
+        self.assertFalse(user_has_capability(self.user, 'valida_evidencias'))
+        self.rol.valida_evidencias = True
+        self.rol.save(update_fields=['valida_evidencias'])
+        self.assertTrue(user_has_capability(self.user, 'valida_evidencias'))
+
+    def test_permisos_de_usuario_expande_manage(self):
+        self.rol.permisos.add(*_permisos(['metas.manage']))
+        codigos = permisos_de_usuario(self.user)
+        self.assertIn('metas.view', codigos)
+        self.assertIn('metas.delete', codigos)
+        self.assertIn('agenda.view', codigos)
+
+
+class EscaladaPrivilegiosTests(TestCase):
+    def setUp(self):
+        self.rol_limitado = rol.objects.create(nombre='Limitado', descripcion='Pocos permisos')
+        self.rol_limitado.permisos.add(*_permisos(['agenda.view']))
+        self.rol_poderoso = rol.objects.create(nombre='Poderoso', descripcion='Muchos permisos')
+        self.rol_poderoso.permisos.add(*_permisos(['agenda.view', 'usuarios.delete']))
+
+        self.actor = User.objects.create_user(
+            username='actor', email='actor@example.org', password='Municipal@2026Segura',
+        )
+        UserRole.objects.create(user=self.actor, rol=self.rol_limitado)
+
+    def test_no_puede_asignar_rol_con_mas_permisos(self):
+        asignables = set(roles_asignables(self.actor).values_list('nombre', flat=True))
+        self.assertIn('Limitado', asignables)
+        self.assertNotIn('Poderoso', asignables)
+
+    def test_superusuario_puede_asignar_cualquier_rol(self):
+        root = User.objects.create_superuser(
+            username='root2', email='root2@example.org', password='Municipal@2026Segura',
+        )
+        asignables = set(roles_asignables(root).values_list('nombre', flat=True))
+        self.assertIn('Poderoso', asignables)
+
+
+class CoherenciaModulosRolesTests(TestCase):
+    """Todo módulo registrado debe tener permisos y los roles base deben cubrirlos."""
+
+    SOLO_LECTURA = {'reportes'}
+
+    def test_cada_modulo_tiene_sus_permisos(self):
+        codigos = set(permiso.objects.values_list('codigo', flat=True))
+        for modulo in MODULO_CLAVES:
+            with self.subTest(modulo=modulo):
+                self.assertIn(f'{modulo}.view', codigos)
+                if modulo in self.SOLO_LECTURA:
+                    continue
+                for accion in ('create', 'edit', 'delete'):
+                    self.assertIn(f'{modulo}.{accion}', codigos)
+
+    def test_no_hay_permisos_de_modulos_desconocidos(self):
+        modulos = {codigo.split('.', 1)[0] for codigo in permiso.objects.values_list('codigo', flat=True)}
+        self.assertEqual(modulos - set(MODULO_CLAVES), set())
+
+    def test_roles_base_cubren_todos_los_modulos(self):
+        call_command('crear_roles_base')
+        requeridos = {
+            codigo
+            for codigo in permiso.objects.values_list('codigo', flat=True)
+            if codigo.split('.', 1)[0] in MODULO_CLAVES
+        }
+        for nombre in ('Alcalde', 'Administrador'):
+            with self.subTest(rol=nombre):
+                asignados = permisos_de_rol(rol.objects.get(nombre=nombre))
+                self.assertTrue(requeridos <= asignados)
+
+    def test_roles_operativos_no_reciben_administracion_critica(self):
+        call_command('crear_roles_base')
+        for nombre in ('Funcionario', 'Verificador'):
+            with self.subTest(rol=nombre):
+                asignados = permisos_de_rol(rol.objects.get(nombre=nombre))
+                self.assertNotIn('usuarios.delete', asignados)
+                self.assertNotIn('roles.create', asignados)

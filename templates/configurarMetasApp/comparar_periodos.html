@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% block titulo %}Comparar períodos | SGR{% endblock %}
+{% block contenido %}
+<h2 class="mb-3">Comparar períodos</h2>
+<form method="get" class="card p-3 mb-4 shadow-sm">
+    <div class="d-flex flex-wrap gap-3 align-items-end">
+        <div>
+            <label class="form-label">Períodos a comparar</label>
+            <select name="periodo" multiple class="form-select" size="6">
+                {% for p in periodos %}
+                <option value="{{ p.pk }}" {% if p.pk|stringformat:"s" in ids_seleccionados %}selected{% endif %}>{{ p.nombre }}{% if p.estado == 'Activo' %} (activo){% endif %}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <button class="btn btn-primary" type="submit">Comparar</button>
+        <a class="btn btn-outline-secondary" href="{% url 'periodos_lista' %}">Volver a metas</a>
+    </div>
+</form>
+
+<div class="row g-4">
+    {% for periodo in seleccionados %}
+    <div class="col-12 col-lg-6">
+        <div class="card h-100 shadow-sm">
+            <div class="card-header bg-dark text-white d-flex justify-content-between">
+                <strong>{{ periodo.nombre }}</strong>
+            </div>
+            <div class="card-body p-0">
+                <p class="small text-muted px-3 pt-3 mb-2">
+                    Delegaciones activas: {% for delegacion in periodo.delegaciones_activas %}{{ delegacion.nombre }}{% if not forloop.last %}, {% endif %}{% empty %}Ninguna{% endfor %}. También incluye delegaciones inactivas.
+                </p>
+                <div class="table-responsive">
+                    <table class="table table-sm mb-0">
+                        <thead><tr><th>Ítem</th><th>Roles</th><th class="text-end">Meta</th><th class="text-end">Ponderación</th></tr></thead>
+                        <tbody>
+                            {% for item in periodo.items.all %}
+                            <tr>
+                                <td>{{ item.nombre }}</td>
+                                <td>{% for rol_asignado in item.roles.all %}{{ rol_asignado.nombre }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">Sin asignar</span>{% endfor %}</td>
+                                <td class="text-end">{{ item.meta }}</td>
+                                <td class="text-end">{{ item.ponderacion }}%</td>
+                            </tr>
+                            {% empty %}<tr><td colspan="4" class="text-center text-muted">Sin ítems.</td></tr>{% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="card-footer small text-muted">
+                Inicio {{ periodo.fecha_inicio|default:"—" }} · Término {{ periodo.fecha_fin|default:"—" }} ·
+                Umbral mínimo {{ periodo.umbral_minimo_cumplimiento }}% · Máx. computable {{ periodo.maximo_computable }}% ·
+                Semáforo verde/ámbar {{ periodo.semaforo_verde }}/{{ periodo.semaforo_ambar }}
+            </div>
+        </div>
+    </div>
+    {% empty %}
+    <p class="text-muted">Selecciona al menos un período.</p>
+    {% endfor %}
+</div>
+{% endblock %}

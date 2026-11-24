@@ -1,0 +1,87 @@
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4 evidencias-header ps-3">
+    <div>
+        <p class="text-primary fw-semibold mb-1">REVISIÓN DOCUMENTAL</p>
+        <h1 class="h2 mb-1">Evidencias por validar</h1>
+        <p class="text-muted mb-0">Revisa los respaldos recibidos y define el siguiente paso.</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-3">
+        <span class="sgr-chip"><i class="bi bi-images" aria-hidden="true"></i> {{ pendientes_total }} pendientes</span>
+    </div>
+</div>
+
+<div class="sgr-evidencias-acordeon">
+    {% for grupo in grupos %}
+    <div class="sgr-evidencia-grupo border-start border-4 border-{{ grupo.color }}">
+        <button class="sgr-side-toggle sgr-evidencia-toggle sgr-evidencia-toggle--{{ grupo.color }}" type="button"
+                data-bs-toggle="collapse" data-bs-target="#evidencias-{{ grupo.clave }}"
+                aria-expanded="true"
+                aria-controls="evidencias-{{ grupo.clave }}">
+            <span class="sgr-side-toggle-copy">
+                <span class="sgr-side-toggle-label"><i class="bi {{ grupo.icono }} me-2" aria-hidden="true"></i>{{ grupo.titulo }}</span>
+                <small class="sgr-side-toggle-hint" aria-hidden="true"></small>
+            </span>
+            <span class="sgr-side-toggle-meta">
+                <span class="sgr-side-count">{{ grupo.total }}</span>
+                <i class="bi bi-chevron-down" aria-hidden="true"></i>
+            </span>
+        </button>
+        <div id="evidencias-{{ grupo.clave }}" class="collapse sgr-evidencia-collapse show">
+            <div class="p-3">
+                {% if grupo.total %}
+                {% include 'partials/paginacion.html' with page_obj=grupo.page_obj total=grupo.total paginador_grupo=grupo.clave paginador_ubicacion='inicio' %}
+                {% endif %}
+                <div class="row g-4">
+                    {% for actividad in grupo.actividades %}
+                    <div class="col-12 col-lg-4" data-row>
+                        <article class="card h-100 shadow-sm evidencia-card {% if actividad.estado == 'Aprobada' %}estado-aceptada{% elif actividad.estado == 'Rechazada' %}estado-rechazada{% elif actividad.estado == 'Correccion solicitada' %}estado-correccion{% endif %}">
+                            <img src="{{ actividad.imagen_previsualizacion }}" class="card-img-top evidencia-imagen" alt="Primera imagen de las evidencias de ACT-{{ actividad.pk }}">
+                            <div class="card-body d-flex flex-column">
+                                <p class="text-muted small mb-2">ACT-{{ actividad.pk }} · Registrada el {{ actividad.fecha|date:"d/m/Y" }}</p>
+                                <p class="text-muted small mb-2">
+                                    Período: {{ actividad.periodo_asociado.nombre|default:"Sin período" }}
+                                    {% if actividad.programacion_asociada %}
+                                    · Instancia {{ actividad.programacion_asociada.instancia.numero }}
+                                    ({{ actividad.programacion_asociada.inicio_real|default:actividad.programacion_asociada.fecha_inicio|date:"d/m/Y" }}
+                                    – {{ actividad.programacion_asociada.cierre_real|default:actividad.programacion_asociada.fecha_fin|date:"d/m/Y" }})
+                                    {% endif %}
+                                </p>
+                                {% if actividad.compromiso %}<p class="text-muted small mb-2">Compromiso: {{ actividad.compromiso }}</p>{% endif %}
+                                <h2 class="h5 card-title">{{ actividad.descripcion }}</h2>
+                                <p class="card-text text-muted mb-2">Actividad de: {{ actividad.funcionario.nombre }}</p>
+                                <p class="card-text text-muted mb-4">Código: {{ actividad.codigo_evidencia }}</p>
+                                <div class="mt-auto">
+                                    <p class="estado-actual small fw-semibold mb-2">Estado: {{ grupo.titulo }}</p>
+                                    {% if actividad.observacion_verificacion %}
+                                    <p class="small mb-2"><strong>Observación:</strong> {{ actividad.observacion_verificacion }}</p>
+                                    {% endif %}
+                                    {% if actividad.verificador %}
+                                    <p class="small text-muted mb-2">Revisada por {{ actividad.verificador.get_username }} el {{ actividad.verificado_en|date:"d/m/Y H:i" }}</p>
+                                    {% endif %}
+                                    <a href="{% url 'ver_evidencias_actividad' actividad.pk %}" class="btn btn-outline-primary btn-sm w-100 mb-2" aria-label="Visualizar evidencias de ACT-{{ actividad.pk }}">
+                                        <i class="bi bi-images me-1" aria-hidden="true"></i>Visualizar evidencias
+                                    </a>
+                                    {% if 'valida_evidencias' in nav_caps and actividad.mostrar_accion_verificar %}
+                                    <button type="button" class="btn btn-primary btn-sm w-100" data-modal-url="{% url 'actividades_app_verificar' actividad.pk %}" data-modal-title="Verificar actividad ACT-{{ actividad.pk }}">
+                                        <i class="bi bi-shield-check me-1" aria-hidden="true"></i>Verificar actividad
+                                    </button>
+                                    {% elif actividad.periodo_cerrado %}
+                                    <p class="small text-muted mb-0">Período cerrado; actividad congelada.</p>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </article>
+                    </div>
+                    {% empty %}
+                    <div class="col-12">
+                        <p class="text-muted text-center py-4 mb-0">No hay evidencias en esta categoría para los filtros actuales.</p>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% if grupo.total %}
+                {% include 'partials/paginacion.html' with page_obj=grupo.page_obj total=grupo.total paginador_grupo=grupo.clave paginador_ubicacion='fin' %}
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>

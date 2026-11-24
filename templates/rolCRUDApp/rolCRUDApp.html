@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block titulo %}Roles | SGR La Serena{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/rol-permisos.css' %}">
+{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-4">
+	<div>
+		<h1 class="h3 mb-1">Gestión de roles</h1>
+		<p class="text-muted mb-0">Administra los roles y los permisos de acceso al sistema.</p>
+	</div>
+	<div class="d-flex flex-wrap align-items-center gap-3">
+		<button type="button" class="btn btn-primary" data-modal-url="{% url 'crearrol' %}" data-modal-title="Crear rol">Crear rol</button>
+		<a href="{% url 'permisos_lista' %}" class="btn btn-outline-primary">Gestionar permisos</a>
+		<a href="{% url 'tipos_rol_lista' %}" class="btn btn-outline-primary">Tipos de rol</a>
+		<a href="{% url 'exportar_roles' %}" class="btn btn-outline-success">Exportar a Excel</a>
+	</div>
+</div>
+
+<section class="card shadow-sm border-0">
+	<div class="card-body">
+		<form method="get" class="sgr-search-form mb-4" role="search" data-smart-search>
+			<label for="buscar-rol" class="visually-hidden">Buscar rol</label>
+			<input type="search" class="form-control sgr-search-input" id="buscar-rol" name="q" value="{{ q }}" placeholder="Nombre, descripción, tipo, ámbito o permiso" autocomplete="off" spellcheck="false">
+		</form>
+
+		<div class="table-responsive">
+			<table class="table table-hover table-bordered align-middle text-nowrap mb-0">
+				<thead class="table-light">
+					<tr>
+						<th scope="col" class="position-sticky start-0 bg-light sgr-minw-155 sgr-z-2">Acciones</th>
+						<th scope="col">Nombre</th>
+						<th scope="col">Descripción</th>
+						<th scope="col">Tipo de rol</th>
+						<th scope="col">Ámbito de acceso</th>
+						<th scope="col">Permisos</th>
+						<th scope="col">Ítems de meta</th>
+						<th scope="col">Valida evidencias</th>
+						<th scope="col">Abre o cierra periodos</th>
+						<th scope="col">Consulta auditoría</th>
+						<th scope="col">Estado</th>
+					</tr>
+				</thead>
+				<tbody id="roles-body">
+					{% for rol in roles %}
+						<tr data-role-row data-row data-search="{{ rol.nombre }} {{ rol.descripcion }} {{ rol.tipo_rol }} {{ rol.ambito_acceso }}{% for permiso in rol.permisos.all %} {{ permiso.nombre }} {{ permiso.codigo }}{% endfor %}{% for item in rol.items.all %} {{ item.nombre }} {{ item.periodo.nombre }}{% endfor %}">
+							<td class="position-sticky start-0 bg-white sgr-z-1">
+								<div class="d-flex align-items-center gap-1">
+									<input class="form-check-input me-1" type="checkbox" aria-label="Seleccionar rol {{ rol.nombre }}">
+										{% if 'edit' in nav_actions.roles %}<button type="button" class="btn btn-sm btn-outline-secondary" data-modal-url="{% url 'editarrol' rol.id %}" data-modal-title="Editar rol" title="Editar {{ rol.nombre }}" aria-label="Editar {{ rol.nombre }}"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>{% endif %}
+										{% if 'edit' in nav_actions.roles %}<form method="post" action="{% url 'cambiar_estado_rol' rol.id %}" class="d-inline" data-confirm="¿Cambiar el estado de este rol?" data-alert-403>
+										{% csrf_token %}
+										<button type="submit" class="btn btn-sm {% if rol.estado %}btn-outline-danger{% else %}btn-outline-success{% endif %}" title="{% if rol.estado %}Deshabilitar{% else %}Habilitar{% endif %} {{ rol.nombre }}">
+											<i class="bi {% if rol.estado %}bi-x-circle{% else %}bi-check-circle{% endif %}" aria-hidden="true"></i>
+										</button>
+										</form>{% endif %}
+										{% if 'delete' in nav_actions.roles %}<form method="post" action="{% url 'eliminarrol' rol.id %}" class="d-inline" data-confirm="¿Eliminar el rol {{ rol.nombre }}?" data-alert-403 data-ajax-delete>
+											{% csrf_token %}
+											<button type="submit" class="btn btn-sm btn-outline-danger" title="Eliminar {{ rol.nombre }}" aria-label="Eliminar {{ rol.nombre }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+										</form>{% endif %}
+								</div>
+							</td>
+							<td>{{ rol.nombre }}</td>
+							<td class="text-wrap">{{ rol.descripcion }}</td>
+							<td>{{ rol.tipo_rol }}</td>
+							<td>{{ rol.ambito_acceso }}</td>
+							<td class="sgr-minw-220">
+								{% if rol.permisos.all %}
+								<button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="modal" data-bs-target="#permisosModal{{ rol.id }}" title="Ver permisos de {{ rol.nombre }}">
+									Ver permisos ({{ rol.permisos.count }})
+								</button>
+								{% else %}
+								<span class="text-muted">Sin permisos asignados</span>
+								{% endif %}
+							</td>
+							<td class="sgr-minw-220">
+								{% if rol.items.all %}
+								<span class="text-nowrap">{{ rol.items.count }} ítem{{ rol.items.count|pluralize:"s" }}</span>
+								<ul class="list-unstyled mb-0 small text-muted">
+									{% for item in rol.items.all|slice:":4" %}<li>{{ item.periodo.nombre }} · {{ item.nombre }}</li>{% endfor %}
+									{% if rol.items.count > 4 %}<li>y {{ rol.items.count|add:"-4" }} más…</li>{% endif %}
+								</ul>
+								{% else %}
+								<span class="text-muted">Sin ítems asignados</span>
+								{% endif %}
+							</td>
+							<td><input class="form-check-input" type="checkbox" {% if rol.valida_evidencias %}checked{% endif %} disabled aria-label="{{ rol.nombre }} puede validar evidencias"></td>
+							<td><input class="form-check-input" type="checkbox" {% if rol.abrir_periodos %}checked{% endif %} disabled aria-label="{{ rol.nombre }} puede abrir o cerrar periodos"></td>
+							<td><input class="form-check-input" type="checkbox" {% if rol.consultar_auditoria %}checked{% endif %} disabled aria-label="{{ rol.nombre }} puede consultar auditoría"></td>
+							<td><span class="badge {% if rol.estado %}text-bg-success{% else %}text-bg-secondary{% endif %}">{% if rol.estado %}Activo{% else %}Inactivo{% endif %}</span></td>
+						</tr>
+					{% empty %}
+						<tr id="sin-roles">
+							<td colspan="11" class="text-center py-4 text-muted">No hay roles creados que mostrar.</td>
+						</tr>
+					{% endfor %}
+					<tr id="sin-resultados" class="d-none">
+						<td colspan="11" class="text-center py-4 text-muted">No hay roles que coincidan con la búsqueda.</td>
+					</tr>
+				</tbody>
+			</table>
+		</div>
+	</div>
+</section>
+
+
+{% for rol in roles %}
+<div class="modal fade" id="permisosModal{{ rol.id }}" tabindex="-1" aria-labelledby="permisosModalLabel{{ rol.id }}" aria-hidden="true">
+	<div class="modal-dialog modal-lg modal-dialog-scrollable">
+		<div class="modal-content">
+			<div class="modal-header">
+				<h2 class="modal-title fs-5" id="permisosModalLabel{{ rol.id }}">Permisos de {{ rol.nombre }}</h2>
+				<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+			</div>
+			<div class="modal-body">
+				{% regroup rol.permisos.all|dictsort:"codigo" by modulo as grupos %}
+				<div class="bj-grid" aria-label="Permisos del rol {{ rol.nombre }}">
+					{% for grupo in grupos %}
+					<section class="bj-card">
+						<header class="bj-card-header">
+							<h3 class="bj-card-title">{{ grupo.grouper|capfirst }}</h3>
+							<span class="bj-card-count">{{ grupo.list|length }}</span>
+						</header>
+						<ul class="bj-list">
+							{% for p in grupo.list %}
+							<li class="bj-item">
+								<span class="bj-marca" aria-hidden="true">✓</span>
+								<span class="bj-permiso-label">{{ p.etiqueta }}</span>
+							</li>
+							{% endfor %}
+						</ul>
+					</section>
+					{% endfor %}
+				</div>
+			</div>
+			<div class="modal-footer">
+				<button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button>
+			</div>
+		</div>
+	</div>
+</div>
+{% endfor %}
+
+
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/sgr-permisos.js' %}"></script>
+{% endblock %}

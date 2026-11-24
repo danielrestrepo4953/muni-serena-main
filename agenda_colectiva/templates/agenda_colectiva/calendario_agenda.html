@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Calendario de la agenda | SGR La Serena{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">Calendario de la agenda colectiva</h1>
+        <p class="text-muted mb-0">Compromisos organizados por fecha límite. {{ total }} en {{ mes_nombre }} {{ anio }}.</p>
+    </div>
+    <a class="btn btn-outline-secondary" href="{% url 'tubo_tablero' %}">
+        <i class="bi bi-kanban" aria-hidden="true"></i> Volver al kanban
+    </a>
+</div>
+
+<nav class="d-flex justify-content-between align-items-center mb-3" aria-label="Navegación del calendario">
+    <a class="btn btn-sm btn-outline-secondary" href="?anio={{ anterior.year }}&mes={{ anterior.month }}">&laquo; {{ anterior.month }}/{{ anterior.year }}</a>
+    <strong class="h5 mb-0">{{ mes_nombre }} {{ anio }}</strong>
+    <a class="btn btn-sm btn-outline-secondary" href="?anio={{ siguiente.year }}&mes={{ siguiente.month }}">{{ siguiente.month }}/{{ siguiente.year }} &raquo;</a>
+</nav>
+
+<div class="table-responsive">
+    <table class="table table-bordered align-top">
+        <caption class="visually-hidden">Compromisos por día del mes</caption>
+        <thead class="table-dark">
+            <tr>
+                <th scope="col">Lun</th>
+                <th scope="col">Mar</th>
+                <th scope="col">Mié</th>
+                <th scope="col">Jue</th>
+                <th scope="col">Vie</th>
+                <th scope="col">Sáb</th>
+                <th scope="col">Dom</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for semana in semanas %}
+            <tr>
+                {% for dia in semana %}
+                <td class="{% if not dia.dia %}table-light{% endif %} sgr-calendar-cell">
+                    {% if dia.dia %}
+                    <div class="fw-bold small mb-1">{{ dia.dia }}</div>
+                    {% for compromiso in dia.compromisos %}
+                    <a class="badge d-block text-start text-truncate mb-1 {% if compromiso.estado == 'Realizado' %}text-bg-success{% elif compromiso.estado == 'En Proceso' %}text-bg-primary{% elif compromiso.estado == 'Pendiente' %}text-bg-warning{% else %}text-bg-secondary{% endif %}"
+                       href="{% url 'tubo_tablero' %}?q=COMP-{{ compromiso.pk }}"
+                       title="COMP-{{ compromiso.pk }} · {{ compromiso.vecino }} · {{ compromiso.estado }}">
+                        {{ compromiso.vecino }}
+                    </a>
+                    {% endfor %}
+                    {% endif %}
+                </td>
+                {% endfor %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

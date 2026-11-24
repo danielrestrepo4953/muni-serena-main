@@ -1,0 +1,265 @@
+{% extends 'base.html' %}
+{% block titulo %}Registrar actividad | SGR{% endblock %}
+{% block contenido %}
+<div class="row justify-content-center">
+    <div class="col-12 col-xl-9">
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-4">
+            <div>
+                <p class="text-uppercase text-muted small fw-semibold mb-1">Registro individual</p>
+                <h1 class="h3 mb-1">{% if es_edicion %}Editar actividad{% else %}Registrar nueva actividad{% endif %}</h1>
+                <p class="text-muted mb-0">Completa los datos de la gestión y adjunta sus evidencias.</p>
+            </div>
+            <span class="badge text-bg-light border text-dark py-2 px-3">
+                <i class="bi bi-shield-check me-1" aria-hidden="true"></i>
+                Código de evidencia automático
+            </span>
+        </div>
+
+        <form method="post" enctype="multipart/form-data" novalidate id="actividad-form">
+            {% csrf_token %}
+
+            {% if form.non_field_errors %}
+            <div class="alert alert-danger" role="alert">
+                <strong>No se pudo guardar la actividad.</strong>
+                <ul class="mb-0 mt-2 ps-3">
+                    {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+                </ul>
+            </div>
+            {% endif %}
+
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-dark text-white py-3">
+                    <h2 class="h5 mb-0"><i class="bi bi-clipboard2-check me-2" aria-hidden="true"></i>Datos de la actividad</h2>
+                </div>
+                <div class="card-body p-4">
+                    <div class="row g-3">
+                        <div class="col-12 col-md-4">
+                            <label for="{{ form.fecha.id_for_label }}" class="form-label">{{ form.fecha.label }} <span class="text-danger" aria-hidden="true">*</span></label>
+                            {{ form.fecha }}
+                            {% for error in form.fecha.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                        <div class="col-12">
+                            <label for="{{ form.descripcion.id_for_label }}" class="form-label">{{ form.descripcion.label }} <span class="text-danger" aria-hidden="true">*</span></label>
+                            {{ form.descripcion }}
+                            <div class="form-text">Describe la gestión realizada con un mínimo de 20 letras y máximo de 200 caracteres.</div>
+                            {% for error in form.descripcion.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-dark text-white py-3">
+                    <h2 class="h5 mb-0"><i class="bi bi-person-lines-fill me-2" aria-hidden="true"></i>Solicitante y medición</h2>
+                </div>
+                <div class="card-body p-4">
+                    <div class="row g-3">
+                        <div class="col-12 col-md-6">
+                            <label for="{{ form.vecino.id_for_label }}" class="form-label">{{ form.vecino.label }} <span class="text-danger" aria-hidden="true">*</span></label>
+                            <input type="search" class="form-control form-control-sm mb-1" data-vecino-buscar
+                                   placeholder="Ej. 12.345.678-9 o Amanda Flores" aria-label="Buscar vecino por nombre o RUT" autocomplete="off">
+                            <div class="input-group">
+                                <select name="{{ form.vecino.html_name }}" id="{{ form.vecino.id_for_label }}" class="form-select" data-vecino-select>
+                                    <option value="">Seleccione un vecino</option>
+                                    {% for vecino in form.fields.vecino.queryset %}
+                                    <option value="{{ vecino.pk }}"
+                                            data-contacto="{{ vecino.nombre }}"
+                                            data-telefono="{{ vecino.telefono }}"
+                                            data-rut="{{ vecino.rut }}"
+                                            {% if form.vecino.value|stringformat:'s' == vecino.pk|stringformat:'s' %}selected{% endif %}>
+                                        {{ vecino.nombre }} · {{ vecino.rut }}
+                                    </option>
+                                    {% endfor %}
+                                </select>
+                                {% if 'create' in nav_actions.vecinos %}
+                                <button type="button" class="btn btn-outline-primary" data-modal-url="{% url 'crear_vecino' %}" data-modal-title="Registrar nuevo vecino" title="Registrar nuevo vecino">
+                                    <i class="bi bi-person-plus" aria-hidden="true"></i>
+                                    <span class="d-none d-sm-inline">Nuevo</span>
+                                </button>
+                                {% endif %}
+                            </div>
+                            <div id="vecino-ayuda" class="form-text">Selecciona un vecino actual o registra uno nuevo.</div>
+                            <input type="text" id="rut-vecino-actividad" class="form-control form-control-sm mt-1" readonly
+                                   placeholder="Se completa al elegir un vecino" aria-label="RUT del vecino solicitante" tabindex="-1">
+                            {% for error in form.vecino.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label for="{{ form.contacto.id_for_label }}" class="form-label">{{ form.contacto.label }} <span class="text-danger" aria-hidden="true">*</span></label>
+                            {{ form.contacto }}
+                            <div id="contacto-ayuda" class="form-text">Se completa automáticamente desde el vecino o compromiso seleccionado.</div>
+                            {% for error in form.contacto.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label for="{{ form.telefono.id_for_label }}" class="form-label">{{ form.telefono.label }} <span class="text-danger" aria-hidden="true">*</span></label>
+                            {{ form.telefono }}
+                            <div class="form-text">Formato: 912345678 o +56 9 12345678.</div>
+                            {% for error in form.telefono.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label for="{{ form.item.id_for_label }}" class="form-label">{{ form.item.label }} <span class="text-danger" aria-hidden="true">*</span></label>
+                            {{ form.item }}
+                            <div class="form-text">Solo se muestran ítems asignados a tu ficha.</div>
+                            {% for error in form.item.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label for="{{ form.compromiso.id_for_label }}" class="form-label">{{ form.compromiso.label }}</label>
+                            <select name="{{ form.compromiso.html_name }}" id="{{ form.compromiso.id_for_label }}" class="form-select">
+                                <option value="">Sin compromiso relacionado</option>
+                                {% for compromiso in form.fields.compromiso.queryset %}
+                                <option value="{{ compromiso.pk }}"
+                                        data-contacto="{{ compromiso.vecino }}"
+                                        data-telefono="{{ compromiso.telefono }}"
+                                        {% if form.compromiso.value|stringformat:'s' == compromiso.pk|stringformat:'s' %}selected{% endif %}>
+                                    {{ compromiso.vecino }} - {{ compromiso.descripcion }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                            <div id="compromiso-ayuda" class="form-text">Opcional. Solo aparecen compromisos propios de tu delegación.</div>
+                            {% for error in form.compromiso.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-dark text-white py-3">
+                    <h2 class="h5 mb-0"><i class="bi bi-paperclip me-2" aria-hidden="true"></i>Evidencias</h2>
+                </div>
+                <div class="card-body p-4">
+                    <label for="{{ form.evidencias.id_for_label }}" class="form-label">Archivos de evidencia</label>
+                    <div class="border rounded p-3 bg-light">
+                        {{ form.evidencias }}
+                        <div class="form-text">Puedes seleccionar múltiples archivos y repetir la selección para agregarlos. Se aceptan imágenes, PDF, Excel, Word y texto; cada archivo puede pesar hasta 5 MB.</div>
+                        <ul id="evidencias-seleccionadas" class="list-group list-group-flush mt-3 d-none" aria-live="polite"></ul>
+                    </div>
+                    {% for error in form.evidencias.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                    {% if es_edicion and form.fields.evidencias_eliminar.queryset.exists %}
+                    <div class="mt-4">
+                        <p class="form-label mb-2">Evidencias existentes</p>
+                        <div class="list-group">
+                            {% for evidencia in form.fields.evidencias_eliminar.queryset %}
+                            <div class="list-group-item d-flex align-items-center gap-2" data-evidencia-existente>
+                                <input class="d-none" type="checkbox" name="evidencias_eliminar" value="{{ evidencia.pk }}">
+                                <span class="text-truncate">{{ evidencia.archivo.name }}</span>
+                                <a class="ms-auto small" href="{{ evidencia.archivo.url }}" target="_blank" rel="noopener">Ver</a>
+                                <button type="button" class="btn btn-sm btn-outline-danger" data-evidencia-eliminar title="Eliminar evidencia" aria-label="Eliminar evidencia">
+                                    <i class="bi bi-x-lg" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% for error in form.evidencias_eliminar.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="d-flex flex-column flex-sm-row justify-content-end gap-2">
+                {% if request.GET.compromiso %}
+                <a href="{% url 'tubo_tablero' %}?compromiso={{ request.GET.compromiso }}" class="btn btn-outline-secondary">
+                    <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Volver al compromiso
+                </a>
+                {% else %}
+                <a href="{% url 'actividades_app_lista' %}" class="btn btn-outline-secondary">
+                    <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Cancelar
+                </a>
+                {% endif %}
+                <button type="submit" class="btn btn-primary">
+                    <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>{% if es_edicion %}Guardar cambios{% else %}Guardar actividad{% endif %}
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script nonce="{{ request.csp_nonce }}">
+(function () {
+    'use strict';
+
+    var compromiso = document.getElementById('{{ form.compromiso.id_for_label }}');
+    var vecino = document.getElementById('{{ form.vecino.id_for_label }}');
+    var contacto = document.getElementById('{{ form.contacto.id_for_label }}');
+    var telefono = document.getElementById('{{ form.telefono.id_for_label }}');
+    var rutVecino = document.getElementById('rut-vecino-actividad');
+    var contactoAyuda = document.getElementById('contacto-ayuda');
+    var compromisoAyuda = document.getElementById('compromiso-ayuda');
+    if (!compromiso || !vecino || !contacto || !telefono) return;
+
+    function limpiarSolicitante() {
+        contacto.value = '';
+        telefono.value = '';
+        if (rutVecino) rutVecino.value = '';
+        contacto.readOnly = true;
+        telefono.readOnly = true;
+        contacto.classList.add('bg-light');
+        telefono.classList.add('bg-light');
+    }
+
+    function cargarVecino() {
+        var opcion = vecino.options[vecino.selectedIndex];
+        var asociado = vecino.value !== '';
+        if (asociado) {
+            compromiso.value = '';
+            contacto.value = opcion.dataset.contacto || '';
+            telefono.value = opcion.dataset.telefono || '';
+            if (rutVecino) rutVecino.value = opcion.dataset.rut || '';
+            contacto.readOnly = true;
+            telefono.readOnly = true;
+            contacto.classList.add('bg-light');
+            telefono.classList.add('bg-light');
+            contacto.setAttribute('aria-readonly', 'true');
+            telefono.setAttribute('aria-readonly', 'true');
+            contactoAyuda.textContent = 'Contacto completado desde el vecino seleccionado.';
+            compromisoAyuda.textContent = 'Al seleccionar un compromiso se usaran sus datos de solicitante.';
+        } else if (compromiso.value === '') {
+            limpiarSolicitante();
+            contacto.removeAttribute('aria-readonly');
+            telefono.removeAttribute('aria-readonly');
+            contactoAyuda.textContent = 'Selecciona un vecino o compromiso relacionado.';
+        }
+    }
+
+    function actualizarSolicitante() {
+        var opcion = compromiso.options[compromiso.selectedIndex];
+        var asociado = compromiso.value !== '';
+
+        if (asociado) {
+            vecino.value = '';
+            contacto.value = opcion.dataset.contacto || '';
+            telefono.value = opcion.dataset.telefono || '';
+            if (rutVecino) {
+                var nombreContacto = opcion.dataset.contacto || '';
+                var coincidencia = Array.prototype.find.call(vecino.options, function (item) {
+                    return (item.dataset.contacto || '') === nombreContacto;
+                });
+                rutVecino.value = coincidencia ? (coincidencia.dataset.rut || '') : '';
+            }
+            contacto.readOnly = true;
+            telefono.readOnly = true;
+            contacto.classList.add('bg-light');
+            telefono.classList.add('bg-light');
+            contacto.setAttribute('aria-readonly', 'true');
+            telefono.setAttribute('aria-readonly', 'true');
+            contactoAyuda.textContent = 'Contacto completado desde el compromiso seleccionado.';
+            compromisoAyuda.textContent = 'Para cambiar el solicitante, selecciona otro compromiso o un vecino.';
+        } else {
+            cargarVecino();
+            compromisoAyuda.textContent = 'Opcional. Solo aparecen compromisos propios de tu delegación.';
+        }
+    }
+
+    vecino.addEventListener('change', cargarVecino);
+    compromiso.addEventListener('change', actualizarSolicitante);
+    actualizarSolicitante();
+
+    document.querySelectorAll('[data-evidencia-eliminar]').forEach(function (boton) {
+        boton.addEventListener('click', function () {
+            var contenedor = boton.closest('[data-evidencia-existente]');
+            var casilla = contenedor.querySelector('input[name="evidencias_eliminar"]');
+            casilla.checked = true;
+            contenedor.classList.add('d-none');
+        });
+    });
+})();
+</script>
+{% endblock %}

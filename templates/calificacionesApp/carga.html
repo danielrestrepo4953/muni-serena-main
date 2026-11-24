@@ -1,0 +1,72 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Carga masiva de calificaciones | SGR La Serena{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">Carga masiva de calificaciones</h1>
+        <p class="text-muted mb-0">Sube un CSV con los factores 8 al 37. Se previsualiza y valida antes de confirmar el ingreso.</p>
+    </div>
+    <a class="btn btn-outline-secondary" href="{% url 'calificaciones_lista' %}">Volver al mantenedor</a>
+</div>
+
+{% if not filas %}
+<div class="card mb-4">
+    <div class="card-body">
+        <h2 class="h6">Formato esperado</h2>
+        <p class="small text-muted mb-2">Columnas obligatorias: <code>Ejercicio</code>, <code>Mercado</code>, <code>Instrumento</code>, <code>Secuencia</code>. Opcionales: <code>Fecha</code>, <code>Número de dividendo</code>, <code>Tipo sociedad</code>, <code>Valor historico</code> y <code>Factor 8</code> … <code>Factor 37</code>.</p>
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            {% include 'partials/form_fields.html' with form=form %}
+            <button type="submit" class="btn btn-dark mt-3"><i class="bi bi-eye"></i> Previsualizar archivo</button>
+        </form>
+    </div>
+</div>
+{% else %}
+<div class="alert alert-info d-flex flex-wrap gap-3">
+    <span><strong>Filas leídas:</strong> {{ filas|length }}</span>
+    <span class="text-success"><strong>Válidas:</strong> {{ validas }}</span>
+    <span class="text-danger"><strong>Con errores:</strong> {{ invalidas }}</span>
+</div>
+
+<div class="table-responsive mb-4">
+    <table class="table table-sm table-hover align-middle">
+        <thead class="table-light">
+            <tr>
+                <th>Línea</th>
+                <th>Período</th>
+                <th>Mercado</th>
+                <th>Instrumento</th>
+                <th>Secuencia</th>
+                <th>Dividendo</th>
+                <th>Estado</th>
+                <th>Detalle</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for fila in filas %}
+            <tr class="{% if not fila.valida %}table-danger{% endif %}">
+                <td>{{ fila.linea }}</td>
+                <td>{{ fila.ejercicio }}</td>
+                <td>{{ fila.mercado }}</td>
+                <td>{{ fila.instrumento }}</td>
+                <td>{{ fila.secuencia_evento }}</td>
+                <td>{{ fila.dividendo|default:"—" }}</td>
+                <td>{% if fila.valida %}<span class="badge text-bg-success">Válida</span>{% else %}<span class="badge text-bg-danger">Error</span>{% endif %}</td>
+                <td class="small text-danger">{{ fila.errores|join:" " }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<form method="post" class="d-flex gap-2">
+    {% csrf_token %}
+    <input type="hidden" name="confirmar" value="1">
+    <input type="hidden" name="origen" value="{{ origen }}">
+    <button type="submit" class="btn btn-success"{% if not validas %} disabled{% endif %}><i class="bi bi-check2-circle"></i> Confirmar carga ({{ validas }} válidas)</button>
+    <a class="btn btn-outline-secondary" href="{% url 'carga_masiva' %}">Subir otro archivo</a>
+</form>
+{% endif %}
+{% endblock %}

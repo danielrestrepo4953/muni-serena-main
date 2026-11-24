@@ -1,0 +1,106 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block titulo %}Configurar metas | SGR La Serena{% endblock %}
+
+{% block contenido %}
+{% include 'partials/barra_acciones.html' with agregar_url='crear_periodo' entidad='períodos' %}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <p class="text-primary fw-semibold mb-1">PLANIFICACIÓN Y SEGUIMIENTO</p>
+        <h1 class="h2 mb-1">Períodos de medición</h1>
+        <p class="text-muted mb-0">Define períodos y organiza las metas que serán evaluadas en todas las delegaciones.</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-3">
+        <a class="btn btn-outline-primary" href="{% url 'exportar_periodos' %}{% if q %}?q={{ q }}{% endif %}">Exportar a Excel</a>
+        <a class="btn btn-outline-secondary" href="{% url 'comparar_periodos' %}">Comparar períodos</a>
+        <a class="btn btn-primary" href="#" data-modal-url="{% url 'crear_periodo' %}" data-modal-title="Crear período">+ Crear período</a>
+    </div>
+</div>
+
+{% if periodos %}
+<div class="row g-4">
+    {% for periodo in periodos %}
+    <div class="col-12 col-lg-6">
+        <article class="card h-100 shadow-sm" data-row>
+            <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+                <h2 class="h5 mb-0">{{ periodo.nombre }}</h2>
+                <span class="badge text-bg-secondary">Definición</span>
+            </div>
+            <div class="card-body">
+                <p class="small text-muted mb-3">
+                    Delegaciones activas: {% for delegacion in periodo.delegaciones_activas %}{{ delegacion.nombre }}{% if not forloop.last %}, {% endif %}{% empty %}Ninguna{% endfor %}. También incluye delegaciones inactivas.<br>
+                    Fechas y estado se administran de forma general · {{ periodo.items.all|length }} ítems
+                </p>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Código</th>
+                                <th>Ítem</th>
+                                <th>Roles</th>
+                                <th>Descripción</th>
+                                <th class="text-end">Meta</th>
+                                <th class="text-end">Avance</th>
+                                <th class="text-end">% Cumpl.</th>
+                                <th class="text-end">Ponderado</th>
+                                <th class="text-end">Ponderación</th>
+                                <th>Estado</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in periodo.items.all %}
+                            <tr>
+                                <td><code class="small">{{ item.codigo|default:"—" }}</code></td>
+                                <td>{{ item.nombre }}</td>
+                                <td>{% for rol_asignado in item.roles.all %}{{ rol_asignado.nombre }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">Sin asignar</span>{% endfor %}</td>
+                                <td>{{ item.descripcion|default:"—" }}</td>
+                                <td class="text-end fw-semibold">{{ item.meta }}</td>
+                                <td class="text-end">{{ item.avance_actual }}</td>
+                                <td class="text-end">{{ item.porcentaje_cumplimiento }}%</td>
+                                <td class="text-end">{{ item.resultado_ponderado }}%</td>
+                                <td class="text-end sgr-minw-160">
+                                    <div class="d-flex align-items-center justify-content-end gap-2">
+                                        <div class="progress flex-grow-1 sgr-progress-8">
+                                            <div class="progress-bar bg-primary" role="progressbar" data-progreso="{{ item.ponderacion }}" aria-valuenow="{{ item.ponderacion }}" aria-valuemin="0" aria-valuemax="100"></div>
+                                        </div>
+                                        <span class="fw-semibold small">{{ item.ponderacion }}%</span>
+                                    </div>
+                                </td>
+                                <td>{% if item.estado %}<span class="badge text-bg-success">Activo</span>{% else %}<span class="badge text-bg-secondary">Inactivo</span>{% endif %}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="card-footer bg-white d-flex justify-content-end gap-2">
+                {% if 'edit' in nav_actions.metas and 'abrir_periodos' in nav_caps %}<a class="btn btn-outline-primary btn-sm" href="{% url 'programacion_global' %}">Programar períodos</a>{% endif %}
+                {% if 'create' in nav_actions.metas %}
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-modal-url="{% url 'agregar_item' periodo.id %}" data-modal-title="Agregar ítem" title="Agregar ítem" aria-label="Agregar ítem"><i class="bi bi-plus-lg" aria-hidden="true"></i> Ítem</button>
+                {% endif %}
+                <a class="btn btn-outline-primary btn-sm" href="#" data-modal-url="{% url 'editar_periodo' periodo.id %}" data-modal-title="Editar período" title="Editar" aria-label="Editar"><i class="bi bi-pencil-square" aria-hidden="true"></i></a>
+                <form method="post" action="{% url 'eliminar_periodo' periodo.id %}" data-confirm="¿Eliminar este período y sus ítems?" data-ajax-delete>
+                    {% csrf_token %}
+                    <button class="btn btn-outline-danger btn-sm" type="submit" title="Eliminar" aria-label="Eliminar"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                </form>
+            </div>
+        </article>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="card border-0 shadow-sm text-center py-5">
+    <div class="card-body">
+        <h2 class="h4">Aún no hay períodos configurados</h2>
+        <p class="text-muted">Crea el primer período para comenzar a definir sus metas.</p>
+        <a class="btn btn-primary" href="#" data-modal-url="{% url 'crear_periodo' %}" data-modal-title="Crear período">Crear período</a>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/sgr-metas-form.js' %}?v=2"></script>
+{% endblock %}

@@ -1,0 +1,12 @@
+{% comment %}
+Cuerpo de formulario para el modal: envuelve los campos en un <form> que el
+script sgr-modal-form.js envía por fetch y muestra los errores por campo.
+{% endcomment %}
+<form method="post" action="{{ form_action }}" novalidate data-modal-form{% if form_enctype %} enctype="{{ form_enctype }}"{% endif %}>
+    {% csrf_token %}
+    {% include 'partials/form_fields.html' %}
+    <div class="d-flex flex-column flex-sm-row justify-content-end gap-2 mt-3">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+        <button type="submit" class="btn btn-primary">{{ button_label|default:"Guardar" }}</button>
+    </div>
+</form>

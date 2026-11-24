@@ -1,0 +1,675 @@
+import calendar
+import re
+from datetime import date, timedelta
+
+from django.contrib import messages
+from django.contrib.auth import get_user_model
+from django.core.paginator import Paginator
+from django.db import transaction
+from django.db.models import F
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
+from django.urls import reverse
+from django.utils import timezone
+
+from auditoriaApp.services import registrar_evento
+from atencion_social.models import CasoSocial
+from ActividadesApp.models import Actividad as ActividadApp
+from loginApp.security import (
+    aplicar_filtro_delegacion,
+    delegacion_filtro,
+    es_vision_global,
+    obtener_perfil,
+)
+from rolCRUDApp.decorators import capability_required, role_permission_required
+from sgr_project.modal import (
+    eliminado_ok, es_peticion_ajax, guardado_ok, respuesta_formulario, url_fragmento,
+)
+from sgr_project.paginacion import paginar
+from .forms import CompromisoForm
+from .models import Compromiso, CompromisoAvance
+from django.views.decorators.http import require_POST
+
+User = get_user_model()
+
+POR_COLUMNA = 10
+DIAS_PROXIMO_VENCIMIENTO = 7
+
+
+def _crear_actividad_desde_compromiso(compromiso):
+    """Crea una actividad pendiente de evidencia para un compromiso recién marcado como realizado."""
+    if compromiso.responsable_id is None:
+        raise ValueError('No se puede cerrar el compromiso: falta el responsable asignado.')
+
+    from ActividadesApp.models import Actividad
+    from ficha_desempeno.models import Funcionario
+
+    funcionario = Funcionario.objects.filter(cuenta_id=compromiso.responsable_id).first()
+    if funcionario is None:
+        raise ValueError('No se puede cerrar el compromiso: el responsable no tiene ficha de desempeño.')
+    if funcionario.delegacion_id != compromiso.territorio_id:
+        raise ValueError('No se puede cerrar el compromiso: el responsable no pertenece a la delegación del compromiso.')
+    actividad_existente = Actividad.objects.filter(compromiso_id=compromiso.pk).first()
+    if actividad_existente is not None:
+        return actividad_existente, False
+
+    descripcion = (
+        f"Compromiso {compromiso.pk}: {compromiso.vecino} - {compromiso.descripcion.strip()}"
+    )[:200]
+    fecha_actual = timezone.localdate()
+    observacion = (
+        f"Actividad proveniente de compromiso {compromiso.vecino} (ID {compromiso.pk}) "
+        f"del {fecha_actual.isoformat()}. Por favor enviar evidencias y asignar el ítem."
+    )
+
+    actividad = Actividad.objects.create(
+        cuenta=compromiso.responsable,
+        funcionario=funcionario,
+        fecha=fecha_actual,
+        descripcion=descripcion,
+        contacto=compromiso.vecino,
+        telefono=compromiso.telefono,
+        item=None,
+        compromiso=compromiso,
+        cantidad=1,
+        estado=Actividad.ESTADO_CORRECCION,
+        observacion_verificacion=observacion,
+    )
+    return actividad, True
+
+
+def _compromisos_visibles(request):
+    """Delegado: solo los compromisos de su delegación activa. Alcalde/admin: todos."""
+    queryset = Compromiso.objects.select_related(
+        'responsable', 'territorio', 'area_apoyo', 'caso_social', 'unidad',
+    ).prefetch_related('avances__usuario', 'evidencias', 'actividades_app__evidencias')
+    return aplicar_filtro_delegacion(request, queryset, 'territorio')
+
+
+def _consulta_folio(consulta):
+    """Clasifica la consulta: código COMP-#, número suelto o texto libre."""
+    texto = (consulta or '').strip().lower()
+    if texto.startswith(('comp', '#')):
+        digitos = re.sub(r'[^0-9]', '', texto)
+        return 'codigo', (digitos or None)
+    if texto.isdigit():
+        return 'numero', texto
+    return 'texto', None
+
+
+def _texto_seguro(compromiso, atributo):
+    """Lee un campo sin romper la búsqueda si un dato cifrado está corrupto."""
+    try:
+        return getattr(compromiso, atributo) or ''
+    except Exception:
+        return ''
+
+
+def _coincide_busqueda(compromiso, objetivo):
+    """Búsqueda tolerante en los campos visibles del compromiso."""
+    campos = (
+        _texto_seguro(compromiso, 'vecino'),
+        _texto_seguro(compromiso, 'descripcion'),
+        _texto_seguro(compromiso, 'telefono'),
+        _texto_seguro(compromiso, 'codigo_verificacion_foto'),
+        compromiso.territorio.nombre if compromiso.territorio_id else '',
+        _texto_seguro(compromiso, 'nombre_responsable'),
+        _texto_seguro(compromiso, 'estado'),
+        _texto_seguro(compromiso, 'mes_com'),
+        compromiso.area_apoyo.nombre if compromiso.area_apoyo_id else '',
+        compromiso.unidad.nombre if compromiso.unidad_id else '',
+        f'COMP-{compromiso.pk}',
+    )
+    return any(objetivo in str(valor).lower() for valor in campos)
+
+
+def _normalizar_nombre(valor):
+    import unicodedata
+
+    texto = unicodedata.normalize('NFKD', str(valor or '')).encode('ascii', 'ignore').decode()
+    return re.sub(r'\s+', ' ', texto).strip().lower()
+
+
+def _asociar_vecino_registrado(compromisos):
+    """Agrega el RUT del vecino registrado que coincide por nombre y territorio."""
+    if not compromisos:
+        return
+    from vecinosApp.models import Vecino
+
+    territorios = {c.territorio_id for c in compromisos if c.territorio_id}
+    vecinos = Vecino.objects.filter(territorio_id__in=territorios).values(
+        'pk', 'nombre', 'rut', 'territorio_id',
+    )
+    indice = {
+        (_normalizar_nombre(vecino['nombre']), vecino['territorio_id']): vecino
+        for vecino in vecinos
+    }
+    for compromiso in compromisos:
+        vecino = indice.get((_normalizar_nombre(compromiso.vecino), compromiso.territorio_id))
+        compromiso.vecino_rut = vecino['rut'] if vecino else ''
+        compromiso.vecino_asociado_id = vecino['pk'] if vecino else None
+
+
+def _es_proximo(compromiso, hoy, limite):
+    return (
+        compromiso.estado != Compromiso.ESTADO_REALIZADO
+        and hoy <= compromiso.fecha_compromiso <= limite
+    )
+
+
+def _es_vencido(compromiso, hoy):
+    return (
+        compromiso.estado != Compromiso.ESTADO_REALIZADO
+        and compromiso.fecha_compromiso < hoy
+    )
+
+
+def _usuarios_reasignables(request, delegacion, vision_global):
+    """Usuarios a los que se puede reasignar un compromiso según el alcance."""
+    if vision_global:
+        return User.objects.filter(is_active=True).order_by('first_name', 'last_name')
+    if delegacion is not None:
+        return User.objects.filter(
+            is_active=True,
+            security_profile__delegacion=delegacion,
+        ).order_by('first_name', 'last_name')
+    return User.objects.none()
+
+
+def _contexto_tubo(request, form=None):
+    consulta = request.GET.get('q', '').strip()
+    vision_global = es_vision_global(request.user)
+    delegacion = delegacion_filtro(request)
+    compromisos = list(_compromisos_visibles(request))
+    for compromiso in compromisos:
+        compromiso.total_evidencias_actividad = (
+            sum(
+                len(actividad.evidencias.all())
+                for actividad in compromiso.actividades_app.all()
+            )
+            + len(compromiso.evidencias.all())
+        )
+    if consulta:
+        objetivo = consulta.lower()
+        tipo, numero = _consulta_folio(objetivo)
+        if tipo == 'codigo' and not numero:
+            compromisos = []
+        elif tipo != 'texto' and numero:
+            exactos = [c for c in compromisos if str(c.pk) == numero]
+            if tipo == 'codigo' or exactos:
+                compromisos = exactos
+            else:
+                prefijo = []
+                if len(numero) >= 2:
+                    prefijo = [c for c in compromisos if str(c.pk).startswith(numero)]
+                telefonos = []
+                if not prefijo and len(numero) >= 4:
+                    telefonos = [
+                        c for c in compromisos
+                        if numero in re.sub(r'\D', '', _texto_seguro(c, 'telefono'))
+                    ]
+                compromisos = prefijo or telefonos
+        elif len(objetivo) < 2:
+            compromisos = []
+        else:
+            compromisos = [c for c in compromisos if _coincide_busqueda(c, objetivo)]
+    _asociar_vecino_registrado(compromisos)
+
+    destacado = (request.GET.get('compromiso') or '').strip()
+    compromiso_destacado_id = int(destacado) if destacado.isdigit() else None
+
+    hoy = timezone.localdate()
+    limite = hoy + timedelta(days=DIAS_PROXIMO_VENCIMIENTO)
+    vence = (request.GET.get('vence') or '').strip().lower()
+    if vence == 'proximos':
+        compromisos = [c for c in compromisos if _es_proximo(c, hoy, limite)]
+    elif vence == 'vencidos':
+        compromisos = [c for c in compromisos if _es_vencido(c, hoy)]
+    else:
+        vence = ''
+
+    estados_solicitados = {
+        estado.strip()
+        for estado in request.GET.getlist('estado')
+    }
+    estados_filtro = [
+        estado
+        for estado, _ in Compromiso.ESTADOS
+        if estado in estados_solicitados
+    ]
+    compromisos_para_avance = compromisos
+    conteos_estado = {
+        estado: sum(1 for compromiso in compromisos if compromiso.estado == estado)
+        for estado, _ in Compromiso.ESTADOS
+    }
+    if estados_filtro:
+        compromisos = [c for c in compromisos if c.estado in estados_filtro]
+
+    if compromiso_destacado_id:
+        compromisos = [c for c in compromisos if c.pk == compromiso_destacado_id]
+
+    estado_por_columna = {
+        'ingresado': Compromiso.ESTADO_INGRESADO,
+        'pendiente': Compromiso.ESTADO_PENDIENTE,
+        'en_proceso': Compromiso.ESTADO_EN_PROCESO,
+        'realizado': Compromiso.ESTADO_REALIZADO,
+    }
+    columnas = {
+        clave: [compromiso for compromiso in compromisos if compromiso.estado == estado]
+        for clave, estado in estado_por_columna.items()
+    }
+
+    # Meta de cumplimiento colectiva del SGR (mínimo 80% exigido), sin el filtro de estado.
+    totales = len(compromisos_para_avance)
+    realizados = len([c for c in compromisos_para_avance if c.estado == Compromiso.ESTADO_REALIZADO])
+    avance_comunal = (realizados / totales * 100) if totales else 100
+
+    # Cada columna del Kanban se pagina por separado.
+    kanban = {
+        clave: Paginator(items, POR_COLUMNA).get_page(request.GET.get(f'page_{clave}'))
+        for clave, items in columnas.items()
+    }
+
+    hoy = timezone.localdate()
+    limite = hoy + timedelta(days=DIAS_PROXIMO_VENCIMIENTO)
+    proximos_a_vencer = sorted(
+        (c for c in compromisos if _es_proximo(c, hoy, limite)),
+        key=lambda c: c.fecha_compromiso,
+    )
+    vencidos = sorted(
+        (c for c in compromisos if _es_vencido(c, hoy)),
+        key=lambda c: c.fecha_compromiso,
+    )
+
+    if form is None:
+        inicial = {}
+        caso_id = request.GET.get('caso')
+        if caso_id:
+            caso = aplicar_filtro_delegacion(
+                request, CasoSocial.objects.all(), 'delegacion',
+            ).prefetch_related('atenciones').filter(pk=caso_id).first()
+            if caso is not None:
+                ultima_atencion = caso.atenciones.order_by('-etapa').first()
+                descripcion = ''
+                if ultima_atencion is not None:
+                    descripcion = f'[Atención social] {ultima_atencion.servicio}'
+                    if ultima_atencion.observacion:
+                        descripcion = f'{descripcion}. {ultima_atencion.observacion}'[:200]
+                inicial = {
+                    'caso_social': caso,
+                    'vecino': caso.nombre_vecino,
+                    'telefono': caso.telefono,
+                    'territorio': caso.delegacion,
+                    'descripcion': descripcion,
+                    'fecha_compromiso': hoy + timedelta(days=3),
+                }
+        form = CompromisoForm(
+            initial=inicial, delegacion_fija=delegacion, restringir=not vision_global, user=request.user,
+        )
+
+    parametros_paginacion = request.GET.copy()
+    for clave in [clave for clave in parametros_paginacion if clave.startswith('page_')]:
+        parametros_paginacion.pop(clave, None)
+
+    parametros_base = parametros_paginacion.copy()
+    parametros_base.pop('estado', None)
+    url_todos_estados = parametros_base.copy()
+    url_todos_estados['vista'] = 'kanban'
+    filtros_estado = {}
+    for clave, estado in estado_por_columna.items():
+        seleccionados = list(estados_filtro)
+        if estado in seleccionados:
+            seleccionados.remove(estado)
+        else:
+            seleccionados.append(estado)
+        parametros_toggle = parametros_base.copy()
+        if seleccionados:
+            parametros_toggle.setlist('estado', seleccionados)
+        else:
+            parametros_toggle.pop('estado', None)
+        query_toggle = parametros_toggle.urlencode()
+        filtros_estado[clave] = {
+            'estado': estado,
+            'seleccionado': estado in estados_filtro,
+            'url': f'?{query_toggle}' if query_toggle else request.path,
+        }
+
+    url_sin_vence = parametros_base.copy()
+    url_sin_vence.pop('vence', None)
+    url_sin_compromiso = parametros_base.copy()
+    url_sin_compromiso.pop('compromiso', None)
+
+    return {
+        'kanban': kanban,
+        'compromisos': compromisos,
+        'avance_comunal': round(avance_comunal, 2),
+        'proximos_a_vencer': proximos_a_vencer,
+        'vencidos': vencidos,
+        'dias_proximo_vencimiento': DIAS_PROXIMO_VENCIMIENTO,
+        'vence': vence,
+        'vence_activo': bool(vence),
+        'url_sin_vence': f'?{url_sin_vence.urlencode()}' if url_sin_vence else request.path,
+        'compromiso_destacado_id': compromiso_destacado_id,
+        'url_sin_compromiso': f'?{url_sin_compromiso.urlencode()}' if url_sin_compromiso else request.path,
+        'form': form,
+        'q': consulta,
+        'estados_filtro': estados_filtro,
+        'estados_filtro_activos': bool(estados_filtro),
+        'conteos_estado': {
+            'ingresado': conteos_estado[Compromiso.ESTADO_INGRESADO],
+            'pendiente': conteos_estado[Compromiso.ESTADO_PENDIENTE],
+            'en_proceso': conteos_estado[Compromiso.ESTADO_EN_PROCESO],
+            'realizado': conteos_estado[Compromiso.ESTADO_REALIZADO],
+        },
+        'filtros_estado': filtros_estado,
+        'filtro_query': parametros_paginacion.urlencode(),
+        'url_todos_estados': f'?{url_todos_estados.urlencode()}',
+        'delegacion_actual': delegacion,
+        'vision_global': vision_global,
+        'vista': request.GET.get('vista', 'kanban').strip().lower(),
+        'usuarios_responsables': _usuarios_reasignables(request, delegacion, vision_global),
+    }
+
+
+@role_permission_required('agenda.view')
+def vista_tubo_tablero(request):
+    context = _contexto_tubo(request)
+    context['url_fragmento_kanban'] = url_fragmento(request)
+    if context['vista'] == 'tabla':
+        context['page_obj'], context['total'] = paginar(request, context['compromisos'])
+        context['compromisos'] = context['page_obj']
+    if request.GET.get('caso'):
+        context['modal_abierto'] = True
+    if request.GET.get('fragmento') == '1' and context['vista'] != 'tabla':
+        return render(request, 'agenda_colectiva/_kanban_estado.html', context)
+    plantilla = 'agenda_colectiva/tubo_tabla.html' if context['vista'] == 'tabla' else 'agenda_colectiva/tubo_tablero.html'
+    return render(request, plantilla, context)
+
+
+@role_permission_required('agenda.view')
+def vista_calendario_agenda(request):
+    """Calendario mensual de compromisos de la agenda colectiva."""
+    hoy = timezone.localdate()
+    try:
+        anio = int(request.GET.get('anio', hoy.year))
+        mes = int(request.GET.get('mes', hoy.month))
+    except (TypeError, ValueError):
+        anio, mes = hoy.year, hoy.month
+    if not (2000 <= anio <= 2100) or not (1 <= mes <= 12):
+        anio, mes = hoy.year, hoy.month
+
+    compromisos = list(
+        _compromisos_visibles(request).filter(
+            fecha_compromiso__year=anio,
+            fecha_compromiso__month=mes,
+        ).order_by('fecha_compromiso', 'pk')
+    )
+    por_dia = {}
+    for compromiso in compromisos:
+        por_dia.setdefault(compromiso.fecha_compromiso.day, []).append(compromiso)
+
+    semanas = [
+        [{'dia': dia, 'compromisos': por_dia.get(dia, [])} for dia in semana]
+        for semana in calendar.Calendar(firstweekday=0).monthdayscalendar(anio, mes)
+    ]
+
+    primer_dia = date(anio, mes, 1)
+    anterior = primer_dia - timedelta(days=1)
+    siguiente = (primer_dia.replace(day=28) + timedelta(days=4)).replace(day=1)
+    meses = [
+        '', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+        'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+    ]
+    return render(request, 'agenda_colectiva/calendario_agenda.html', {
+        'semanas': semanas,
+        'mes_nombre': meses[mes],
+        'anio': anio,
+        'mes': mes,
+        'anterior': anterior,
+        'siguiente': siguiente,
+        'total': len(compromisos),
+        'q': request.GET.get('q', ''),
+    })
+
+
+@role_permission_required('agenda.view')
+def vista_actividades_compromiso(request, compromiso_id):
+    """Actividades vinculadas a un compromiso, para el modal de la agenda."""
+    compromiso = get_object_or_404(_compromisos_visibles(request), pk=compromiso_id)
+    actividades = compromiso.actividades_app.select_related(
+        'cuenta', 'funcionario',
+    ).order_by('-fecha', '-pk')
+    return render(request, 'agenda_colectiva/_actividades_compromiso.html', {
+        'compromiso': compromiso,
+        'actividades': actividades,
+        'vision_global': es_vision_global(request.user),
+    })
+
+
+@role_permission_required('agenda.create')
+def vista_crear_compromiso(request):
+    if request.method == 'POST':
+        vision_global = es_vision_global(request.user)
+        delegacion = delegacion_filtro(request)
+        form = CompromisoForm(request.POST, delegacion_fija=delegacion, restringir=not vision_global, user=request.user)
+        if form.is_valid():
+            compromiso = form.save(commit=False)
+            compromiso.estado = Compromiso.ESTADO_INGRESADO
+            compromiso.creado_por = request.user
+            compromiso.save()
+            messages.success(request, 'Nuevo compromiso insertado exitosamente en la Agenda Colectiva.')
+            return guardado_ok(request, reverse('tubo_tablero'))
+
+        context = _contexto_tubo(request, form=form)
+        context['modal_abierto'] = True
+        return render(request, 'agenda_colectiva/tubo_tablero.html', context)
+
+    return redirect('tubo_tablero')
+
+
+@role_permission_required('agenda.edit')
+def vista_editar_compromiso(request, compromiso_id):
+    compromiso = get_object_or_404(_compromisos_visibles(request), pk=compromiso_id)
+    vision_global = es_vision_global(request.user)
+    delegacion = delegacion_filtro(request)
+    if request.method == 'POST':
+        form = CompromisoForm(
+            request.POST, instance=compromiso,
+            delegacion_fija=delegacion, restringir=not vision_global, user=request.user,
+        )
+        if form.is_valid():
+            form.save()
+            registrar_evento('Compromiso editado', request=request, identificador_objetivo=str(compromiso_id))
+            messages.success(request, f'Compromiso {compromiso_id} actualizado correctamente.')
+            return guardado_ok(request, reverse('tubo_tablero'))
+        if es_peticion_ajax(request):
+            return respuesta_formulario(request, 'agenda_colectiva/_editar_compromiso_form.html', {
+                'form': form, 'form_action': request.path, 'modal': True,
+            })
+        return render(request, 'agenda_colectiva/editar_compromiso.html', {
+            'form': form, 'compromiso': compromiso, 'form_action': request.path,
+        })
+
+    form = CompromisoForm(
+        instance=compromiso, delegacion_fija=delegacion, restringir=not vision_global, user=request.user,
+    )
+    if es_peticion_ajax(request):
+        return respuesta_formulario(request, 'agenda_colectiva/_editar_compromiso_form.html', {
+            'form': form, 'form_action': request.path, 'modal': True,
+        })
+    return render(request, 'agenda_colectiva/editar_compromiso.html', {
+        'form': form, 'compromiso': compromiso, 'form_action': request.path,
+    })
+
+
+@role_permission_required('agenda.delete')
+@require_POST
+def vista_eliminar_compromiso(request, compromiso_id):
+    compromiso = get_object_or_404(_compromisos_visibles(request), pk=compromiso_id)
+    compromiso.delete(user=request.user)
+    registrar_evento('Compromiso eliminado (recuperable)', request=request, identificador_objetivo=str(compromiso_id))
+    messages.warning(request, f'El compromiso {compromiso_id} se movió a la papelera y puede restaurarse.')
+    return eliminado_ok(request, reverse('tubo_tablero'), f'El compromiso {compromiso_id} se movió a la papelera.')
+
+
+@role_permission_required('agenda.edit')
+def vista_cambiar_estado(request, compromiso_id):
+    if request.method != 'POST':
+        return redirect('tubo_tablero')
+
+    es_ajax = es_peticion_ajax(request)
+    nuevo_estado = request.POST.get('estado')
+    observacion = (request.POST.get('observacion') or '').strip()
+    error = None
+    actividad_info = None
+    actividad = None
+    actividad_nueva = False
+
+    try:
+        with transaction.atomic():
+            compromiso = _compromisos_visibles(request).select_for_update().filter(pk=compromiso_id).first()
+            if compromiso is None:
+                error = 'Compromiso no encontrado.'
+            elif nuevo_estado not in dict(Compromiso.ESTADOS):
+                error = 'Estado no válido.'
+            elif nuevo_estado == compromiso.estado:
+                error = 'El compromiso ya se encuentra en ese estado.'
+            else:
+                estado_anterior = compromiso.estado
+                if nuevo_estado == Compromiso.ESTADO_REALIZADO:
+                    actividad, actividad_nueva = _crear_actividad_desde_compromiso(compromiso)
+                Compromiso.objects.filter(pk=compromiso_id).update(
+                    estado=nuevo_estado, version=F('version') + 1,
+                )
+                CompromisoAvance.objects.create(
+                    compromiso=compromiso,
+                    estado=nuevo_estado,
+                    observacion=observacion,
+                    usuario=request.user,
+                )
+                registrar_evento(
+                    'Cambio de estado de compromiso', request=request, identificador_objetivo=str(compromiso_id),
+                    valor_antiguo=estado_anterior, valor_nuevo=nuevo_estado,
+                )
+    except ValueError as exc:
+        error = str(exc)
+
+    if es_ajax:
+        context = _contexto_tubo(request)
+        if request.POST.get('vista') == 'tabla' or request.GET.get('vista') == 'tabla':
+            if error:
+                respuesta = {'error': error}
+                return JsonResponse(respuesta, status=404 if error == 'Compromiso no encontrado.' else 400)
+            task = next((item for item in context['compromisos'] if item.pk == compromiso_id), None)
+            context.update({'task': task, 'vista': 'tabla'})
+            row_html = render_to_string('agenda_colectiva/_fila_compromiso.html', context, request=request)
+            if actividad is not None:
+                actividad_info = f'Se creó la actividad ACT-{actividad.pk} en estado "Corrección solicitada".'
+            return JsonResponse({
+                'row_html': row_html,
+                'message': f'Estado del compromiso {compromiso_id} actualizado a {nuevo_estado}.',
+                'info': actividad_info,
+            })
+        respuesta = {
+            'html': render_to_string('agenda_colectiva/_kanban_estado.html', context, request=request),
+        }
+        if error:
+            respuesta['error'] = error
+            return JsonResponse(respuesta, status=404 if error == 'Compromiso no encontrado.' else 400)
+        if actividad is not None:
+            actividad_info = (
+                f'Se creó la actividad ACT-{actividad.pk} en estado "Corrección solicitada".'
+                if actividad_nueva else f'Se reutilizó la actividad existente ACT-{actividad.pk}.'
+            )
+        respuesta['message'] = f'Estado del compromiso {compromiso_id} actualizado a {nuevo_estado}.'
+        respuesta['info'] = actividad_info
+        if actividad is not None:
+            respuesta['activity_id'] = actividad.pk
+            respuesta['activity_reused'] = not actividad_nueva
+            respuesta['responsable'] = actividad.cuenta.get_full_name() or actividad.cuenta.get_username()
+        return JsonResponse(respuesta)
+
+    if error:
+        messages.error(request, error)
+    else:
+        if actividad is not None:
+            messages.info(
+                request,
+                (
+                    f'Se creó la actividad ACT-{actividad.pk} para {actividad.cuenta.get_full_name() or actividad.cuenta.get_username()}.'
+                    if actividad_nueva else
+                    f'Se reutilizó la actividad existente ACT-{actividad.pk} para '
+                    f'{actividad.cuenta.get_full_name() or actividad.cuenta.get_username()}.'
+                ),
+            )
+        messages.success(request, f'Estado del compromiso {compromiso_id} actualizado a {nuevo_estado}.')
+    return redirect('tubo_tablero')
+
+
+@capability_required('reasigna_compromisos')
+@role_permission_required('agenda.edit')
+@require_POST
+def vista_reasignar_compromiso(request, compromiso_id):
+    compromiso = _compromisos_visibles(request).filter(pk=compromiso_id).first()
+    if compromiso is None:
+        messages.error(request, 'Compromiso no encontrado.')
+        return redirect('tubo_tablero')
+
+    responsable_id = request.POST.get('responsable_id')
+    nuevo_responsable = User.objects.filter(pk=responsable_id, is_active=True).first() if responsable_id else None
+
+    if nuevo_responsable is not None and not es_vision_global(request.user):
+        delegacion = delegacion_filtro(request)
+        perfil = obtener_perfil(nuevo_responsable)
+        if delegacion is None or perfil.delegacion_id != delegacion.pk:
+            messages.error(request, 'No puedes reasignar a un usuario de otra delegación.')
+            return redirect('tubo_tablero')
+
+    Compromiso.objects.filter(pk=compromiso_id).update(responsable=nuevo_responsable)
+    registrar_evento('Compromiso reasignado', request=request, identificador_objetivo=str(compromiso_id))
+    messages.success(request, f'Compromiso {compromiso_id} reasignado correctamente.')
+    return redirect('tubo_tablero')
+
+
+@role_permission_required('agenda.view')
+def vista_resumen_colectivo(request):
+    compromisos = list(_compromisos_visibles(request))
+    total = len(compromisos)
+    realizados = sum(1 for c in compromisos if c.estado == Compromiso.ESTADO_REALIZADO)
+    pendientes = total - realizados
+    porcentaje = round(realizados / total * 100, 2) if total else 100
+
+    por_estado = [
+        {'estado': etiqueta, 'total': sum(1 for c in compromisos if c.estado == clave)}
+        for clave, etiqueta in Compromiso.ESTADOS
+    ]
+
+    agrupados = {}
+    for compromiso in compromisos:
+        nombre = compromiso.nombre_responsable
+        fila = agrupados.setdefault(nombre, {'total': 0, 'realizados': 0, 'pendientes': 0})
+        fila['total'] += 1
+        if compromiso.estado == Compromiso.ESTADO_REALIZADO:
+            fila['realizados'] += 1
+        else:
+            fila['pendientes'] += 1
+    por_responsable = [{'nombre': nombre, **datos} for nombre, datos in sorted(agrupados.items())]
+
+    actividades = aplicar_filtro_delegacion(
+        request, ActividadApp.objects.all(), 'funcionario__delegacion',
+    )
+    return render(request, 'agenda_colectiva/resumen_colectivo.html', {
+        'total': total,
+        'realizados': realizados,
+        'pendientes': pendientes,
+        'porcentaje': porcentaje,
+        'alert': porcentaje < 80,
+        'compromisos': compromisos,
+        'por_estado': por_estado,
+        'por_responsable': por_responsable,
+        'total_actividades': actividades.count(),
+        'actividades_completadas': actividades.filter(
+            estado=ActividadApp.ESTADO_APROBADA,
+        ).count(),
+    })

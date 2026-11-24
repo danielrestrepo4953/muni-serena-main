@@ -1,0 +1,291 @@
+import re
+
+from django import forms
+from django.contrib.auth import get_user_model
+from django.utils import timezone
+
+from sgr_project.validators import validar_nombre
+from sgr_project.forms import SgrModelForm
+from ActividadesApp.models import Actividad
+from atencion_social.models import CasoSocial
+from catalogosApp.models import AreaApoyo, Unidad
+from gestion_institucional.models import Delegacion
+from rolCRUDApp.decorators import user_has_capability
+from vecinosApp.models import Vecino
+from .models import Compromiso
+
+User = get_user_model()
+
+
+class CompromisoForm(SgrModelForm):
+    textos_coherentes = ('mes_com',)
+
+    vecino_registrado = forms.ModelChoiceField(
+        label='Vecino registrado',
+        queryset=Vecino.objects.none(),
+        required=False,
+        empty_label='Seleccione un vecino registrado',
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+
+    class Meta:
+        model = Compromiso
+        fields = [
+            'vecino_registrado', 'vecino', 'telefono', 'fecha_solicitud', 'tipo_tubo', 'ambito', 'mes_com',
+            'unidad', 'codigo_verificacion_foto', 'territorio', 'descripcion',
+            'fecha_compromiso', 'responsable', 'area_apoyo', 'caso_social', 'actividad_origen',
+        ]
+        labels = {
+            'vecino': 'Nombre del Vecino Solicitante',
+            'telefono': 'Teléfono de Contacto',
+            'fecha_solicitud': 'Fecha de solicitud',
+            'tipo_tubo': 'Tipo de tubo',
+            'ambito': 'Ámbito (INT/EXT)',
+            'mes_com': 'Mes de compromiso',
+            'unidad': 'Unidad',
+            'codigo_verificacion_foto': 'Código de verificación fotográfica',
+            'territorio': 'Territorio / Delegación',
+            'descripcion': 'Descripción del Requerimiento',
+            'fecha_compromiso': 'Fecha Límite de Compromiso',
+            'responsable': 'Usuario Responsable Asignado',
+            'area_apoyo': 'Área de Apoyo',
+            'caso_social': 'Caso Social de Origen (opcional)',
+            'actividad_origen': 'Actividad de origen (opcional)',
+        }
+        error_messages = {
+            'descripcion': {
+                'required': 'Escribe la descripción del compromiso.',
+            },
+            'fecha_compromiso': {
+                'required': 'Selecciona la fecha límite del compromiso.',
+            },
+            'territorio': {
+                'required': 'Selecciona el territorio o delegación.',
+            },
+        }
+        widgets = {
+            'vecino': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Ej. Juan Pérez',
+                'readonly': 'readonly',
+            }),
+            'telefono': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Ej: +56 9 1234 5678',
+                'readonly': 'readonly',
+            }),
+            'fecha_solicitud': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
+            'tipo_tubo': forms.Select(attrs={'class': 'form-select'}),
+            'ambito': forms.Select(attrs={'class': 'form-select'}),
+            'mes_com': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej. Julio'}),
+            'unidad': forms.Select(attrs={'class': 'form-select'}),
+            'codigo_verificacion_foto': forms.TextInput(attrs={'class': 'form-control'}),
+            'territorio': forms.Select(attrs={'class': 'form-select'}),
+            'descripcion': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 3,
+                'maxlength': '500',
+                'placeholder': 'Explique claramente el compromiso...',
+            }),
+            'fecha_compromiso': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
+            'responsable': forms.Select(attrs={'class': 'form-select'}),
+            'area_apoyo': forms.Select(attrs={'class': 'form-select'}),
+            'caso_social': forms.Select(attrs={'class': 'form-select'}),
+            'actividad_origen': forms.Select(attrs={'class': 'form-select'}),
+        }
+
+    version = forms.IntegerField(required=False, widget=forms.HiddenInput)
+
+    def __init__(self, *args, delegacion_fija=None, restringir=False, user=None, **kwargs):
+        """Si la cuenta no tiene visión global, su territorio queda limitado a su municipio."""
+        super().__init__(*args, **kwargs)
+        self.request_user = user
+        self.fields['vecino'].required = False
+        self.fields['telefono'].required = False
+        self.fields['vecino_registrado'].queryset = Vecino.objects.filter(estado=True).order_by('nombre')
+        puede_reasignar = user is not None and user_has_capability(user, 'reasigna_compromisos')
+        for nombre_campo in [
+            'fecha_solicitud', 'tipo_tubo', 'ambito', 'mes_com', 'unidad', 'codigo_verificacion_foto',
+        ]:
+            self.fields[nombre_campo].widget = forms.HiddenInput()
+            self.fields[nombre_campo].required = False
+        if restringir:
+            if delegacion_fija is not None:
+                self.fields['territorio'].queryset = Delegacion.objects.filter(pk=delegacion_fija.pk)
+                self.fields['territorio'].initial = delegacion_fija
+                self.fields['territorio'].help_text = 'Tu delegación asignada.'
+                responsables = User.objects.filter(
+                    is_active=True,
+                    security_profile__delegacion=delegacion_fija,
+                ).order_by('first_name', 'last_name')
+                self.fields['responsable'].queryset = (
+                    responsables if puede_reasignar else User.objects.filter(pk=user.pk) if user else User.objects.none()
+                )
+                if user is not None:
+                    self.fields['responsable'].initial = user
+                self.fields['vecino_registrado'].queryset = Vecino.objects.filter(
+                    territorio=delegacion_fija,
+                    estado=True,
+                ).order_by('nombre')
+            else:
+                self.fields['territorio'].queryset = Delegacion.objects.none()
+                self.fields['territorio'].help_text = 'Tu cuenta no tiene una delegación asignada.'
+                self.fields['responsable'].queryset = User.objects.none()
+                self.fields['vecino_registrado'].queryset = Vecino.objects.none()
+        else:
+            responsables = User.objects.filter(is_active=True).order_by('first_name', 'last_name')
+            self.fields['responsable'].queryset = (
+                responsables if puede_reasignar else User.objects.filter(pk=user.pk) if user else responsables
+            )
+            if user is not None:
+                self.fields['responsable'].initial = user
+            if delegacion_fija is not None:
+                self.fields['vecino_registrado'].queryset = Vecino.objects.filter(
+                    territorio=delegacion_fija,
+                    estado=True,
+                ).order_by('nombre')
+
+        areas_apoyo = AreaApoyo.objects.filter(estado=True).prefetch_related(
+            'usuarios__security_profile',
+        ).order_by('nombre')
+        if self.is_bound:
+            territorio_area_id = self.data.get(self.add_prefix('territorio'))
+            if territorio_area_id and self.fields['territorio'].queryset.filter(pk=territorio_area_id).exists():
+                areas_apoyo = areas_apoyo.filter(
+                    usuarios__security_profile__delegacion_id=territorio_area_id,
+                ).distinct()
+            else:
+                areas_apoyo = areas_apoyo.none()
+        elif restringir:
+            if delegacion_fija is not None:
+                areas_apoyo = areas_apoyo.filter(
+                    usuarios__security_profile__delegacion_id=delegacion_fija.pk,
+                ).distinct()
+            else:
+                areas_apoyo = areas_apoyo.none()
+        elif delegacion_fija is not None:
+            areas_apoyo = areas_apoyo.filter(
+                usuarios__security_profile__delegacion_id=delegacion_fija.pk,
+            ).distinct()
+        self.fields['area_apoyo'].queryset = areas_apoyo
+        self.fields['unidad'].queryset = Unidad.objects.filter(estado=True).order_by('nombre')
+        actividades = Actividad.objects.select_related(
+            'funcionario', 'funcionario__delegacion', 'cuenta', 'compromiso',
+        ).order_by('-fecha', '-id')
+        territorio_id = delegacion_fija.pk if restringir and delegacion_fija is not None else None
+        if self.is_bound:
+            territorio_id = territorio_id or self.data.get(self.add_prefix('territorio'))
+            responsable_id = self.data.get(self.add_prefix('responsable'))
+            if (
+                responsable_id
+                and territorio_id
+                and self.fields['responsable'].queryset.filter(pk=responsable_id).exists()
+            ):
+                actividades = actividades.filter(
+                    cuenta_id=responsable_id,
+                    funcionario__delegacion_id=territorio_id,
+                )
+            else:
+                actividades = actividades.none()
+        else:
+            if not puede_reasignar and user is not None:
+                actividades = actividades.filter(cuenta=user)
+            if territorio_id:
+                actividades = actividades.filter(funcionario__delegacion_id=territorio_id)
+            elif restringir:
+                actividades = actividades.none()
+        self.fields['actividad_origen'].queryset = actividades
+        casos_sociales = CasoSocial.objects.all()
+        if restringir and delegacion_fija is not None:
+            casos_sociales = casos_sociales.filter(delegacion=delegacion_fija)
+        elif restringir:
+            casos_sociales = casos_sociales.none()
+        elif self.is_bound:
+            if territorio_id:
+                casos_sociales = casos_sociales.filter(delegacion_id=territorio_id)
+            else:
+                casos_sociales = casos_sociales.none()
+        self.fields['caso_social'].queryset = casos_sociales
+
+        if getattr(self.instance, 'pk', None) and getattr(self.instance, 'vecino', None):
+            vecino_actual = Vecino.objects.filter(nombre=self.instance.vecino, territorio=self.instance.territorio, estado=True).first()
+            if vecino_actual is not None:
+                self.fields['vecino_registrado'].initial = vecino_actual.pk
+        if not self.is_bound and getattr(self.instance, 'pk', None):
+            if self.instance.caso_social_id:
+                self.fields['caso_social'].initial = self.instance.caso_social_id
+            if self.instance.actividad_origen_id:
+                self.fields['actividad_origen'].initial = self.instance.actividad_origen_id
+
+    def clean_vecino(self):
+        vecino = (self.cleaned_data.get('vecino') or '').strip()
+        if not vecino:
+            return vecino
+        if len(vecino) < 3:
+            raise forms.ValidationError('Ingrese el nombre completo del vecino (mínimo 3 caracteres).')
+        validar_nombre(vecino)
+        return vecino
+
+    def clean_telefono(self):
+        telefono = (self.cleaned_data.get('telefono') or '').strip()
+        if not telefono:
+            return telefono
+        telefono = re.sub(r'[\s().-]', '', telefono)
+        if not re.fullmatch(r'(\+569\d{8}|9\d{8})', telefono):
+            raise forms.ValidationError('Ingrese un número móvil chileno válido (ej. +56912345678 o 912345678).')
+        return telefono
+
+    def clean_descripcion(self):
+        descripcion = self.cleaned_data.get('descripcion', '')
+        if not descripcion:
+            return descripcion
+        if len(descripcion.strip()) < 10:
+            raise forms.ValidationError('Describa el requerimiento con al menos 10 caracteres.')
+        if len(descripcion) > 500:
+            raise forms.ValidationError('La descripción no puede superar los 500 caracteres.')
+        return descripcion
+
+    def clean_fecha_compromiso(self):
+        fecha = self.cleaned_data.get('fecha_compromiso')
+        if fecha and (fecha - timezone.localdate()).days < 3:
+            raise forms.ValidationError('La fecha de compromiso debe ser al menos 3 días posterior a hoy.')
+        from configurarMetasApp.models import periodo_cerrado_en
+
+        territorio = self.cleaned_data.get('territorio')
+        if fecha and periodo_cerrado_en(fecha, delegacion=territorio):
+            raise forms.ValidationError('El período está cerrado: no se pueden registrar compromisos en esa fecha.')
+        return fecha
+
+    def clean(self):
+        datos = super().clean()
+        caso_social = datos.get('caso_social')
+        actividad_origen = datos.get('actividad_origen')
+        if caso_social and actividad_origen:
+            self.add_error('caso_social', 'No se puede asociar un caso social y una actividad de origen al mismo tiempo.')
+            self.add_error('actividad_origen', 'Selecciona solo una fuente de origen: caso social o actividad.')
+        elif caso_social:
+            datos['vecino'] = caso_social.nombre_vecino
+            datos['telefono'] = caso_social.telefono
+        elif actividad_origen:
+            datos['vecino'] = actividad_origen.contacto
+            datos['telefono'] = actividad_origen.telefono
+        else:
+            registrado = datos.get('vecino_registrado')
+            if registrado is not None:
+                datos['vecino'] = registrado.nombre
+                datos['telefono'] = registrado.telefono
+        if not datos.get('vecino') and 'vecino' not in self.errors:
+            self.add_error('vecino', 'Indica el nombre del vecino o selecciona uno registrado.')
+        if not datos.get('telefono') and 'telefono' not in self.errors:
+            self.add_error('telefono', 'Ingresa un teléfono válido para contacto.')
+        if not datos.get('responsable'):
+            self.add_error('responsable', 'Asigna un usuario responsable al compromiso.')
+        if not datos.get('descripcion') and 'descripcion' not in self.errors:
+            self.add_error('descripcion', 'Describe el requerimiento con al menos 10 caracteres.')
+        from sgr_project.versioning import version_coincide
+
+        if self.instance and self.instance.pk and not version_coincide(self.instance, datos.get('version')):
+            raise forms.ValidationError(
+                'Este compromiso fue modificado por otro usuario. Recarga la página e inténtalo de nuevo.'
+            )
+        return datos

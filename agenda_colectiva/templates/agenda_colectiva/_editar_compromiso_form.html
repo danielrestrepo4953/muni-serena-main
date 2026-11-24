@@ -1,0 +1,14 @@
+<form method="post" action="{{ form_action }}" class="mb-0" novalidate data-compromiso-edit-form{% if modal %} data-modal-form{% endif %}>
+    {% csrf_token %}
+    {% if modal %}<div class="compromiso-form-grid">{% endif %}
+    {% include 'agenda_colectiva/_campos_compromiso.html' %}
+    {% if modal %}</div>{% endif %}
+    <div class="d-flex flex-column flex-sm-row justify-content-end gap-2 mt-3">
+        {% if modal %}
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+        {% else %}
+        <a class="btn btn-outline-secondary" href="{% url 'tubo_tablero' %}">Volver</a>
+        {% endif %}
+        <button type="submit" class="btn btn-primary">Guardar cambios</button>
+    </div>
+</form>

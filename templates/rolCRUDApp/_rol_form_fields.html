@@ -1,0 +1,120 @@
+{% comment %}Campos del rol (compartidos por la página y el modal).{% endcomment %}
+{% if form.non_field_errors %}
+<div class="alert alert-danger py-2" role="alert">
+	<ul class="mb-0 ps-3">{% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+<div class="row g-4">
+	<div class="col-12 col-lg-6">
+		<label for="{{ form.nombre.id_for_label }}" class="form-label">Nombre <span class="text-danger">*</span></label>
+		{{ form.nombre }}
+		{% for error in form.nombre.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+	</div>
+
+	<div class="col-12 col-lg-6">
+		<label for="{{ form.tipo_rol.id_for_label }}" class="form-label">Tipo de rol <span class="text-danger">*</span></label>
+		{{ form.tipo_rol }}
+		{% for error in form.tipo_rol.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+		<div class="form-text">Se administra en <a href="{% url 'tipos_rol_lista' %}">Tipos de rol</a>.</div>
+	</div>
+
+	<div class="col-12">
+		<label for="{{ form.descripcion.id_for_label }}" class="form-label">Descripción <span class="text-danger">*</span></label>
+		{{ form.descripcion }}
+		{% for error in form.descripcion.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+	</div>
+
+	<div class="col-12 col-lg-6">
+		<label for="{{ form.ambito_acceso.id_for_label }}" class="form-label">Ámbito de acceso</label>
+		<input
+			type="text"
+			class="form-control"
+			id="{{ form.ambito_acceso.id_for_label }}"
+			name="{{ form.ambito_acceso.html_name }}"
+			value="{{ form.ambito_acceso.value|default_if_none:'' }}"
+		>
+		<div class="form-text">La selección del ámbito se agregará cuando esté disponible su configuración.</div>
+	</div>
+
+	<div class="col-12 col-lg-6">
+		<div class="form-check form-switch mt-4">
+			{{ form.estado }}
+			<label class="form-check-label" for="{{ form.estado.id_for_label }}">Rol activo</label>
+		</div>
+	</div>
+
+	<div class="col-12">
+		<label for="{{ form.items.id_for_label }}" class="form-label">Ítems de meta asignados</label>
+		{{ form.items }}
+		<div class="form-text">Ítems de meta (indicadores y elementos) que este rol tendrá asignados.</div>
+		{% for error in form.items.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+	</div>
+
+	<div class="col-12">
+		<div class="accordion bj-accordion" id="acPermisos">
+			<div class="accordion-item">
+				<h2 class="accordion-header">
+					<button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#permisosPanel" aria-expanded="false" aria-controls="permisosPanel">
+						Permisos del rol
+						<span class="badge text-bg-secondary ms-2"><span id="permisosContador">0</span> seleccionados</span>
+					</button>
+				</h2>
+				<div id="permisosPanel" class="accordion-collapse collapse" data-bs-parent="#acPermisos">
+					<div class="accordion-body">
+						<fieldset class="bj-panel" data-bj data-bj-size="3" data-bj-checked="#permisosContador" aria-label="Permisos">
+							<p class="bj-title mb-2">Cuaderno de permisos · agrupados por módulo</p>
+							<div class="bj-toolbar">
+								<input type="search" class="form-control form-control-sm" placeholder="Filtrar permisos..." data-bj-search autocomplete="off" aria-label="Filtrar permisos">
+								<span class="bj-count" data-bj-count></span>
+							</div>
+							<div class="bj-modules">
+								{% for grupo in permisos_agrupados %}
+								<section class="bj-module" data-bj-item data-bj-search="{{ grupo.modulo }} {% for p in grupo.items %}{{ p.codigo }} {{ p.nombre }} {% endfor %}">
+									<h6>{{ grupo.modulo|capfirst }}</h6>
+									<ul class="bj-list">
+										{% for p in grupo.items %}
+										<li class="bj-item">
+											<input class="form-check-input" type="checkbox" name="permisos" value="{{ p.pk }}" id="perm-{{ p.pk }}" {% if p.pk in seleccionados %}checked{% endif %}>
+											<label for="perm-{{ p.pk }}">{{ p.etiqueta }}</label>
+										</li>
+										{% endfor %}
+									</ul>
+								</section>
+								{% empty %}
+								<p class="text-muted mb-0" role="status">No hay permisos activos disponibles para asignar.</p>
+								{% endfor %}
+							</div>
+							<ul class="bj-pager" data-bj-pager aria-label="Paginación de permisos"></ul>
+						</fieldset>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<div class="col-12">
+		<fieldset class="border rounded p-3">
+			<legend class="float-none w-auto px-2 fs-6 mb-0">Capacidades del rol</legend>
+			<div class="row g-3">
+				<div class="col-12 col-md-4">
+					<div class="form-check form-switch">
+						{{ form.valida_evidencias }}
+						<label class="form-check-label" for="{{ form.valida_evidencias.id_for_label }}">Puede validar evidencias</label>
+					</div>
+				</div>
+				<div class="col-12 col-md-4">
+					<div class="form-check form-switch">
+						{{ form.abrir_periodos }}
+						<label class="form-check-label" for="{{ form.abrir_periodos.id_for_label }}">Puede abrir o cerrar periodos</label>
+					</div>
+				</div>
+				<div class="col-12 col-md-4">
+					<div class="form-check form-switch">
+						{{ form.consultar_auditoria }}
+						<label class="form-check-label" for="{{ form.consultar_auditoria.id_for_label }}">Puede consultar auditoría</label>
+					</div>
+				</div>
+			</div>
+		</fieldset>
+	</div>
+</div>

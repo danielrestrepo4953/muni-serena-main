@@ -1,0 +1,33 @@
+{% comment %}Cuerpo del modal para crear/editar un tipo de rol.{% endcomment %}
+<form method="post" action="{{ form_action }}" novalidate data-modal-form>
+	{% csrf_token %}
+	<div class="row g-3">
+		<div class="col-12 col-md-6">
+			<label for="{{ form.codigo.id_for_label }}" class="form-label">Código <span class="text-danger">*</span></label>
+			{{ form.codigo }}
+			{% for error in form.codigo.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+			<div class="form-text">Identificador interno (ej. admin, user).</div>
+		</div>
+		<div class="col-12 col-md-6">
+			<label for="{{ form.nombre.id_for_label }}" class="form-label">Nombre <span class="text-danger">*</span></label>
+			{{ form.nombre }}
+			{% for error in form.nombre.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+		</div>
+		<div class="col-12">
+			<label for="{{ form.descripcion.id_for_label }}" class="form-label">Descripción</label>
+			{{ form.descripcion }}
+		</div>
+		<div class="col-12">
+			<div class="form-check form-switch">
+				{{ form.activo }}
+				<label class="form-check-label" for="{{ form.activo.id_for_label }}">Tipo activo</label>
+			</div>
+		</div>
+	</div>
+	{% for error in form.non_field_errors %}<div class="text-danger small mt-2">{{ error }}</div>{% endfor %}
+	<hr class="my-4">
+	<div class="d-flex flex-column flex-sm-row justify-content-end gap-2">
+		<button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+		<button type="submit" class="btn btn-primary">{% if modo_edicion %}Guardar cambios{% else %}Guardar tipo{% endif %}</button>
+	</div>
+</form>

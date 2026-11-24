@@ -1,0 +1,251 @@
+MEDIDAS DE SEGURIDAD Y PROTECCION DE DATOS
+Proyecto SGR - revision del codigo fuente
+Fecha de revision: 20 de noviembre de 2026
+
+ALCANCE
+
+Este documento describe medidas y limitaciones observables en el codigo fuente
+disponible en el repositorio. No evalua ni afirma la configuracion de una
+instancia desplegada, infraestructura, red, base de datos real, respaldos,
+operacion del proveedor de correo, permisos del sistema operativo ni practicas
+administrativas. La presencia de una configuracion en el codigo no confirma
+que se encuentre activa en un entorno concreto.
+
+RESUMEN
+
+El proyecto incorpora controles de autenticacion, contrasenas, verificacion de
+correo, bloqueo de intentos, permisos por rol, aislamiento territorial, cifrado
+de ciertos campos personales, protecciones de sesion y navegador, validacion
+de entradas y archivos, auditoria y autorizacion de descargas privadas.
+Tambien hay limites: varias opciones de seguridad dependen del entorno; no
+todos los adjuntos tienen las mismas validaciones; hay excepciones CSRF para
+algunas rutas API; la politica CSP permite codigo inline; y la auditoria de
+cambios de modelos puede guardar valores descifrados. Estos puntos se detallan
+abajo como caracteristicas o aspectos que requieren atencion, no como
+afirmaciones de una vulnerabilidad explotada.
+
+1. AUTENTICACION Y PROTECCION DE CUENTAS
+
+- El backend de autenticacion personalizado impide el inicio de sesion si el
+  correo de la cuenta no esta verificado. El acceso admite resolver la cuenta
+  por nombre de usuario, correo o huella de RUT.
+  Codigo: loginApp/backends.py; loginApp/security.py.
+
+- La politica de contrasenas exige al menos 12 caracteres, evita contrasenas
+  comunes, numericas o demasiado similares a los atributos del usuario, y
+  requiere mayusculas, minusculas, numeros y caracteres especiales.
+  Los hashes priorizan Argon2id y mantienen PBKDF2 para compatibilidad con
+  hashes antiguos que se actualizan al autenticar.
+  Codigo: sgr_project/settings.py; loginApp/validators.py.
+
+- Los intentos fallidos de inicio de sesion se contabilizan por cuenta y por
+  direccion IP. Cinco intentos llevan a un bloqueo de 15 minutos. Identificadores
+  de cuenta e IP se guardan como HMAC con la clave secreta, no como los valores
+  originales.
+  Codigo: loginApp/security.py; loginApp/models.py.
+
+- Los codigos de verificacion y recuperacion son aleatorios de seis digitos,
+  se almacenan mediante el hasher de Django, caducan a los 15 minutos y tienen
+  un maximo de cinco intentos. Hay una espera minima de 60 segundos entre
+  reenvios; para recuperacion se limita la emision a tres por hora por perfil,
+  y existe un limite adicional por IP en la emision de codigos.
+  Codigo: loginApp/security.py.
+
+- Los enlaces de recuperacion se basan en tokens firmados de Django y la
+  configuracion limita su vigencia a 30 minutos. Las cuentas con contrasena
+  temporal pueden quedar obligadas a cambiarla antes de continuar.
+  Codigo: loginApp/security.py; loginApp/middleware.py; sgr_project/settings.py.
+
+- El flujo de creacion de cuentas incluye la contrasena temporal en el correo
+  de credenciales. Aunque el codigo exige correo verificado para iniciar
+  sesion y puede exigir el cambio de esa clave, el envio por correo implica
+  que la proteccion de ese mensaje y del servicio de correo es importante.
+  Codigo: loginApp/security.py.
+
+- Se almacenan credenciales publicas y metadatos de passkeys/WebAuthn en un
+  modelo. En esta revision del codigo no se encontro un flujo de autenticacion
+  WebAuthn implementado; por tanto, el modelo por si solo no se considera un
+  segundo factor habilitado.
+  Codigo: loginApp/models.py.
+
+2. AUTORIZACION Y SEPARACION DE ACCESO
+
+- Las vistas se protegen con autenticacion y permisos de modulo/accion, o con
+  capacidades de rol. La comprobacion se realiza en servidor, no solamente
+  ocultando botones de interfaz. Los permisos consideran roles activos y
+  asignaciones de permisos activas. Un superusuario tiene acceso especial.
+  Codigo: rolCRUDApp/decorators.py; rolCRUDApp/permisos.py.
+
+- La aplicacion distingue roles y capacidades (por ejemplo, validar evidencias,
+  consultar auditoria o abrir periodos) y mantiene un catalogo de permisos.
+  Codigo: rolCRUDApp/models.py; rolCRUDApp/management/commands/crear_roles_base.py.
+
+- Los filtros territoriales limitan varios listados a la delegacion activa o
+  asignada. La vision global se reserva a superusuarios y cuentas con rol de
+  tipo administrador, sin eliminar los permisos requeridos por modulo.
+  Codigo: loginApp/security.py; vistas de los modulos.
+
+- El middleware requiere correo verificado y fuerza el cambio de contrasena
+  cuando la cuenta asi lo indica. Las cuentas no autenticadas quedan sujetas
+  al middleware de inicio de sesion requerido por Django, salvo vistas
+  expresamente publicas.
+  Codigo: loginApp/middleware.py; sgr_project/settings.py.
+
+3. CIFRADO E INDICES PARA DATOS PERSONALES
+
+- Campos definidos como EncryptedCharField o EncryptedTextField se cifran al
+  escribirse y se descifran al leerse mediante Fernet. Entre los campos que
+  usan estos tipos se encuentran RUT institucional, telefonos, direcciones,
+  RUT de vecinos y beneficiarios y observaciones de casos sociales.
+  Codigo: sgr_project/crypto.py; sgr_project/fields.py; modelos de loginApp,
+  usuariosCRUDApp, vecinosApp, atencion_social, agenda_colectiva y ActividadesApp.
+
+- En produccion el codigo exige FIELD_ENCRYPTION_KEY; en desarrollo puede
+  derivar el cifrado de SECRET_KEY. La clave esta versionada en los valores
+  cifrados y existe un comando para rotarla. Es una condicion de configuracion,
+  no evidencia de que una clave concreta este protegida en un despliegue.
+  Codigo: sgr_project/crypto.py; loginApp/management/commands/rotar_clave_cifrado.py.
+
+- Para buscar o imponer unicidad sin consultar el texto plano se calculan
+  indices ciegos HMAC-SHA256 de ciertos datos, incluidos RUT y correo. Esto
+  permite comparaciones normalizadas, pero los indices no sustituyen al
+  cifrado de los valores originales.
+  Codigo: sgr_project/crypto.py; modelos de usuariosCRUDApp, vecinosApp y loginApp.
+
+- No todos los datos de identidad del usuario Django se almacenan con los
+  campos cifrados personalizados: por ejemplo, la autenticacion usa el modelo
+  User de Django y el codigo tambien consulta su correo. El cifrado descrito
+  aplica solo a campos que usan explicitamente los tipos personalizados.
+
+4. SESIONES, CSRF Y CABECERAS WEB
+
+- La configuracion habilita el middleware CSRF de Django. Los formularios
+  tradicionales usan las protecciones de Django salvo vistas marcadas
+  explicitamente como exentas.
+  Codigo: sgr_project/settings.py.
+
+- La sesion expira por defecto tras 10 minutos de inactividad, se renueva en
+  cada peticion, y la cookie de sesion esta configurada como HttpOnly,
+  SameSite=Lax y de corta duracion; tambien se configura para expirar al cerrar
+  el navegador.
+  Codigo: sgr_project/session_timeout.py; sgr_project/settings.py.
+
+- En produccion (DEV_MODE=False) las cookies Secure y la redireccion HTTPS se
+  activan por defecto; tambien se establece HSTS por defecto. Estas opciones
+  pueden cambiarse con variables de entorno, por lo que su estado efectivo
+  depende de la configuracion ejecutada.
+  Codigo: sgr_project/settings.py.
+
+- Se configuran X-Frame-Options DENY, nosniff, politica de referrer same-origin,
+  Cross-Origin-Opener-Policy same-origin y una politica de permisos que niega
+  geolocalizacion, camara y microfono. La CSP restringe por defecto a mismo
+  origen, bloquea objetos y framing, pero permite unsafe-inline para scripts
+  y estilos; por ello no es una CSP estricta contra ejecucion inline.
+  Codigo: sgr_project/settings.py; sgr_project/security_headers.py.
+
+- Las rutas API de inicio de sesion y algunas de recuperacion de contrasena
+  estan marcadas csrf_exempt. La API inicia una sesion Django y entrega un
+  session_token y un token CSRF; el codigo consultado usa autenticacion de
+  sesion y decoradores de permisos para sus endpoints autenticados. La
+  excepcion CSRF en estos endpoints es una diferencia relevante frente a las
+  vistas web ordinarias.
+  Codigo: apiApp/views.py; apiApp/decorators.py.
+
+5. VALIDACION DE ENTRADAS Y ARCHIVOS
+
+- Formularios y modelos aplican validaciones de formato y coherencia a nombres,
+  textos, direcciones, telefonos, correos y RUT. Se validan, entre otras
+  condiciones, el digito verificador del RUT, fechas no futuras y pertenencia
+  de items/compromisos al funcionario o delegacion correspondientes.
+  Codigo: sgr_project/validators.py; formularios y modelos de los modulos.
+
+- El formulario de actividad limita cada evidencia a 5 MB y permite un
+  conjunto declarado de extensiones. El formulario del modulo de evidencias
+  tiene un limite de 1.5 MB para su imagen.
+  Codigo: ActividadesApp/forms.py; ActividadesApp/models.py; evidenciasApp/forms.py.
+
+- Las validaciones observadas se basan principalmente en extensiones y tamano;
+  no se encontro una verificacion uniforme de tipo MIME real o analisis
+  antimalware. Los adjuntos de cartas usan FileField sin un validador de
+  extension o tamano visible en el modelo consultado.
+  Codigo: ActividadesApp/forms.py; evidenciasApp/forms.py;
+  correspondenciaApp/models.py.
+
+6. ACCESO A ARCHIVOS Y AISLAMIENTO TERRITORIAL
+
+- La ruta de MEDIA esta conectada a un servidor de archivos que requiere
+  autenticacion. El archivo debe existir y estar vinculado a un registro
+  conocido; se comprueba que la ruta resuelta permanezca dentro de MEDIA_ROOT,
+  bloqueando traversal y enlaces simbolicos fuera de esa raiz.
+  Codigo: sgr_project/urls.py; sgr_project/media_views.py.
+
+- Antes de entregar el archivo, se valida el acceso por propiedad o por
+  delegacion activa; las cuentas con vision global tambien pueden acceder.
+  Los intentos denegados se registran y la respuesta es 404.
+  Codigo: sgr_project/media_views.py.
+
+7. AUDITORIA Y REGISTRO
+
+- El proyecto mantiene registros de auditoria con fecha, usuario, evento,
+  identificador, direccion IP y, en ciertos cambios, valores antiguos y nuevos.
+  Hay señales que auditan creacion, modificacion, eliminacion y cambios de
+  permisos/roles para un conjunto de aplicaciones.
+  Codigo: auditoriaApp/models.py; auditoriaApp/services.py;
+  auditoriaApp/signals.py; auditoriaApp/middleware.py.
+
+- Los logs de aplicacion aplican un filtro de redaccion a patrones de
+  contrasenas, tokens, codigos, RUT y correos. Ese filtro protege los mensajes
+  procesados por el sistema de logging; no se aplica automaticamente a los
+  campos de la tabla de auditoria.
+  Codigo: sgr_project/logging.py; sgr_project/settings.py;
+  auditoriaApp/services.py.
+
+- La auditoria generica obtiene valores de campos de modelos y puede guardar
+  valores antiguos/nuevos en RegistroAuditoria. Como los campos cifrados se
+  descifran al leerlos desde el ORM, no se debe asumir que dichos valores
+  quedan cifrados o redactados en la tabla de auditoria. Es necesario revisar
+  que campos se incluyen, quien puede consultar esos registros y sus plazos de
+  conservacion antes de considerar la auditoria como minimizada.
+  Codigo: auditoriaApp/signals.py; auditoriaApp/services.py;
+  auditoriaApp/models.py; sgr_project/fields.py.
+
+8. CONFIGURACION Y LIMITES DE LA EVALUACION
+
+- Fuera de DEV_MODE el codigo exige DJANGO_SECRET_KEY y FIELD_ENCRYPTION_KEY,
+  y rechaza los backends locales de correo de consola o archivo. Los valores
+  de conexion de base de datos, correo, hosts y opciones HTTPS se toman del
+  entorno.
+  Codigo: sgr_project/settings.py; sgr_project/crypto.py.
+
+- La configuracion por defecto en produccion es mas segura que la de
+  desarrollo, pero varias opciones se pueden sobrescribir por entorno. Este
+  informe no verifica las variables efectivamente utilizadas, el certificado
+  TLS, las reglas de red, el almacenamiento, el acceso a la base de datos,
+  copias de seguridad, retencion/borrado ni controles del proveedor de correo.
+
+- La revision describe medidas presentes en el codigo disponible; no es una
+  auditoria exhaustiva, prueba de penetracion, certificacion legal ni
+  certificacion de cumplimiento normativo. No permite concluir que el sistema
+  este libre de vulnerabilidades ni que una medida opere correctamente en
+  produccion.
+
+ARCHIVOS PRINCIPALES CONSULTADOS
+
+sgr_project/settings.py
+sgr_project/crypto.py
+sgr_project/fields.py
+sgr_project/security_headers.py
+sgr_project/session_timeout.py
+sgr_project/media_views.py
+sgr_project/logging.py
+loginApp/security.py
+loginApp/backends.py
+loginApp/middleware.py
+loginApp/models.py
+rolCRUDApp/decorators.py
+rolCRUDApp/permisos.py
+auditoriaApp/services.py
+auditoriaApp/signals.py
+auditoriaApp/models.py
+apiApp/decorators.py
+apiApp/views.py

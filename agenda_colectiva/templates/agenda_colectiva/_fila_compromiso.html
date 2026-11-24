@@ -1,0 +1,42 @@
+<tr id="compromiso-{{ task.id }}" data-current-state="{{ task.estado }}"{% if compromiso_destacado_id == task.id %} class="sgr-compromiso-destacado"{% endif %}>
+    <td><span class="badge {% if task.estado == 'Realizado' %}bg-success{% else %}bg-dark{% endif %}">COMP-{{ task.id }}</span></td>
+    <td>{{ task.vecino }}</td>
+    <td>{{ task.territorio }}</td>
+    <td>{{ task.estado }}</td>
+    <td class="sgr-minw-220">
+        {% if 'reasigna_compromisos' in nav_caps %}
+        <form action="{% url 'reasignar_compromiso' task.id %}" method="post" class="d-flex gap-1 align-items-center">
+            {% csrf_token %}
+            <select name="responsable_id" class="form-select form-select-sm">
+                <option value="">Sin responsable</option>
+                {% for usuario in usuarios_responsables %}
+                <option value="{{ usuario.id }}" {% if task.responsable_id == usuario.id %}selected{% endif %}>{{ usuario.get_full_name|default:usuario.username }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="btn btn-outline-secondary btn-sm">Guardar</button>
+        </form>
+        {% else %}
+        {{ task.nombre_responsable }}
+        {% endif %}
+    </td>
+    <td class="text-danger fw-semibold">{{ task.fecha_compromiso }}</td>
+    <td>
+        <span class="badge bg-light text-dark border">{{ task.evidencias.all|length }}</span>
+        {% if 'valida_evidencias' in nav_caps and task.evidencias.all %}
+        <div class="d-flex flex-column gap-1 mt-1">
+            {% for evidencia in task.evidencias.all %}
+            <div class="d-flex gap-1 align-items-center flex-wrap">
+                <span class="badge bg-secondary">#{{ evidencia.id }} · {{ evidencia.responsable }} · {{ evidencia.estado }}</span>
+                <form method="post" action="{% url 'validar_evidencia' evidencia.id %}" class="d-inline">{% csrf_token %}<input type="hidden" name="estado" value="Aceptada"><button class="btn btn-success btn-sm py-0">Aceptar</button></form>
+                <form method="post" action="{% url 'validar_evidencia' evidencia.id %}" class="d-inline">{% csrf_token %}<input type="hidden" name="estado" value="Rechazada"><button class="btn btn-danger btn-sm py-0">Rechazar</button></form>
+                <form method="post" action="{% url 'validar_evidencia' evidencia.id %}" class="d-inline">{% csrf_token %}<input type="hidden" name="estado" value="Corrección solicitada"><button class="btn btn-warning btn-sm py-0">Corrección</button></form>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </td>
+    <td>{% include 'agenda_colectiva/_avances.html' with avances=task.avances.all %}</td>
+    <td class="text-end">
+        {% include 'agenda_colectiva/_acciones_compromiso.html' with task=task %}
+    </td>
+</tr>

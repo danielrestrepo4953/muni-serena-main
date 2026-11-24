@@ -1,0 +1,179 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Programación general de períodos | SGR La Serena{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+    <div>
+        <p class="text-primary fw-semibold mb-1">GESTIÓN ADMINISTRATIVA</p>
+        <h1 class="h2 mb-1">Programación general</h1>
+        <p class="text-muted mb-0">Aplica el mismo período y fechas a todas las delegaciones, activas e inactivas.</p>
+    </div>
+    <a class="btn btn-outline-secondary" href="{% url 'periodos_lista' %}">Volver</a>
+</div>
+
+<div class="alert alert-info">
+    La programación cubre {{ total_delegaciones }} delegaciones en total, incluidas las inactivas.
+    {% if delegaciones_activas %}
+    Las delegaciones activas visibles son:
+    {% for delegacion in delegaciones_activas %}{{ delegacion.nombre }}{% if not forloop.last %}, {% endif %}{% endfor %}.
+    {% else %}
+    Actualmente no hay delegaciones activas.
+    {% endif %}
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-body">
+        <form method="post" class="row g-3" novalidate>
+            {% csrf_token %}
+            {% if form.non_field_errors %}
+            <div id="sgr-form-errors" class="d-none" aria-live="polite">
+                {% for error in form.non_field_errors %}<p data-kind="error">{{ error }}</p>{% endfor %}
+            </div>
+            {% endif %}
+            <div class="col-12">
+                <div class="alert alert-light border mb-0">
+                    <strong>Paso 1.</strong> Define el período y sus reglas.
+                    <strong>Paso 2.</strong> Indica las fechas y programa.
+                    El período queda creado con sus ítems y luego se activa/cierra automáticamente según las fechas.
+                </div>
+            </div>
+            <div class="col-12 col-lg-5">
+                <label class="form-label" for="{{ form.periodo.id_for_label }}">{{ form.periodo.label }}</label>
+                {{ form.periodo }}
+                {% for error in form.periodo.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            </div>
+            <div class="col-12 col-lg-4">
+                <label class="form-label" for="{{ form.nuevo_periodo_nombre.id_for_label }}">{{ form.nuevo_periodo_nombre.label }}</label>
+                {{ form.nuevo_periodo_nombre }}
+                <div class="form-text">Solo si no eliges un período existente.</div>
+                {% for error in form.nuevo_periodo_nombre.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            </div>
+            <div class="col-12 col-lg-3">
+                <label class="form-label" for="{{ form.clonar_items_de.id_for_label }}">{{ form.clonar_items_de.label }}</label>
+                {{ form.clonar_items_de }}
+                {% for error in form.clonar_items_de.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label" for="{{ form.umbral_minimo_cumplimiento.id_for_label }}">{{ form.umbral_minimo_cumplimiento.label }}</label>
+                {{ form.umbral_minimo_cumplimiento }}
+                {% for error in form.umbral_minimo_cumplimiento.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label" for="{{ form.maximo_computable.id_for_label }}">{{ form.maximo_computable.label }}</label>
+                {{ form.maximo_computable }}
+                {% for error in form.maximo_computable.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label" for="{{ form.semaforo_verde.id_for_label }}">{{ form.semaforo_verde.label }}</label>
+                {{ form.semaforo_verde }}
+                {% for error in form.semaforo_verde.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            </div>
+            <div class="col-6 col-md-3">
+                <label class="form-label" for="{{ form.semaforo_ambar.id_for_label }}">{{ form.semaforo_ambar.label }}</label>
+                {{ form.semaforo_ambar }}
+                {% for error in form.semaforo_ambar.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            </div>
+            <div class="col-12 col-md-6 col-lg-3">
+                <label class="form-label" for="{{ form.fecha_inicio.id_for_label }}">{{ form.fecha_inicio.label }}</label>
+                {{ form.fecha_inicio }}
+                {% for error in form.fecha_inicio.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+            </div>
+            <div class="col-12 col-md-6 col-lg-3">
+                <label class="form-label" for="{{ form.fecha_fin.id_for_label }}">{{ form.fecha_fin.label }}</label>
+                {{ form.fecha_fin }}
+                {% for error in form.fecha_fin.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="periodo-trimestral">
+                    Calcular término a tres meses
+                </button>
+            </div>
+            <div class="col-12">
+                <button class="btn btn-primary" type="submit">Programar y aplicar a todas las delegaciones</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<section class="card border-0 shadow-sm mt-4" aria-labelledby="programaciones-actuales-titulo">
+    <div class="card-header bg-white">
+        <h2 class="h5 mb-1" id="programaciones-actuales-titulo">Secuencia de períodos</h2>
+        <p class="text-muted small mb-0">
+            Historial y programación futura ordenados por fecha de inicio. Las filas coincidentes de las delegaciones se agrupan.
+        </p>
+    </div>
+    {% if inconsistencias_programacion %}
+    <div class="alert alert-warning mx-3 mt-3 mb-0" role="alert">
+        Hay períodos con estados, fechas o cobertura distintos entre delegaciones:
+        {{ inconsistencias_programacion|join:", " }}. Se muestran sus variantes para no ocultar diferencias.
+    </div>
+    {% endif %}
+    <div class="card-body">
+        {% if programaciones_timeline %}
+        <div class="overflow-auto pe-1 sgr-scroll-28rem" tabindex="0" aria-label="Programaciones ordenadas cronológicamente">
+            <ol class="list-group list-group-numbered">
+                {% for fila in programaciones_timeline %}
+                <li
+                    class="list-group-item"
+                    data-periodo-id="{{ fila.periodo.pk }}"
+                    data-instancia-id="{{ fila.instancia.pk }}"
+                    data-estado="{{ fila.estado }}"
+                    data-fecha-inicio="{{ fila.fecha_inicio|date:'Y-m-d' }}"
+                >
+                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                        <div>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <h3 class="h6 mb-0">{{ fila.periodo.nombre }}</h3>
+                                {% if fila.mostrar_numero_instancia %}
+                                <span class="badge text-bg-light border">
+                                    Instancia {{ fila.instancia.numero }}
+                                </span>
+                                {% endif %}
+                                <span class="badge
+                                    {% if fila.estado == 'Activo' %}text-bg-success
+                                    {% elif fila.estado == 'Programado' %}text-bg-primary
+                                    {% elif fila.estado == 'Cancelado' %}text-bg-secondary
+                                    {% else %}text-bg-dark{% endif %}"
+                                >{{ fila.estado_label }}</span>
+                                {% if fila.inconsistente %}
+                                <span class="badge text-bg-warning">
+                                    Variante {{ fila.variante }} de {{ fila.total_variantes }}
+                                </span>
+                                {% endif %}
+                            </div>
+                            <p class="small text-muted mt-2 mb-1">
+                                Inicio: {{ fila.fecha_inicio|date:"d/m/Y" }}
+                                · Término: {{ fila.fecha_fin|date:"d/m/Y" }}
+                            </p>
+                            <p class="small mb-0">
+                                Cobertura: {{ fila.cantidad_delegaciones }} de {{ fila.total_delegaciones }} delegaciones
+                                {% if fila.delegaciones %}
+                                · {% for delegacion in fila.delegaciones %}{{ delegacion.nombre }}{% if not forloop.last %}, {% endif %}{% endfor %}
+                                {% endif %}
+                            </p>
+                        </div>
+                        {% if fila.estado == 'Programado' %}
+                        <div class="d-flex flex-wrap gap-2">
+                            <button class="btn btn-sm btn-outline-primary" type="button" disabled title="Disponible próximamente">
+                                Iniciar anticipadamente
+                            </button>
+                            <button class="btn btn-sm btn-outline-secondary" type="button" disabled title="Disponible próximamente">
+                                Editar programación
+                            </button>
+                        </div>
+                        {% endif %}
+                    </div>
+                </li>
+                {% endfor %}
+            </ol>
+        </div>
+        {% else %}
+        <p class="text-muted mb-0">Todavía no hay períodos programados.</p>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+{% load static %}
+<script src="{% static 'js/sgr-metas-form.js' %}?v=3"></script>
+{% endblock %}

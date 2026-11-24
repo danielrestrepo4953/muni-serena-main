@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+{% block titulo %}Papelera | SGR La Serena{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h1 class="h3 mb-1">Papelera</h1>
+        <p class="text-muted mb-0">
+            Registros eliminados que todavía pueden restaurarse. El borrado definitivo no se puede deshacer.
+        </p>
+    </div>
+    <a class="btn btn-outline-secondary" href="{% url 'inicio' %}">Volver al inicio</a>
+</div>
+
+{% for grupo in grupos %}
+<section class="card border-0 shadow-sm mb-4" aria-labelledby="papelera-{{ grupo.slug }}">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+        <h2 class="h6 mb-0" id="papelera-{{ grupo.slug }}">{{ grupo.titulo }}</h2>
+        <span class="badge text-bg-secondary">{{ grupo.items|length }}</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th scope="col">Registro</th>
+                    <th scope="col">Eliminado el</th>
+                    <th scope="col">Eliminado por</th>
+                    <th scope="col" class="text-end">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in grupo.items %}
+                <tr>
+                    <td class="fw-semibold">{{ item.etiqueta }}</td>
+                    <td>{{ item.eliminado_en|date:"d/m/Y H:i"|default:"—" }}</td>
+                    <td>{{ item.eliminado_por|default:"—" }}</td>
+                    <td class="text-end text-nowrap">
+                        <form method="post" action="{% url 'papelera_restaurar' grupo.slug item.pk %}" class="d-inline">
+                            {% csrf_token %}
+                            <button class="btn btn-sm btn-outline-success" type="submit">
+                                <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Restaurar
+                            </button>
+                        </form>
+                        <form method="post" action="{% url 'papelera_eliminar' grupo.slug item.pk %}" class="d-inline"
+                              data-confirm="¿Borrar definitivamente «{{ item.etiqueta }}»? Esta acción no se puede deshacer.">
+                            {% csrf_token %}
+                            <button class="btn btn-sm btn-outline-danger" type="submit">
+                                <i class="bi bi-x-octagon" aria-hidden="true"></i> Borrar definitivo
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% empty %}
+<div class="alert alert-light border text-center text-muted" role="status">
+    <i class="bi bi-trash3" aria-hidden="true"></i>
+    La papelera está vacía.
+</div>
+{% endfor %}
+{% endblock %}

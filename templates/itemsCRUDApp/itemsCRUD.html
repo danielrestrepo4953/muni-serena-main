@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Ítems | SGR La Serena{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">Gestión de ítems</h1>
+        <p class="text-muted mb-0">Ítems disponibles para asignar a los perfiles municipales.</p>
+    </div>
+    {% if 'create' in nav_actions.items %}
+    <a class="btn btn-primary" href="{% url 'crear_item' %}">Crear ítem</a>
+    {% endif %}
+</div>
+
+<form method="get" class="sgr-search-form mb-4" role="search" data-smart-search>
+    <label for="buscar-item" class="visually-hidden">Buscar ítem</label>
+    <input id="buscar-item" class="form-control sgr-search-input" type="search" name="q" value="{{ q }}" placeholder="Nombre o descripción del ítem" autocomplete="off" spellcheck="false">
+</form>
+
+<div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead class="table-light">
+            <tr>
+                <th>Nombre</th>
+                <th>Descripción</th>
+                <th>Estado</th>
+                <th>Última modificación</th>
+                <th>Modificado por</th>
+                {% if 'edit' in nav_actions.items or 'delete' in nav_actions.items %}<th>Acciones</th>{% endif %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in items %}
+            <tr>
+                <td class="fw-semibold">{{ item.nombre }}</td>
+                <td>{{ item.descripcion }}</td>
+                <td><span class="badge {% if item.estado %}text-bg-success{% else %}text-bg-secondary{% endif %}">{% if item.estado %}Activo{% else %}Inactivo{% endif %}</span></td>
+                <td>{{ item.fecha_modificacion|date:'d/m/Y H:i' }}</td>
+                <td>{{ item.modificado_por|default:'-' }}</td>
+                {% if 'edit' in nav_actions.items or 'delete' in nav_actions.items %}
+                <td class="text-nowrap">
+                    {% if 'edit' in nav_actions.items %}<a class="btn btn-sm btn-outline-primary" href="{% url 'editar_item' item.pk %}" title="Editar" aria-label="Editar"><i class="bi bi-pencil-square" aria-hidden="true"></i></a>{% endif %}
+                    {% if 'delete' in nav_actions.items %}<form class="d-inline" method="post" action="{% url 'eliminar_item' item.pk %}" data-confirm="¿Desea eliminar el ítem {{ item.nombre }}?">
+                        {% csrf_token %}
+                        <button class="btn btn-sm btn-outline-danger" type="submit" title="Eliminar" aria-label="Eliminar"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                    </form>{% endif %}
+                </td>
+                {% endif %}
+            </tr>
+            {% empty %}
+            <tr><td colspan="{% if 'edit' in nav_actions.items or 'delete' in nav_actions.items %}6{% else %}5{% endif %}" class="text-center text-muted py-4">No hay ítems que coincidan con la búsqueda.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+<p class="small text-muted">{{ items|length }} ítems</p>
+{% endblock %}

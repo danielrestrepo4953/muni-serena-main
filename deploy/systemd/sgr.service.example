@@ -1,0 +1,42 @@
+# Ejemplo de unidad systemd endurecida para Gunicorn.
+# Copiar a /etc/systemd/system/sgr.service, ajustar rutas/usuario y ejecutar:
+#   sudo systemctl daemon-reload && sudo systemctl restart sgr.service
+#
+# Requiere que MEDIA_ROOT y LOGS estén bajo /var/www/muni-serena y que el
+# usuario del servicio tenga permiso de escritura solo en esas rutas.
+
+[Unit]
+Description=SGR La Serena (Gunicorn)
+After=network.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=<usuario_app>
+Group=<grupo_app>
+WorkingDirectory=/var/www/muni-serena
+EnvironmentFile=/var/www/muni-serena/.env
+ExecStart=/var/www/muni-serena/venv/bin/gunicorn sgr_project.wsgi:application \
+    --bind 127.0.0.1:8000 --workers 3 --timeout 60 --access-logfile - --error-logfile -
+Restart=on-failure
+RestartSec=5
+
+# Endurecimiento
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+UMask=0027
+ReadWritePaths=/var/www/muni-serena/media /var/www/muni-serena/logs
+
+[Install]
+WantedBy=multi-user.target

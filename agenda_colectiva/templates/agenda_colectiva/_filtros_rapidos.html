@@ -1,0 +1,23 @@
+<nav class="sgr-filter-tabs mb-3" aria-label="Filtros rápidos de compromisos">
+    <a class="nav-link{% if not estados_filtro and not vence_activo %} active{% endif %}"
+       href="{% url 'tubo_tablero' %}?vista={{ vista }}"
+       {% if not estados_filtro and not vence_activo %}aria-current="page"{% endif %}>Todos</a>
+    <a class="nav-link{% if estados_filtro|length == 1 and 'Ingresado' in estados_filtro %} active{% endif %}"
+       href="{% url 'tubo_tablero' %}?vista={{ vista }}&estado=Ingresado"
+       {% if estados_filtro|length == 1 and 'Ingresado' in estados_filtro %}aria-current="page"{% endif %}>Ingresados</a>
+    <a class="nav-link{% if estados_filtro|length == 1 and 'Pendiente' in estados_filtro %} active{% endif %}"
+       href="{% url 'tubo_tablero' %}?vista={{ vista }}&estado=Pendiente"
+       {% if estados_filtro|length == 1 and 'Pendiente' in estados_filtro %}aria-current="page"{% endif %}>Pendientes</a>
+    <a class="nav-link{% if estados_filtro|length == 1 and 'En Proceso' in estados_filtro %} active{% endif %}"
+       href="{% url 'tubo_tablero' %}?vista={{ vista }}&estado=En Proceso"
+       {% if estados_filtro|length == 1 and 'En Proceso' in estados_filtro %}aria-current="page"{% endif %}>En proceso</a>
+    <a class="nav-link{% if estados_filtro|length == 1 and 'Realizado' in estados_filtro %} active{% endif %}"
+       href="{% url 'tubo_tablero' %}?vista={{ vista }}&estado=Realizado"
+       {% if estados_filtro|length == 1 and 'Realizado' in estados_filtro %}aria-current="page"{% endif %}>Realizados</a>
+    <a class="nav-link{% if vence == 'proximos' %} active{% endif %}"
+       href="{% url 'tubo_tablero' %}?vista={{ vista }}&vence=proximos"
+       {% if vence == 'proximos' %}aria-current="page"{% endif %}>Próximos a vencer</a>
+    <a class="nav-link{% if vence == 'vencidos' %} active{% endif %}"
+       href="{% url 'tubo_tablero' %}?vista={{ vista }}&vence=vencidos"
+       {% if vence == 'vencidos' %}aria-current="page"{% endif %}>Vencidos</a>
+</nav>

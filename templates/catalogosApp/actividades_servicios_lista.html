@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% block titulo %}Actividades y servicios | SGR{% endblock %}
+{% block contenido %}
+<div class="row mb-3 align-items-center">
+    <div class="col-md-8">
+        <h3 class="mb-1">Catálogo de Actividades y Servicios</h3>
+        <p class="text-muted mb-0">Actividades y servicios municipales disponibles para la gestión territorial.</p>
+    </div>
+    <div class="col-md-4 text-md-end">
+        <a class="btn btn-outline-primary" href="{% url 'exportar_actividades_servicios' %}{% if q %}?q={{ q }}{% endif %}">Exportar a Excel</a>
+        {% if 'create' in nav_actions.catalogos %}
+        <button type="button" class="btn btn-primary" data-modal-url="{% url 'crear_actividad_servicio' %}" data-modal-title="Nueva actividad o servicio">+ Nueva</button>
+        {% endif %}
+    </div>
+</div>
+
+<form method="get" class="sgr-search-form mb-4" role="search" data-smart-search>
+    <input type="search" name="q" value="{{ q }}" class="form-control" placeholder="Buscar por nombre, código o descripción...">
+</form>
+
+<div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead class="table-dark">
+            <tr>
+                <th>Código</th>
+                <th>Nombre</th>
+                <th>Descripción</th>
+                <th>Estado</th>
+                <th class="text-end">Acciones</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for actividad in actividades %}
+            <tr data-row>
+                <td><code class="small">{{ actividad.codigo }}</code></td>
+                <td>{{ actividad.nombre }}</td>
+                <td>{{ actividad.descripcion|default:"—" }}</td>
+                <td>{% if actividad.estado %}<span class="badge text-bg-success">Activo</span>{% else %}<span class="badge text-bg-secondary">Inactivo</span>{% endif %}</td>
+                <td class="text-end">
+                    {% if 'edit' in nav_actions.catalogos %}
+                    <button type="button" class="btn btn-sm btn-outline-primary" title="Editar" aria-label="Editar"
+                            data-modal-url="{% url 'editar_actividad_servicio' actividad.pk %}" data-modal-title="Editar actividad o servicio">
+                        <i class="bi bi-pencil-square" aria-hidden="true"></i>
+                    </button>
+                    {% endif %}
+                    {% if 'delete' in nav_actions.catalogos %}
+                    <form action="{% url 'eliminar_actividad_servicio' actividad.pk %}" method="post" class="d-inline" data-confirm="¿Eliminar esta actividad o servicio?" data-ajax-delete>
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Eliminar" aria-label="Eliminar"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" class="text-center text-muted py-4">Sin actividades ni servicios registrados.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% endblock %}

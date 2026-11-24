@@ -1,0 +1,22 @@
+[
+  {
+    "id": 1,
+    "vecino": "Manuel Rojas Espejo",
+    "telefono": "+56912345678",
+    "territorio": "Centro",
+    "descripcion": "Solicitud de retiro de escombros en calle Balmaceda altura 400 por interferencia peatonal.",
+    "estado": "En Proceso",
+    "fecha_compromiso": "2026-09-10",
+    "responsable_id": 2
+  },
+  {
+    "id": 2,
+    "vecino": "Clara Contreras",
+    "telefono": "+56987654321",
+    "territorio": "Rural",
+    "descripcion": "Solicitud de camión aljibe para sector El Romero por baja de presión severa.",
+    "estado": "Ingresado",
+    "fecha_compromiso": "2026-09-15",
+    "responsable_id": 1
+  }
+]

@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block titulo %}Editar compromiso | SGR{% endblock %}
+{% block contenido %}
+<h2 class="mb-3">Editar compromiso COMP-{{ compromiso.pk }}</h2>
+<div class="card p-4 shadow-sm">
+    {% include 'agenda_colectiva/_editar_compromiso_form.html' with modal=False %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'agenda_colectiva/editar-compromiso.js' %}"></script>
+{% endblock %}

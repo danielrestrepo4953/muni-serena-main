@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block titulo %}Tubo de cartas · Kanban | SGR La Serena{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">Tubo de cartas · Kanban</h1>
+        <p class="text-muted mb-0">Cartas recibidas en la oficina de partes, agrupadas por estado. Plazo de respuesta: 15 días.</p>
+        {% if 'edit' in nav_actions.cartas %}<p class="small text-muted mb-0">Arrastra las tarjetas para cambiar su estado; también puedes hacerlo desde Editar.</p>{% endif %}
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-secondary" href="{% url 'lista_cartas' %}{% if q %}?q={{ q|urlencode }}{% endif %}">
+            <i class="bi bi-list-ul" aria-hidden="true"></i> Vista lista
+        </a>
+        {% if 'create' in nav_actions.cartas %}
+        <button type="button" class="btn btn-primary" data-modal-url="{% url 'crear_carta' %}" data-modal-title="Registrar carta">+ Registrar carta</button>
+        {% endif %}
+    </div>
+</div>
+
+<form method="get" class="sgr-search-form mb-4" role="search">
+    <label for="buscar-carta-kanban" class="visually-hidden">Buscar carta</label>
+    <input id="buscar-carta-kanban" class="form-control sgr-search-input" type="search" name="q" value="{{ q }}" placeholder="Código, remitente, asunto, estado, territorio o compromiso" autocomplete="off" spellcheck="false">
+</form>
+
+<div id="cartas-kanban-feedback" class="alert d-none" role="status" aria-live="polite"></div>
+<div id="cartas-kanban" class="row g-3"
+     data-live-url="{{ url_fragmento_cartas }}"
+     data-live-interval="12000"
+     data-cartas-editable="{% if 'edit' in nav_actions.cartas %}true{% else %}false{% endif %}">
+    {% include 'correspondenciaApp/_columnas_cartas.html' %}
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'vendor/sortablejs/Sortable.min.js' %}"></script>
+<script src="{% static 'correspondenciaApp/kanban_cartas.js' %}?v=20261123-live2"></script>
+{% endblock %}

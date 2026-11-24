@@ -1,0 +1,10 @@
+{% comment %}Cuerpo del modal para crear/editar un rol (incluye permisos y capacidades).{% endcomment %}
+<form method="post" action="{{ form_action }}" novalidate data-modal-form>
+	{% csrf_token %}
+	{% include 'rolCRUDApp/_rol_form_fields.html' %}
+	<hr class="my-4">
+	<div class="d-flex flex-column flex-sm-row justify-content-end gap-2">
+		<button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+		<button type="submit" class="btn btn-primary">{% if modo_edicion %}Guardar cambios{% else %}Guardar rol{% endif %}</button>
+	</div>
+</form>

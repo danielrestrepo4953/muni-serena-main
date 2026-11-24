@@ -1,0 +1,100 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block titulo %}Mi perfil | SGR La Serena{% endblock %}
+
+{% block contenido %}
+<div class="row justify-content-center py-4">
+    <section class="col-12 col-lg-8">
+        <h1 class="h3">Mi perfil</h1>
+        <dl class="row">
+            <dt class="col-sm-3">Usuario</dt>
+            <dd class="col-sm-9">{{ request.user.get_username }}</dd>
+            <dt class="col-sm-3">Correo</dt>
+            <dd class="col-sm-9">{{ request.user.email }}</dd>
+            <dt class="col-sm-3">Roles activos</dt>
+            <dd class="col-sm-9">
+                {% for asignacion in roles %}{{ asignacion.rol.nombre }}{% if not forloop.last %}, {% endif %}{% empty %}Sin roles asignados{% endfor %}
+            </dd>
+        </dl>
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-primary" href="{% url 'inicio' %}">Ir al inicio</a>
+            <a class="btn btn-outline-primary" href="{% url 'iniciar_cambio_contrasena' %}">Cambiar contraseña</a>
+            <form method="post" action="{% url 'reiniciar_tour' %}" class="d-inline">
+                {% csrf_token %}
+                <button class="btn btn-outline-secondary" type="submit">
+                    <i class="bi bi-compass" aria-hidden="true"></i> Repetir tour de inicio
+                </button>
+            </form>
+        </div>
+        <section class="mt-4" aria-labelledby="seguridad-2fa-titulo">
+            <h2 class="h5" id="seguridad-2fa-titulo">Autenticación en dos pasos (2FA)</h2>
+            {% if perfil_seguridad.two_factor_enabled %}
+            <p class="text-success small mb-2">
+                <i class="bi bi-shield-check" aria-hidden="true"></i>
+                Activada{% if perfil_seguridad.totp_confirmado_en %} con aplicación autenticadora{% endif %}.
+                Puedes usar un código por correo si pierdes el teléfono.
+            </p>
+            <form method="post" action="{% url '2fa_desactivar' %}" class="row g-2 align-items-end">
+                {% csrf_token %}
+                <div class="col-12 col-sm-6">
+                    <label class="form-label" for="id_password_2fa_desactivar">Contraseña actual</label>
+                    <input type="password" name="password" id="id_password_2fa_desactivar"
+                           class="form-control" autocomplete="current-password" required>
+                </div>
+                <div class="col-12 col-sm-auto">
+                    <button class="btn btn-outline-danger" type="submit">Desactivar 2FA</button>
+                </div>
+            </form>
+            {% else %}
+            <p class="text-muted small mb-2">
+                Agrega un segundo factor con una aplicación autenticadora. Si la pierdes,
+                podrás pedir un código a tu correo.
+            </p>
+            <a class="btn btn-outline-primary" href="{% url '2fa_configurar' %}">
+                <i class="bi bi-shield-lock" aria-hidden="true"></i> Activar 2FA
+            </a>
+            {% endif %}
+        </section>
+        <section class="mt-4" aria-labelledby="passkeys-titulo">
+            <h2 class="h5" id="passkeys-titulo">Passkeys</h2>
+            <p class="text-muted small">Accede sin contraseña con huella, rostro o llave de seguridad. Requiere HTTPS.</p>
+            <div class="input-group mb-2">
+                <label class="visually-hidden" for="passkey-nombre">Nombre de la passkey</label>
+                <input id="passkey-nombre" class="form-control" maxlength="80" placeholder="Ej. Notebook personal">
+                <button
+                    type="button"
+                    id="passkey-registrar"
+                    class="btn btn-outline-primary"
+                    data-passkey-options="{% url 'passkey_registrar_opciones' %}"
+                    data-passkey-endpoint="{% url 'passkey_registrar' %}"
+                    data-passkey-https-url="https://{{ passkey_rp_id }}/login/perfil/"
+                >
+                    Registrar passkey
+                </button>
+            </div>
+            <div id="passkey-mensaje" class="small mb-2" role="status" aria-live="polite"></div>
+            <ul class="list-group">
+                {% for passkey in passkeys %}
+                <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                    <span>
+                        <strong>{{ passkey.nombre|default:"Passkey" }}</strong>
+                        <small class="text-muted d-block">Creada el {{ passkey.creado_en|date:"d/m/Y" }}{% if passkey.ultimo_uso %} · Último uso {{ passkey.ultimo_uso|date:"d/m/Y H:i" }}{% endif %}</small>
+                    </span>
+                    <form method="post" action="{% url 'passkey_eliminar' passkey.pk %}">
+                        {% csrf_token %}
+                        <button class="btn btn-sm btn-outline-danger" type="submit">Eliminar</button>
+                    </form>
+                </li>
+                {% empty %}
+                <li class="list-group-item text-muted">Todavía no tienes passkeys registradas.</li>
+                {% endfor %}
+            </ul>
+        </section>
+    </section>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/sgr-passkey.js' %}"></script>
+{% endblock %}

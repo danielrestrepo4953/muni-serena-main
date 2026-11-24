@@ -1,0 +1,83 @@
+<div class="card mb-2 shadow-sm{% if task.estado == 'Realizado' %} border-success{% endif %}{% if compromiso_destacado_id == task.id %} sgr-compromiso-destacado{% endif %}"
+     id="compromiso-{{ task.id }}" data-row>
+    <div class="card-body p-2">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-1 mb-1">
+            <div class="d-flex flex-wrap gap-1 align-items-center">
+                <span class="badge bg-dark">COMP-{{ task.id }}</span>
+                <span class="badge {% if task.estado == 'Realizado' %}bg-success{% elif task.estado == 'En Proceso' %}bg-primary{% elif task.estado == 'Pendiente' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ task.estado }}</span>
+                {% if task.esta_vencido %}<span class="badge bg-danger">Vencido</span>{% endif %}
+            </div>
+            <span class="badge bg-light text-dark border">Evidencias: {{ task.total_evidencias_actividad|default:0 }}</span>
+        </div>
+        <h6 class="card-title fw-bold mb-1">{{ task.vecino }}</h6>
+        <p class="card-text text-muted small mb-1" title="{{ task.descripcion }}">{{ task.descripcion|truncatechars:120 }}</p>
+        <a class="small text-decoration-none" data-bs-toggle="collapse" href="#detalle-{{ task.id }}" role="button"
+           aria-expanded="{% if compromiso_destacado_id == task.id %}true{% else %}false{% endif %}" aria-controls="detalle-{{ task.id }}">
+            <i class="bi bi-chevron-down" aria-hidden="true"></i> Detalles
+        </a>
+        <div class="collapse small{% if compromiso_destacado_id == task.id %} show{% endif %}" id="detalle-{{ task.id }}">
+            <div class="border-top pt-2 mt-2">
+                <p class="text-muted mb-1"><strong>Descripción:</strong> {{ task.descripcion }}</p>
+                <div><strong>Territorio:</strong> {{ task.territorio }}</div>
+                <div><strong>Contacto:</strong> {{ task.telefono_visible }}</div>
+                {% if task.vecino_rut %}<div><strong>RUT del vecino:</strong> {{ task.vecino_rut }}</div>{% endif %}
+                <div><strong>Asignado:</strong> {{ task.nombre_responsable }}</div>
+                {% if task.area_apoyo %}<div><strong>Área de apoyo:</strong> {{ task.area_apoyo.nombre }}</div>{% endif %}
+                {% if task.caso_social %}<div><strong>Origen:</strong> Caso social #{{ task.caso_social.pk }} — {{ task.caso_social.nombre_vecino }}</div>{% endif %}
+                <div class="text-danger"><strong>Límite:</strong> {{ task.fecha_compromiso }}</div>
+                {% include 'agenda_colectiva/_avances.html' with avances=task.avances.all %}
+                {% if task.evidencias.all %}
+                <div class="mt-2">
+                    <strong>Evidencias del compromiso:</strong>
+                    {% for evidencia in task.evidencias.all %}
+                    <a class="btn btn-outline-secondary btn-sm mt-1" href="{{ evidencia.imagen.url }}" target="_blank" rel="noopener">
+                        <i class="bi bi-image" aria-hidden="true"></i> Evidencia #{{ evidencia.pk }} · {{ evidencia.titulo|truncatechars:40 }}
+                    </a>
+                    {% endfor %}
+                </div>
+                {% endif %}
+                {% if 'evidencias' in nav_modules %}
+                {% for actividad in task.actividades_app.all %}
+                    {% if actividad.evidencias.all %}
+                    <a class="btn btn-outline-primary btn-sm mt-2" href="{% url 'ver_evidencias_actividad' actividad.pk %}">
+                        <i class="bi bi-paperclip me-1" aria-hidden="true"></i>
+                        Ver evidencias ACT-{{ actividad.pk }} ({{ actividad.evidencias.all|length }})
+                    </a>
+                    {% endif %}
+                {% endfor %}
+                {% endif %}
+            </div>
+
+            {% if 'valida_evidencias' in nav_caps and task.evidencias.all %}
+            <div class="border-top pt-2 mt-2">
+                <strong>Validar evidencias:</strong>
+                {% for evidencia in task.evidencias.all %}
+                <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                    <span class="badge bg-secondary">#{{ evidencia.id }} · {{ evidencia.responsable }} · {{ evidencia.estado }}</span>
+                    <form method="post" action="{% url 'validar_evidencia' evidencia.id %}" class="d-inline">{% csrf_token %}<input type="hidden" name="estado" value="Aceptada"><button class="btn btn-success btn-sm py-0">Aceptar</button></form>
+                    <form method="post" action="{% url 'validar_evidencia' evidencia.id %}" class="d-inline">{% csrf_token %}<input type="hidden" name="estado" value="Rechazada"><button class="btn btn-danger btn-sm py-0">Rechazar</button></form>
+                    <form method="post" action="{% url 'validar_evidencia' evidencia.id %}" class="d-inline">{% csrf_token %}<input type="hidden" name="estado" value="Corrección solicitada"><button class="btn btn-warning btn-sm py-0">Corrección</button></form>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if 'reasigna_compromisos' in nav_caps %}
+            <div class="border-top pt-2 mt-2">
+                <form action="{% url 'reasignar_compromiso' task.id %}" method="post" class="d-flex flex-wrap gap-1 align-items-center">
+                    {% csrf_token %}
+                    <label class="form-label mb-0" for="responsable-{{ task.id }}">Reasignar:</label>
+                    <select name="responsable_id" id="responsable-{{ task.id }}" class="form-select form-select-sm sgr-width-auto">
+                        <option value="">Sin responsable</option>
+                        {% for usuario in usuarios_responsables %}
+                        <option value="{{ usuario.id }}" {% if task.responsable_id == usuario.id %}selected{% endif %}>{{ usuario.get_full_name|default:usuario.username }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-outline-secondary btn-sm">Guardar</button>
+                </form>
+            </div>
+            {% endif %}
+        </div>
+        {% include 'agenda_colectiva/_acciones_compromiso.html' with task=task %}
+    </div>
+</div>

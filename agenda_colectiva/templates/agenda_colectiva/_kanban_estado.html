@@ -1,0 +1,50 @@
+{% if compromiso_destacado_id %}
+<div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2" role="status">
+    <span>
+        <i class="bi bi-bullseye" aria-hidden="true"></i>
+        Mostrando el compromiso <strong>COMP-{{ compromiso_destacado_id }}</strong> con su detalle abierto.
+    </span>
+    <a class="btn btn-sm btn-outline-dark" href="{{ url_sin_compromiso }}">
+        <i class="bi bi-arrow-left" aria-hidden="true"></i> Ver todos los compromisos
+    </a>
+</div>
+{% endif %}
+
+{% if vence_activo %}
+<div class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2" role="status">
+    <span>
+        <i class="bi bi-funnel" aria-hidden="true"></i>
+        Mostrando solo compromisos {% if vence == 'vencidos' %}<strong>vencidos</strong>{% else %}<strong>próximos a vencer</strong>{% endif %}
+        ({{ compromisos|length }}).
+    </span>
+    <a class="btn btn-sm btn-outline-dark" href="{{ url_sin_vence }}">
+        <i class="bi bi-x-circle" aria-hidden="true"></i> Ver todos los compromisos
+    </a>
+</div>
+{% endif %}
+
+{% include 'agenda_colectiva/_compromisos_vencimiento.html' %}
+
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-body">
+                <div class="d-flex justify-content-between mb-2">
+                    <strong>Cumplimiento de Compromisos de la Delegación:</strong>
+                    <span class="fw-bold">{{ avance_comunal }}% (Mínimo exigido: 80%)</span>
+                </div>
+                <div class="progress sgr-progress sgr-progress-28">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated {% if avance_comunal >= 80 %}bg-success{% else %}bg-danger{% endif %}"
+                         role="progressbar" data-progreso="{{ avance_comunal }}"
+                         aria-valuenow="{{ avance_comunal }}" aria-valuemin="0" aria-valuemax="100">
+                        <span class="fw-semibold">{{ avance_comunal }}%</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="kanban-columns">
+    {% include 'agenda_colectiva/_kanban_columnas.html' %}
+</div>

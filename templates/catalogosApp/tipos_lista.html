@@ -1,0 +1,101 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Tipos de atención | SGR La Serena{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">Tipos de atención</h1>
+        <p class="text-muted mb-0">Catálogo de tipos de atención y sus sub atenciones.</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-3">
+        <a class="btn btn-outline-dark" href="{% url 'actividades_servicios_lista' %}">Actividades y servicios</a>
+        {% if 'view' in nav_actions.catalogos %}
+        <a class="btn btn-outline-primary" href="{% url 'exportar_tipos' %}{% if q %}?q={{ q }}{% endif %}">Exportar a Excel</a>
+        {% endif %}
+        {% if 'create' in nav_actions.catalogos %}
+        <button type="button" class="btn btn-primary" data-modal-url="{% url 'crear_tipo' %}" data-modal-title="Nuevo tipo de atención">+ Nuevo tipo</button>
+        {% endif %}
+    </div>
+</div>
+
+<form method="get" class="sgr-search-form mb-4" role="search" data-smart-search>
+    <label for="buscar-tipo" class="visually-hidden">Buscar tipo o sub atención</label>
+    <input id="buscar-tipo" class="form-control sgr-search-input" type="search" name="q" value="{{ q }}" placeholder="Nombre o descripción" autocomplete="off" spellcheck="false">
+</form>
+
+{% for tipo in tipos %}
+<section class="card shadow-sm border-0 mb-4" data-row>
+    <div class="card-header bg-light d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <h2 class="h5 mb-0">{{ tipo.nombre }} <span class="badge text-bg-secondary">{{ tipo.codigo|default:"—" }}</span></h2>
+            {% if tipo.descripcion %}<small class="text-muted">{{ tipo.descripcion }}</small>{% endif %}
+            {% if tipo.estado %}<span class="badge text-bg-success">Activo</span>{% else %}<span class="badge text-bg-secondary">Inactivo</span>{% endif %}
+        </div>
+        <div class="d-flex gap-2">
+            {% if 'edit' in nav_actions.catalogos %}<button type="button" class="btn btn-sm btn-outline-primary" data-modal-url="{% url 'editar_tipo' tipo.pk %}" data-modal-title="Editar tipo de atención" title="Editar" aria-label="Editar"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>{% endif %}
+            {% if 'delete' in nav_actions.catalogos %}
+            <form class="d-inline" method="post" action="{% url 'eliminar_tipo' tipo.pk %}" data-confirm="¿Eliminar el tipo de atención {{ tipo.nombre }} y sus sub atenciones?" data-ajax-delete>
+                {% csrf_token %}
+                <button class="btn btn-sm btn-outline-danger" type="submit" title="Eliminar" aria-label="Eliminar"><i class="bi bi-trash" aria-hidden="true"></i></button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+    <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="text-muted small">Sub atenciones ({{ tipo.subatenciones.count }})</span>
+            {% if 'create' in nav_actions.catalogos %}
+            <button type="button" class="btn btn-sm btn-outline-success" data-modal-url="{% url 'crear_subatencion' tipo.pk %}" data-modal-title="Nueva sub atención">+ Sub atención</button>
+            {% endif %}
+        </div>
+        {% if tipo.subatenciones.all %}
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Código</th>
+                        <th>Nombre</th>
+                        <th>Descripción</th>
+                        <th>Estado</th>
+                        {% if 'edit' in nav_actions.catalogos or 'delete' in nav_actions.catalogos %}<th class="text-end">Acciones</th>{% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for sub in tipo.subatenciones.all %}
+                    <tr data-row>
+                        <td><code class="small">{{ sub.codigo|default:"—" }}</code></td>
+                        <td class="fw-semibold">{{ sub.nombre }}</td>
+                        <td>{{ sub.descripcion|default:"—" }}</td>
+                        <td>{% if sub.estado %}<span class="badge text-bg-success">Activo</span>{% else %}<span class="badge text-bg-secondary">Inactivo</span>{% endif %}</td>
+                        {% if 'edit' in nav_actions.catalogos or 'delete' in nav_actions.catalogos %}
+                        <td class="text-nowrap text-end">
+                            {% if 'edit' in nav_actions.catalogos %}<button type="button" class="btn btn-sm btn-outline-primary" data-modal-url="{% url 'editar_subatencion' sub.pk %}" data-modal-title="Editar sub atención" title="Editar" aria-label="Editar"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>{% endif %}
+                            {% if 'delete' in nav_actions.catalogos %}
+                            <form class="d-inline" method="post" action="{% url 'eliminar_subatencion' sub.pk %}" data-confirm="¿Eliminar la sub atención {{ sub.nombre }}?" data-ajax-delete>
+                                {% csrf_token %}
+                                <button class="btn btn-sm btn-outline-danger" type="submit" title="Eliminar" aria-label="Eliminar"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                            </form>
+                            {% endif %}
+                        </td>
+                        {% endif %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="text-muted small mb-0">Sin sub atenciones registradas.</p>
+        {% endif %}
+    </div>
+</section>
+{% empty %}
+<div class="card border-0 shadow-sm text-center py-5">
+    <div class="card-body">
+        <h2 class="h4">No hay tipos de atención registrados</h2>
+        <p class="text-muted">Crea el primer tipo para comenzar a definir sus sub atenciones.</p>
+        {% if 'create' in nav_actions.catalogos %}<button type="button" class="btn btn-primary" data-modal-url="{% url 'crear_tipo' %}" data-modal-title="Nuevo tipo de atención">Crear tipo</button>{% endif %}
+    </div>
+</div>
+{% endfor %}
+{% endblock %}

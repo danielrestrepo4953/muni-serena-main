@@ -1,0 +1,100 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Calendario trimestral | SGR La Serena{% endblock %}
+
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h1 class="h3 mb-1">Calendario de clasificación trimestral</h1>
+        <p class="text-muted mb-0">Compromisos agrupados por trimestre. Al cerrar un trimestre, los no realizados se arrastran al siguiente.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        {% if 'gestiona_trimestres' in nav_caps and 'create' in nav_actions.calendario %}
+        <button type="button" class="btn btn-primary" data-modal-url="{% url 'crear_trimestre' %}" data-modal-title="Crear trimestre">+ Crear trimestre</button>
+        {% endif %}
+    </div>
+</div>
+
+<form method="get" class="sgr-search-form mb-4" role="search" data-smart-search>
+    <label for="buscar-trimestre" class="visually-hidden">Buscar trimestre</label>
+    <input id="buscar-trimestre" class="form-control sgr-search-input" type="search" name="q" value="{{ q }}" placeholder="Buscar por nombre de trimestre" autocomplete="off" spellcheck="false">
+</form>
+
+{% for trimestre in trimestres %}
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <h2 class="h5 mb-0">{{ trimestre.nombre }}</h2>
+            <span class="text-muted small">{{ trimestre.fecha_inicio|date:"d/m/Y" }} — {{ trimestre.fecha_fin|date:"d/m/Y" }}</span>
+            {% if not trimestre.activo %}<span class="badge bg-secondary ms-1">Cerrado</span>{% endif %}
+        </div>
+        {% if 'gestiona_trimestres' in nav_caps %}
+        <div class="d-flex flex-wrap gap-2">
+            {% if 'edit' in nav_actions.calendario %}
+            <button type="button" class="btn btn-sm btn-outline-primary" data-modal-url="{% url 'editar_trimestre' trimestre.pk %}" data-modal-title="Editar trimestre: {{ trimestre.nombre }}">Editar</button>
+            {% if trimestre.activo %}
+            <form method="post" action="{% url 'cerrar_trimestre' trimestre.pk %}" class="d-flex gap-1 align-items-center" data-confirm="¿Cerrar este trimestre y arrastrar los compromisos no realizados?">
+                {% csrf_token %}
+                <select name="trimestre_destino_id" class="form-select form-select-sm sgr-width-auto">
+                    <option value="">Siguiente automático</option>
+                    {% for destino in todos_trimestres %}
+                    {% if destino.pk != trimestre.pk %}
+                    <option value="{{ destino.pk }}">{{ destino.nombre }}</option>
+                    {% endif %}
+                    {% endfor %}
+                </select>
+                <button type="submit" class="btn btn-sm btn-warning text-dark">Cerrar</button>
+            </form>
+            {% endif %}
+            {% endif %}
+            {% if 'delete' in nav_actions.calendario %}
+            <form method="post" action="{% url 'eliminar_trimestre' trimestre.pk %}" class="d-inline" data-confirm="¿Eliminar este trimestre?">
+                {% csrf_token %}
+                <button class="btn btn-sm btn-outline-danger" type="submit">Eliminar</button>
+            </form>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+    <div class="card-body">
+        {% if trimestre.compromisos.all %}
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Folio</th>
+                        <th>Vecino</th>
+                        <th>Territorio</th>
+                        <th>Estado</th>
+                        <th>Responsable</th>
+                        <th>Fecha límite</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for compromiso in trimestre.compromisos.all %}
+                    <tr>
+                        <td><span class="badge {% if compromiso.estado == 'Realizado' %}bg-success{% else %}bg-dark{% endif %}">COMP-{{ compromiso.id }}</span></td>
+                        <td>{{ compromiso.vecino }}</td>
+                        <td>{{ compromiso.territorio }}</td>
+                        <td>{{ compromiso.estado }}</td>
+                        <td>{{ compromiso.nombre_responsable }}</td>
+                        <td>{{ compromiso.fecha_compromiso|date:"d/m/Y" }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="text-muted mb-0">Sin compromisos asignados a este trimestre.</p>
+        {% endif %}
+    </div>
+</div>
+{% empty %}
+<div class="card border-0 shadow-sm text-center py-5">
+    <div class="card-body">
+        <p class="text-muted mb-0">No hay trimestres definidos.</p>
+    </div>
+</div>
+{% endfor %}
+
+{% endblock %}

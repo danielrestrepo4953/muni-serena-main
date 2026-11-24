@@ -1,0 +1,17 @@
+    {% for estado, cartas in columnas %}
+    <div class="col-12 col-md-4">
+        <section class="card h-100" aria-labelledby="columna-{{ forloop.counter }}">
+            <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+                <h2 class="h6 mb-0" id="columna-{{ forloop.counter }}">{{ estado }}</h2>
+                <span class="badge bg-light text-dark" data-cartas-count>{{ cartas|length }}</span>
+            </div>
+            <div class="card-body p-2 carta-kanban-dropzone" data-carta-estado="{{ estado }}" role="list" aria-label="Cartas {{ estado }}">
+                {% for carta in cartas %}
+                {% include 'correspondenciaApp/_kanban_carta.html' %}
+                {% empty %}
+                <p class="text-muted small text-center my-3" data-cartas-empty>Sin cartas en este estado.</p>
+                {% endfor %}
+            </div>
+        </section>
+    </div>
+    {% endfor %}
