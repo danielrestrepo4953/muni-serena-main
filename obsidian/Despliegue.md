@@ -9,6 +9,12 @@ type: documento
 
 # Despliegue (EC2)
 
+> Esta nota conserva pasos de una instancia anterior. Para crear una instancia
+> nueva con Amazon Linux 2023, sigue la
+> [guía vigente de despliegue EC2](../docs/Guia-Despliegue-EC2-Amazon-Linux-2023.md);
+> no reutilices el hostname, usuario SSH ni los detalles de infraestructura de
+> esta nota.
+
 - Servidor: `<usuario_ssh>@<host_produccion>:/var/www/muni-serena`.
 - Servicio systemd `sgr.service` (gunicorn `127.0.0.1:8000`), Apache sirve estáticos.
 - MySQL `sgr_laserena`; Gmail SMTP `<correo_smtp_institucional>`.

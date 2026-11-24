@@ -1,5 +1,5 @@
 # Endurecimiento Apache para SGR La Serena
-# Copiar como /etc/httpd/conf.d/sgr-security.conf y ajustar IP/dominio.
+# Copiar como /etc/httpd/conf.d/sgr-security.conf y ajustar el hostname.
 # No reemplaza el vhost TLS existente: añade las directivas que faltan.
 
 TraceEnable off
@@ -8,16 +8,15 @@ ServerSignature Off
 
 # 1) Redirigir todo HTTP a HTTPS.
 <VirtualHost *:80>
-    ServerName 34.232.97.236.sslip.io
-    ServerAlias 34.232.97.236
-    Redirect permanent / https://34.232.97.236.sslip.io/
+    ServerName sgr.example.invalid
+    Redirect permanent / https://sgr.example.invalid/
 </VirtualHost>
 
 # 2) En el <VirtualHost *:443> existente (sgr-ssl.conf) añadir:
 #    RequestHeader set X-Forwarded-Proto "https"
 #    # El cliente no debe poder fijar su propia IP: Apache sobrescribe XFF.
 #    ProxyAddHeaders Off
-#    RequestHeader set X-Forwarded-For "%{REMOTE_ADDR}s"
+#    RequestHeader set X-Forwarded-For "expr=%{REMOTE_ADDR}"
 #    ProxyPreserveHost On
 #    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
 #    SSLProtocol -all +TLSv1.2 +TLSv1.3

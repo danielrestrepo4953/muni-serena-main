@@ -14,7 +14,9 @@ PermitEmptyPasswords no
 UsePAM yes
 X11Forwarding no
 AllowAgentForwarding no
-AllowTcpForwarding no
+# Túnel local exclusivo para phpMyAdmin (vhost loopback 127.0.0.1:8081).
+AllowTcpForwarding local
+PermitOpen 127.0.0.1:8081
 PermitTunnel no
 MaxAuthTries 3
 LoginGraceTime 20

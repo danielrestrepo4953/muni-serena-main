@@ -7,15 +7,17 @@
 
 [Unit]
 Description=SGR La Serena (Gunicorn)
-After=network.target
+After=network-online.target mariadb.service
 Wants=network-online.target
+Requires=mariadb.service
 
 [Service]
 Type=simple
 User=<usuario_app>
 Group=<grupo_app>
 WorkingDirectory=/var/www/muni-serena
-EnvironmentFile=/var/www/muni-serena/.env
+# Django carga .env mediante python-dotenv. No usarlo también como
+# EnvironmentFile: el formato no es idéntico y puede alterar secretos.
 ExecStart=/var/www/muni-serena/venv/bin/gunicorn sgr_project.wsgi:application \
     --bind 127.0.0.1:8000 --workers 3 --timeout 60 --access-logfile - --error-logfile -
 Restart=on-failure

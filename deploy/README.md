@@ -1,6 +1,10 @@
 # Despliegue seguro de SGR La Serena
 
 Estos archivos son plantillas. No se aplican solos y no contienen secretos.
+Para una instalación nueva en Amazon Linux 2023, sigue primero la
+[guía completa de EC2](../docs/Guia-Despliegue-EC2-Amazon-Linux-2023.md).
+phpMyAdmin queda únicamente en loopback y se accede por túnel SSH; no publiques
+su ruta ni el puerto 8081.
 
 ## 1. Apache: HTTPS obligatorio, HSTS, TRACE y phpMyAdmin
 
@@ -104,7 +108,7 @@ Aplicar y verificar en cada despliegue:
 - **SSH:** solo clave pública, sin root, `AllowUsers` acotado, `MaxAuthTries 3`, MACs/KEX fuertes. Usar `deploy/ssh-hardening.conf.example` y validar con `sshd -t` antes de recargar.
 - **Firewall:** permitir solo 22/80/443. MySQL/MariaDB y Gunicorn deben escuchar en `127.0.0.1`, nunca en `0.0.0.0`.
 - **SO:** actualizaciones automáticas (`dnf-automatic`/`unattended-upgrades`), SELinux en enforcing, `auditd`, reloj sincronizado y `fail2ban` para SSH.
-- **Apache:** `TraceEnable off`, `ServerTokens Prod`, `ServerSignature Off`, sin listados de directorios, `/phpmyadmin` restringido, `ProxyAddHeaders Off` y `RequestHeader set X-Forwarded-For "%{REMOTE_ADDR}s"`.
+- **Apache:** `TraceEnable off`, `ServerTokens Prod`, `ServerSignature Off`, sin listados de directorios, `/phpmyadmin` restringido, `ProxyAddHeaders Off` y `RequestHeader set X-Forwarded-For "expr=%{REMOTE_ADDR}"`.
 - **Aplicación:** `DEV_MODE=False`, `DJANGO_DEBUG=False`, `ENABLE_DJANGO_ADMIN=False`, `TRUSTED_PROXY_IPS=127.0.0.1,::1`, `.env` con permisos 600, secretos en SSM/Secrets Manager y `media/` fuera del docroot público.
 - **Systemd:** usar `deploy/systemd/sgr.service.example` como base (`NoNewPrivileges`, `ProtectSystem=strict`, `PrivateTmp`, `ReadWritePaths` acotado).
 - **Backups:** cifrados, con retención definida y prueba de restauración documentada.

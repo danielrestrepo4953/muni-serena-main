@@ -163,7 +163,7 @@ TRUST_PROXY_SSL_HEADER=True
 SECURE_HSTS_SECONDS=31536000
 SECURE_HSTS_INCLUDE_SUBDOMAINS=True
 SECURE_HSTS_PRELOAD=False
-DJANGO_CSRF_TRUSTED_ORIGINS=https://34.232.97.236.sslip.io
+DJANGO_CSRF_TRUSTED_ORIGINS=https://HOST_HTTPS_CONFIGURADO
 
 # Admin deshabilitado por defecto; si se habilita, limitar por IP.
 ENABLE_DJANGO_ADMIN=False
@@ -294,7 +294,7 @@ Al primer ingreso, el superusuario ya puede operar (no hay verificación por cor
 - Perfil y cambio de contraseña: `/login/perfil/`; el cambio de contraseña pide la contraseña actual y la nueva en un solo paso (sin código por correo).
 - Contraseñas: mínimo 12 caracteres, mayúscula, minúscula, número y carácter especial, junto con los validadores de Django.
 - HTTPS: en producción (`DEV_MODE=False` o `DJANGO_DEBUG=False`) se fuerza `SECURE_SSL_REDIRECT`, HSTS de un año, cookies `Secure` y `X-Forwarded-Proto` para Apache. No se puede degradar a HTTP desde el `.env` salvo con `ENFORCE_SECURE_PRODUCTION=False`, pensado solo para mantenimiento.
-- API: `/api/login/` y recuperación aceptan solo `application/json`; rechazan formularios y orígenes cruzados. El cliente Android usa HTTPS con el hostname `34.232.97.236.sslip.io`.
+- API: `/api/login/` y recuperación aceptan solo `application/json`; rechazan formularios y orígenes cruzados. El cliente Android usa HTTPS con el hostname configurado en cada despliegue.
 - Minimización: en producción la API enmascara RUT, teléfono, dirección y correo (`API_MASK_PII=True`).
 - Superficie: `/admin/` está deshabilitado por defecto y `TRACE/TRACK/CONNECT` se rechazan. Las páginas HTML y la API envían `Cache-Control: no-store`.
 - Intentos de login: máximo cinco por cuenta e IP, con bloqueo de 15 minutos. Los identificadores de limitación se guardan como HMAC, no como nombre/IP concatenados.
@@ -380,39 +380,17 @@ autenticado. El perfil **Administrativo** no muestra el bloque de administració
 
 ---
 
-## 9. Preparación para dominio y HTTPS
+## 9. Despliegue en Amazon EC2
 
-La instancia ya cuenta con TLS (Let's Encrypt para `34.232.97.236.sslip.io`). En producción el código fuerza `SECURE_SSL_REDIRECT`, HSTS de un año, `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE` y `SECURE_PROXY_SSL_HEADER`; el `.env` no puede degradarlo salvo con `ENFORCE_SECURE_PRODUCTION=False` durante una ventana de mantenimiento. Apache debe redirigir el puerto 80 a 443, enviar `X-Forwarded-Proto: https` y deshabilitar `TRACE`. La plantilla está en `deploy/apache-sgr-security.conf.example`.
+Para una instancia nueva de **Amazon Linux 2023**, sigue la
+[guía de despliegue completa](docs/Guia-Despliegue-EC2-Amazon-Linux-2023.md).
+Incluye Apache + Gunicorn + MariaDB, HTTPS y passkeys, correo transaccional,
+datos sintéticos para evaluación, backups cifrados en S3 y acceso privado a
+phpMyAdmin por túnel SSH.
 
-Configura `DEV_MODE=False`, `DJANGO_DEBUG=False`, una `DJANGO_SECRET_KEY` única, `DJANGO_ALLOWED_HOSTS=34.232.97.236.sslip.io` y `DJANGO_CSRF_TRUSTED_ORIGINS=https://34.232.97.236.sslip.io`. Deja `SECURE_HSTS_PRELOAD=False` hasta validar todos los subdominios; actívalo después si el dominio es estable.
-
-## 10. Despliegue en AWS EC2 (resumen)
-
-```bash
-sudo apt update
-sudo apt install python3-venv python3-pip git mysql-server phpmyadmin
-# además, para compilar mysqlclient:
-sudo apt install python3-dev default-libmysqlclient-dev build-essential pkg-config
-
-git clone https://github.com/100100110100111001101100001/muni-serena.git
-cd muni-serena
-python3 -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
-
-cp .env.example .env      # ajustar credenciales y DJANGO_ALLOWED_HOSTS
-python manage.py migrate
-python manage.py cargar_datos_legacy
-python manage.py createsuperuser      # configura correo válido; SMTP se habilita cuando esté disponible
-python manage.py collectstatic --noinput
-gunicorn --bind 0.0.0.0:8000 sgr_project.wsgi:application
-```
-
-Antes de habilitar cuentas para usuarios reales en EC2, configura un SMTP institucional en `.env`; sin transporte de correo, la verificación solo puede completarse por la consola del servidor y no debe usarse como flujo público. Tras instalar el certificado en Nginx, activa los flags descritos en la sección anterior; no habilites cookies seguras, redirect o HSTS mientras el sitio siga en HTTP.
-
-Verificación con phpMyAdmin: ingresar a `http://IP_EC2/phpmyadmin`, elegir la base
-`sgr_laserena` y comprobar las tablas `gestion_institucional_delegacion`,
-`ficha_desempeno_funcionario`, `agenda_colectiva_compromiso`, etc., sus relaciones y sus
-registros.
+No uses las instrucciones antiguas basadas en `apt`, Nginx, `runserver` ni
+Gunicorn escuchando en `0.0.0.0`. phpMyAdmin no debe publicarse en la IP ni
+quedar expuesto a Internet.
 
 ---
 

@@ -1,7 +1,7 @@
 # Dependencias del proyecto SGR La Serena
 # Versiones fijadas para despliegues reproducibles (OWASP A03:2025).
-# En la instancia EC2 (Linux) mysqlclient necesita antes:
-#   sudo apt install python3-dev default-libmysqlclient-dev build-essential pkg-config
+# En Amazon Linux 2023, mysqlclient necesita Python headers y MariaDB Connector/C:
+#   sudo dnf install gcc python3.11-devel pkgconf-pkg-config mariadb105-devel
 # Tras cambiar una versión: pip install -r requirements.txt && ejecutar la suite.
 
 Django==5.2.18
