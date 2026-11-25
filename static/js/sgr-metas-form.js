@@ -22,7 +22,7 @@
         });
 
         container.addEventListener('click', function (event) {
-            if (!event.target.classList.contains('quitar-item')) return;
+            if (!event.target.closest('.quitar-item')) return;
             var row = event.target.closest('.item-row');
             if (!row) return;
             var deleteField = row.querySelector('input[name$="-DELETE"]');

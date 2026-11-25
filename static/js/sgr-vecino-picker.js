@@ -122,7 +122,75 @@
         });
     }
 
+    function sugerencias(input) {
+        var grupo = input.closest('[data-vecino-sugerencias]');
+        var select = selectDelWidget(grupo);
+        var resultados = grupo.querySelector('[data-vecino-resultados]');
+        var territorio = input.closest('form').querySelector('[name="territorio"]');
+        var consulta = normalizar(input.value.trim());
+        var rut = /^[0-9. -]+k?$/i.test(consulta) ? consulta.replace(/[. -]/g, '') : '';
+        resultados.replaceChildren();
+        if (consulta.length >= 2) {
+            Array.from(select.options).filter(function (opcion) {
+                if (!opcion.value || (territorio && territorio.value && opcion.dataset.territorio
+                        && opcion.dataset.territorio !== territorio.value)) return false;
+                return rut ? (opcion.dataset.rut || '').toLowerCase().replace(/[. -]/g, '').startsWith(rut)
+                    : normalizar(opcion.dataset.nombre || opcion.textContent).includes(consulta);
+            }).slice(0, 10).forEach(function (opcion) {
+                var boton = document.createElement('button');
+                boton.type = 'button';
+                boton.className = 'list-group-item list-group-item-action';
+                boton.textContent = opcion.textContent;
+                boton.addEventListener('click', function () {
+                    select.value = opcion.value;
+                    select.dispatchEvent(new Event('change', { bubbles: true }));
+                    input.value = opcion.dataset.nombre || opcion.textContent;
+                    resultados.hidden = true;
+                    input.setAttribute('aria-expanded', 'false');
+                    input.focus();
+                });
+                resultados.appendChild(boton);
+            });
+        }
+        resultados.hidden = !resultados.childElementCount;
+        input.setAttribute('aria-expanded', String(!resultados.hidden));
+    }
+
+    function mostrarSeleccion(select) {
+        var grupo = select.closest('[data-vecino-sugerencias]');
+        if (!grupo) return;
+        var opcion = select.selectedOptions[0];
+        grupo.querySelector('[data-vecino-consulta]').value = opcion && opcion.value
+            ? opcion.dataset.nombre || opcion.textContent : '';
+    }
+
+    function iniciarSugerencias(contenedor) {
+        contenedor.querySelectorAll('[data-vecino-sugerencias] select').forEach(mostrarSeleccion);
+    }
+
+    document.addEventListener('sgr:modal-cargado', function (evento) {
+        iniciarSugerencias(evento.detail.container);
+    });
+    document.addEventListener('DOMContentLoaded', function () { iniciarSugerencias(document); });
+    document.addEventListener('change', function (evento) {
+        if (evento.target.matches('[data-vecino-sugerencias] select')) mostrarSeleccion(evento.target);
+    });
+
+    document.addEventListener('keydown', function (event) {
+        var grupo = event.target.closest('[data-vecino-sugerencias]');
+        if (!grupo || event.key !== 'Escape') return;
+        var resultados = grupo.querySelector('[data-vecino-resultados]');
+        if (resultados.hidden) return;
+        event.stopPropagation();
+        resultados.hidden = true;
+        var input = grupo.querySelector('[data-vecino-consulta]');
+        input.setAttribute('aria-expanded', 'false');
+        input.focus();
+    });
+
     document.addEventListener('input', function (event) {
+        var consulta = event.target.closest('[data-vecino-consulta]');
+        if (consulta) sugerencias(consulta);
         var input = event.target.closest('[data-vecino-buscar]');
         if (input) {
             filtrar(input);

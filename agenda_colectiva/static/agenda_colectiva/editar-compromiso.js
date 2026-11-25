@@ -6,6 +6,7 @@
         form.dataset.compromisoEditInicializado = 'true';
 
         var vecinoSelect = form.querySelector('[name="vecino_registrado"]');
+        var rutInput = form.querySelector('[data-vecino-rut]');
         var hiddenVecino = form.querySelector('[name="vecino"]');
         var telefonoInput = form.querySelector('[name="telefono"]');
         var casoSelect = form.querySelector('[name="caso_social"]');
@@ -22,6 +23,7 @@
             var telefono = opcion.getAttribute('data-source-phone') || opcion.getAttribute('data-telefono');
             if (nombre) hiddenVecino.value = nombre;
             if (telefono) telefonoInput.value = telefono;
+            if (rutInput) rutInput.value = opcion.dataset.rut || opcion.dataset.sourceRut || '';
         }
 
         function filtrarOpciones(selector, territorio, responsable) {
@@ -43,8 +45,9 @@
                 actividadSelect.value = '';
                 actividadSelect.disabled = true;
                 actividadField.classList.add('d-none');
-                vecinoSelect.value = '';
-                completarContacto(casoSelect.options[casoSelect.selectedIndex]);
+                var casoOpcion = casoSelect.selectedOptions[0];
+                vecinoSelect.value = casoOpcion.dataset.sourceVecino || '';
+                completarContacto(vecinoSelect.value ? vecinoSelect.selectedOptions[0] : casoOpcion);
             } else if (origen === 'actividad' && actividadSeleccionada) {
                 casoSelect.value = '';
                 casoSelect.disabled = true;
@@ -95,6 +98,7 @@
         actualizarFuentes();
         if (casoSelect.value) sincronizarOrigen('caso');
         else if (actividadSelect.value) sincronizarOrigen('actividad');
+        else if (vecinoSelect.value && rutInput) rutInput.value = vecinoSelect.selectedOptions[0].dataset.rut || '';
     }
 
     document.querySelectorAll('form[data-compromiso-edit-form]').forEach(inicializar);

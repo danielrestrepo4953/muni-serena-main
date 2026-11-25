@@ -3,13 +3,11 @@
 {% block contenido %}
 {% if delegacion %}
 <section class="sgr-satelite-hero mb-4" aria-label="Ubicación de la delegación {{ delegacion.nombre }}">
-    <div class="sgr-satelite-hero-fondo" data-bg-image="{{ delegacion.imagen_satelital_url }}" aria-hidden="true"></div>
     <div class="sgr-satelite-hero-contenido">
         <p class="text-uppercase small fw-semibold mb-1 opacity-75">{{ delegacion.tipo }} · {{ delegacion.comuna }}</p>
         <h2 class="h3 fw-bold mb-1">{{ delegacion.nombre }}</h2>
         <p class="mb-0 opacity-75"><i class="bi bi-geo-alt" aria-hidden="true"></i> {{ delegacion.direccion }}</p>
     </div>
-    <span class="sgr-satelite-credito">Imagen satelital © Esri, Maxar, Earthstar Geographics</span>
 </section>
 {% endif %}
 <h2 class="mb-1">Tablero de delegación</h2>

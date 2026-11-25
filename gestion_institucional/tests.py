@@ -221,7 +221,8 @@ class DelegacionSatelitalTests(TestCase):
             with self.subTest(vista=nombre):
                 respuesta = self.client.get(reverse(nombre))
                 self.assertEqual(respuesta.status_code, 200)
-                self.assertContains(respuesta, 'sgr-page-content--satelite')
+                self.assertNotContains(respuesta, 'sgr-page-content--satelite')
+                self.assertNotContains(respuesta, 'data-bg-image')
                 if nombre == 'tablero_delegacion':
                     self.assertContains(respuesta, 'sgr-satelite-hero')
                 else:

@@ -9,7 +9,10 @@
         <h1 class="h2 mb-1">Programación general</h1>
         <p class="text-muted mb-0">Aplica el mismo período y fechas a todas las delegaciones, activas e inactivas.</p>
     </div>
-    <a class="btn btn-outline-secondary" href="{% url 'periodos_lista' %}">Volver</a>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-secondary" href="{% url 'comparar_periodos' %}">Comparar períodos</a>
+        <a class="btn btn-outline-secondary" href="{% url 'exportar_periodos' %}">Exportar períodos</a>
+    </div>
 </div>
 
 <div class="alert alert-info">
@@ -22,6 +25,7 @@
     {% endif %}
 </div>
 
+{% if puede_editar %}
 <div class="card border-0 shadow-sm">
     <div class="card-body">
         <form method="post" class="row g-3" novalidate>
@@ -35,7 +39,7 @@
                 <div class="alert alert-light border mb-0">
                     <strong>Paso 1.</strong> Define el período y sus reglas.
                     <strong>Paso 2.</strong> Indica las fechas y programa.
-                    El período queda creado con sus ítems y luego se activa/cierra automáticamente según las fechas.
+                    Puedes guardar sin ítems y completarlos antes del inicio. Añade una fila por cada combinación de roles que comparta meta y ponderación.
                 </div>
             </div>
             <div class="col-12 col-lg-5">
@@ -88,12 +92,16 @@
                 </button>
             </div>
             <div class="col-12">
+                {% include 'configurarMetasApp/_items_periodo.html' %}
+            </div>
+            <div class="col-12">
                 <button class="btn btn-primary" type="submit">Programar y aplicar a todas las delegaciones</button>
             </div>
         </form>
     </div>
 </div>
 
+{% endif %}
 <section class="card border-0 shadow-sm mt-4" aria-labelledby="programaciones-actuales-titulo">
     <div class="card-header bg-white">
         <h2 class="h5 mb-1" id="programaciones-actuales-titulo">Secuencia de períodos</h2>
@@ -133,13 +141,14 @@
                                     {% elif fila.estado == 'Programado' %}text-bg-primary
                                     {% elif fila.estado == 'Cancelado' %}text-bg-secondary
                                     {% else %}text-bg-dark{% endif %}"
-                                >{{ fila.estado_label }}</span>
+                                >{% if fila.error_inicio %}Borrador{% else %}{{ fila.estado_label }}{% endif %}</span>
                                 {% if fila.inconsistente %}
                                 <span class="badge text-bg-warning">
                                     Variante {{ fila.variante }} de {{ fila.total_variantes }}
                                 </span>
                                 {% endif %}
                             </div>
+                            {% if fila.error_inicio %}<p class="small text-warning mt-2 mb-1">{{ fila.error_inicio }}</p>{% endif %}
                             <p class="small text-muted mt-2 mb-1">
                                 Inicio: {{ fila.fecha_inicio|date:"d/m/Y" }}
                                 · Término: {{ fila.fecha_fin|date:"d/m/Y" }}
@@ -151,16 +160,9 @@
                                 {% endif %}
                             </p>
                         </div>
-                        {% if fila.estado == 'Programado' %}
-                        <div class="d-flex flex-wrap gap-2">
-                            <button class="btn btn-sm btn-outline-primary" type="button" disabled title="Disponible próximamente">
-                                Iniciar anticipadamente
-                            </button>
-                            <button class="btn btn-sm btn-outline-secondary" type="button" disabled title="Disponible próximamente">
-                                Editar programación
-                            </button>
-                        </div>
-                        {% endif %}
+                        {% if puede_editar %}{% if fila.estado == 'Programado' or fila.estado == 'Activo' %}
+                        <a class="btn btn-sm btn-outline-secondary" href="{% url 'editar_programacion' fila.instancia.pk %}">Editar programación</a>
+                        {% endif %}{% endif %}
                     </div>
                 </li>
                 {% endfor %}

@@ -1,47 +1,29 @@
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_http_methods
 
 from auditoriaApp.services import registrar_evento
 from configurarMetasApp.models import ItemMeta, Periodo
+from configurarMetasApp.views import editar_periodo, item_formset_factory
 from gestion_institucional.models import Delegacion
-from rolCRUDApp.decorators import capability_required, role_permission_required
+from rolCRUDApp.decorators import (
+	capability_required, role_permission_required, user_has_capability, user_has_role_permission,
+)
 from .forms import ProgramacionGlobalForm
 from .models import InstanciaProgramacion, ProgramacionPeriodo
+from .services import validar_configuracion_inicio
 
-ITEMS_BASE = [
-    'Cumplimiento de compromisos',
-    'Ejecución de actividades planificadas',
-    'Reuniones con juntas de vecinos',
-    'Ingreso de cartas al tubo',
-    'Tareas administrativas',
-]
-
-
-def _crear_items_iniciales(periodo, fuente=None):
-	"""Copia los ítems de un período anterior o crea la base ponderada al 100%."""
-	if fuente is not None:
-		for item in fuente.items.filter(estado=True).order_by('pk'):
-			nuevo = ItemMeta.objects.create(
-				periodo=periodo,
-				nombre=item.nombre,
-				descripcion=item.descripcion,
-				meta=item.meta,
-				ponderacion=item.ponderacion,
-				estado=True,
-			)
-			nuevo.roles.set(item.roles.all())
-		if periodo.items.exists():
-			return
-	for nombre in ITEMS_BASE:
-		ItemMeta.objects.create(
-			periodo=periodo,
-			nombre=nombre,
-			descripcion='Ítem base creado junto con la programación del período.',
-			meta=1,
-			ponderacion=20,
-			estado=True,
+def _copiar_items(periodo, fuente):
+	if fuente is None:
+		return
+	for item in fuente.items.filter(estado=True).prefetch_related('roles'):
+		nuevo = ItemMeta.objects.create(
+			periodo=periodo, nombre=item.nombre, descripcion=item.descripcion,
+			meta=item.meta, ponderacion=item.ponderacion, estado=True,
 		)
+		nuevo.roles.set(item.roles.all())
 
 
 def _lista_programaciones_globales():
@@ -69,6 +51,7 @@ def _lista_programaciones_globales():
 	}
 	lista = []
 	inconsistencias = []
+	configuracion_por_periodo = {}
 	for filas_instancia in por_instancia.values():
 		variantes = {}
 		for programacion in filas_instancia:
@@ -95,7 +78,19 @@ def _lista_programaciones_globales():
 			inconsistencias.append(nombre)
 
 		for indice, ((estado, fecha_inicio, fecha_fin), filas) in enumerate(variantes.items(), start=1):
+			error_inicio = ''
+			if estado == ProgramacionPeriodo.ESTADO_PROGRAMADO:
+				periodo_id = instancia.periodo_id
+				if periodo_id not in configuracion_por_periodo:
+					try:
+						validar_configuracion_inicio(instancia.periodo)
+					except ValidationError as error:
+						configuracion_por_periodo[periodo_id] = ' '.join(error.messages)
+					else:
+						configuracion_por_periodo[periodo_id] = ''
+				error_inicio = configuracion_por_periodo[periodo_id]
 			lista.append({
+				'error_inicio': error_inicio,
 				'periodo': filas[0].periodo,
 				'instancia': instancia,
 				'mostrar_numero_instancia': len(
@@ -130,11 +125,14 @@ def programacion_individual_deprecada(request, *args, **kwargs):
 	return redirect('programacion_global')
 
 
-@capability_required('abrir_periodos')
-@role_permission_required('metas.edit')
+@role_permission_required('metas.view')
 def programacion_global(request):
+	puede_editar = user_has_role_permission(request.user, 'metas.edit') and user_has_capability(request.user, 'abrir_periodos')
+	if request.method == 'POST' and not puede_editar:
+		raise PermissionDenied
 	form = ProgramacionGlobalForm(request.POST or None)
-	if request.method == 'POST' and form.is_valid():
+	item_formset = item_formset_factory(extra=0)(request.POST if request.POST.get('form-TOTAL_FORMS') is not None else None)
+	if request.method == 'POST' and form.is_valid() and (not item_formset.is_bound or item_formset.is_valid()):
 		periodo_seleccionado = form.cleaned_data.get('periodo')
 		inicio = form.cleaned_data['fecha_inicio']
 		fin = form.cleaned_data['fecha_fin']
@@ -148,12 +146,21 @@ def programacion_global(request):
 					estado=Periodo.ESTADO_INACTIVO,
 					fecha_inicio=inicio,
 					fecha_fin=fin,
-					umbral_minimo_cumplimiento=form.cleaned_data.get('umbral_minimo_cumplimiento') or 80,
-					maximo_computable=form.cleaned_data.get('maximo_computable') or 150,
-					semaforo_verde=form.cleaned_data.get('semaforo_verde') or 80,
-					semaforo_ambar=form.cleaned_data.get('semaforo_ambar') or 60,
+					umbral_minimo_cumplimiento=form.cleaned_data['umbral_minimo_cumplimiento'],
+					maximo_computable=form.cleaned_data['maximo_computable'],
+					semaforo_verde=form.cleaned_data['semaforo_verde'],
+					semaforo_ambar=form.cleaned_data['semaforo_ambar'],
 				)
-				_crear_items_iniciales(periodo, form.cleaned_data.get('clonar_items_de'))
+				filas = [fila.cleaned_data for fila in item_formset
+				         if fila.cleaned_data and not fila.cleaned_data.get('DELETE')] if item_formset.is_bound else []
+				if filas:
+					for datos in filas:
+						item = ItemMeta.objects.create(periodo=periodo, **{
+							campo: datos[campo] for campo in ('nombre', 'descripcion', 'meta', 'ponderacion', 'estado')
+						})
+						item.roles.set(datos['roles'])
+				else:
+					_copiar_items(periodo, form.cleaned_data.get('clonar_items_de'))
 				registrar_evento(
 					'Período creado desde programación', request=request,
 					identificador_objetivo=str(periodo.pk), valor_nuevo=periodo.nombre,
@@ -217,6 +224,9 @@ def programacion_global(request):
 					)
 					creadas += 1
 
+			if form.errors:
+				transaction.set_rollback(True)
+
 		if not form.errors:
 			registrar_evento(
 				'Programación general de período',
@@ -238,8 +248,27 @@ def programacion_global(request):
 	delegaciones_activas = Delegacion.objects.filter(activo=True).order_by('nombre')
 	return render(request, 'gestorPeriodosApp/programacion_global.html', {
 		'form': form,
+		'puede_editar': puede_editar,
+		'item_formset': item_formset,
 		'delegaciones_activas': delegaciones_activas,
 		'total_delegaciones': Delegacion.objects.count(),
 		'programaciones_timeline': programaciones_timeline,
 		'inconsistencias_programacion': inconsistencias_programacion,
 	})
+
+
+@capability_required('abrir_periodos')
+@role_permission_required('metas.edit')
+@require_http_methods(['GET', 'POST'])
+@transaction.atomic
+def editar_programacion_global(request, programacion_id):
+	list(Delegacion.objects.select_for_update().order_by('pk'))
+	instancia = get_object_or_404(InstanciaProgramacion.objects.select_related('periodo'), pk=programacion_id)
+	filas = list(instancia.programaciones.select_for_update().order_by('pk'))
+	estados_editables = (ProgramacionPeriodo.ESTADO_PROGRAMADO, ProgramacionPeriodo.ESTADO_ACTIVO)
+	if (not filas or any(fila.estado not in estados_editables for fila in filas)
+			or len({(fila.estado, fila.fecha_inicio, fila.fecha_fin) for fila in filas}) != 1
+			or InstanciaProgramacion.objects.filter(periodo=instancia.periodo).exclude(pk=instancia.pk).exists()):
+		messages.error(request, 'Esta programación histórica o inconsistente no admite cambios globales.')
+		return redirect('programacion_global')
+	return editar_periodo(request, instancia.periodo_id, instancia_programada=instancia)

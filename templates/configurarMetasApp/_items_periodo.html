@@ -1,0 +1,125 @@
+<section aria-labelledby="items-periodo-titulo">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h2 id="items-periodo-titulo" class="h5 mb-1">Ítems del período</h2>
+            <p class="text-muted small mb-0">Cada rol debe sumar 100% en sus ítems activos.</p>
+        </div>
+        <button type="button" class="btn btn-outline-primary btn-sm" id="agregar-item">
+            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Ítem
+        </button>
+    </div>
+
+    {{ item_formset.management_form }}
+    {% for error in item_formset.non_form_errors %}<div class="text-danger small mb-2">{{ error }}</div>{% endfor %}
+    <div id="items-container" class="d-grid gap-3">
+        {% for item_form in item_formset %}
+        <article class="item-row border rounded p-3">
+            {{ item_form.id }}
+            <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+                <h3 class="h6 mb-0">Ítem {{ forloop.counter }}</h3>
+                <button type="button" class="btn btn-outline-danger btn-sm quitar-item" aria-label="Quitar ítem {{ forloop.counter }}">
+                    <i class="bi bi-trash" aria-hidden="true"></i><span class="ms-1">Quitar</span>
+                </button>
+            </div>
+            <div class="row g-3">
+                <div class="col-12 col-lg-6">
+                    <label class="form-label fw-semibold" for="{{ item_form.nombre.id_for_label }}">{{ item_form.nombre.label }}</label>
+                    {{ item_form.nombre }}
+                    {% for error in item_form.nombre.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-lg-6">
+                    <fieldset class="border-0 p-0 m-0">
+                        <legend class="form-label fw-semibold">{{ item_form.roles.label }}</legend>
+                        <div class="border rounded p-3 d-grid gap-2 sgr-scroll-180">
+                            {% for opcion in item_form.roles %}
+                            <div class="form-check">
+                                {{ opcion.tag }}
+                                <label class="form-check-label" for="{{ opcion.id_for_label }}">{{ opcion.choice_label }}</label>
+                            </div>
+                            {% empty %}
+                            <span class="text-muted small">No hay roles disponibles.</span>
+                            {% endfor %}
+                        </div>
+                    </fieldset>
+                    {% for error in item_form.roles.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12">
+                    <label class="form-label fw-semibold" for="{{ item_form.descripcion.id_for_label }}">{{ item_form.descripcion.label }}</label>
+                    {{ item_form.descripcion }}
+                    {% for error in item_form.descripcion.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-sm-4">
+                    <label class="form-label fw-semibold" for="{{ item_form.meta.id_for_label }}">{{ item_form.meta.label }}</label>
+                    {{ item_form.meta }}
+                    {% for error in item_form.meta.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-sm-4">
+                    <label class="form-label fw-semibold" for="{{ item_form.ponderacion.id_for_label }}">{{ item_form.ponderacion.label }}</label>
+                    {{ item_form.ponderacion }}
+                    {% for error in item_form.ponderacion.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                </div>
+                <div class="col-12 col-sm-4 d-flex align-items-end">
+                    <div class="form-check form-switch pb-2">
+                        {{ item_form.estado }}
+                        <label class="form-check-label" for="{{ item_form.estado.id_for_label }}">Activo</label>
+                    </div>
+                    {{ item_form.DELETE.as_hidden }}
+                </div>
+            </div>
+            {% for error in item_form.non_field_errors %}<div class="text-danger small mt-2">{{ error }}</div>{% endfor %}
+        </article>
+        {% endfor %}
+    </div>
+</section>
+
+<template id="item-vacio">
+    <article class="item-row border rounded p-3">
+        {{ item_formset.empty_form.id }}
+        <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+            <h3 class="h6 mb-0">Nuevo ítem</h3>
+            <button type="button" class="btn btn-outline-danger btn-sm quitar-item" aria-label="Quitar nuevo ítem">
+                <i class="bi bi-trash" aria-hidden="true"></i><span class="ms-1">Quitar</span>
+            </button>
+        </div>
+        <div class="row g-3">
+            <div class="col-12 col-lg-6">
+                <label class="form-label fw-semibold" for="{{ item_formset.empty_form.nombre.id_for_label }}">{{ item_formset.empty_form.nombre.label }}</label>
+                {{ item_formset.empty_form.nombre }}
+            </div>
+            <div class="col-12 col-lg-6">
+                <fieldset class="border-0 p-0 m-0">
+                    <legend class="form-label fw-semibold">{{ item_formset.empty_form.roles.label }}</legend>
+                    <div class="border rounded p-3 d-grid gap-2 sgr-scroll-180">
+                        {% for opcion in item_formset.empty_form.roles %}
+                        <div class="form-check">
+                            {{ opcion.tag }}
+                            <label class="form-check-label" for="{{ opcion.id_for_label }}">{{ opcion.choice_label }}</label>
+                        </div>
+                        {% empty %}
+                        <span class="text-muted small">No hay roles disponibles.</span>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+            </div>
+            <div class="col-12">
+                <label class="form-label fw-semibold" for="{{ item_formset.empty_form.descripcion.id_for_label }}">{{ item_formset.empty_form.descripcion.label }}</label>
+                {{ item_formset.empty_form.descripcion }}
+            </div>
+            <div class="col-12 col-sm-4">
+                <label class="form-label fw-semibold" for="{{ item_formset.empty_form.meta.id_for_label }}">{{ item_formset.empty_form.meta.label }}</label>
+                {{ item_formset.empty_form.meta }}
+            </div>
+            <div class="col-12 col-sm-4">
+                <label class="form-label fw-semibold" for="{{ item_formset.empty_form.ponderacion.id_for_label }}">{{ item_formset.empty_form.ponderacion.label }}</label>
+                {{ item_formset.empty_form.ponderacion }}
+            </div>
+            <div class="col-12 col-sm-4 d-flex align-items-end">
+                <div class="form-check form-switch pb-2">
+                    {{ item_formset.empty_form.estado }}
+                    <label class="form-check-label" for="{{ item_formset.empty_form.estado.id_for_label }}">Activo</label>
+                </div>
+                {{ item_formset.empty_form.DELETE.as_hidden }}
+            </div>
+        </div>
+    </article>
+</template>

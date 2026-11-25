@@ -9,7 +9,10 @@ from .crypto import huella_rut, indice_ciego
 
 def normalizar_rut(valor):
     """Devuelve (cuerpo, dv) si el texto parece un RUT; None en caso contrario."""
-    limpio = re.sub(r'[^0-9Kk]', '', valor or '').upper()
+    valor = (valor or '').strip()
+    if not re.fullmatch(r'[0-9. ]+-?[0-9Kk]', valor):
+        return None
+    limpio = re.sub(r'[^0-9Kk]', '', valor).upper()
     if not re.fullmatch(r'\d{7,8}[0-9K]', limpio):
         return None
     return limpio[:-1], limpio[-1]
@@ -66,18 +69,16 @@ def filtro_rut(consulta, campo_hash):
 
 
 def prefijo_rut(consulta, longitud_minima=3):
-    """Devuelve (longitud, huella) si la consulta sirve como prefijo parcial de RUT.
-
-    Con menos de 3 caracteres o un RUT completo no aplica: en ese caso se usa
-    ``filtro_rut`` contra el índice ciego del RUT completo.
-    """
+    """Busca cuerpos de hasta ocho dígitos incluso si parecen un RUT corto."""
     from .crypto import huella_prefijo_rut
 
-    limpio = re.sub(r'[^0-9Kk]', '', consulta or '').upper()
-    if len(limpio) < longitud_minima or es_rut(consulta):
+    consulta = (consulta or '').strip()
+    if not re.fullmatch(r'[0-9. ]+-?', consulta):
         return None
-    huella = huella_prefijo_rut(limpio)
-    return (len(limpio), huella) if huella else None
+    limpio = re.sub(r'[^0-9]', '', consulta)
+    if not longitud_minima <= len(limpio) <= 8:
+        return None
+    return len(limpio), huella_prefijo_rut(limpio)
 
 
 def filtro_codigo(consulta, campo='codigo'):

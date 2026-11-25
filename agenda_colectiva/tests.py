@@ -554,7 +554,7 @@ class CompromisosVencimientoTests(TestCase):
         self.assertEqual(respuesta.status_code, 200)
         self.assertEqual(respuesta.context['compromiso_destacado_id'], objetivo.pk)
         self.assertContains(respuesta, 'sgr-compromiso-destacado')
-        self.assertContains(respuesta, 'rut-vecino-registrado')
+        self.assertContains(respuesta, 'RUT del vecino')
 
     def test_opciones_de_vecino_muestran_el_rut(self):
         from vecinosApp.models import Vecino

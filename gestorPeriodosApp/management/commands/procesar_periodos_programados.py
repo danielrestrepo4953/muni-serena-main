@@ -28,6 +28,8 @@ class Command(BaseCommand):
 				f'{resultado["conflictos"]} delegación(es). Revise los rangos superpuestos; '
 				'no se aplicaron cambios.'
 			)
+		if resultado.get('borradores_bloqueados'):
+			self.stdout.write(self.style.WARNING('Inicio bloqueado: hay una programación con ítems o ponderaciones incompletos.'))
 		self.stdout.write(self.style.SUCCESS(
 			f'Programaciones activadas: {resultado["activadas"]}; '
 			f'cerradas: {resultado["cerradas"]}; delegaciones con conflictos: 0.'

@@ -37,11 +37,18 @@ def _contexto_modal(request, periodo_form, item_formset, periodo=None):
 def _error_ponderaciones_por_rol(items):
     totales = {}
     nombres = {}
+    identidades = set()
+    from gestorPeriodosApp.services import normalizar_nombre_item
+
     for item in items:
         if not item.get('estado', True):
             continue
         for rol_asignado in item['roles']:
             rol_id = rol_asignado.pk
+            clave = (rol_id, normalizar_nombre_item(item['nombre']))
+            if clave in identidades:
+                return f'El rol «{rol_asignado.nombre}» tiene ítems repetidos: «{item["nombre"]}».'
+            identidades.add(clave)
             totales[rol_id] = totales.get(rol_id, Decimal('0')) + item['ponderacion']
             nombres[rol_id] = rol_asignado.nombre
 
@@ -58,8 +65,10 @@ def _error_ponderaciones_por_rol(items):
     return None
 
 
-def _guardar_periodo(request, periodo=None):
-    periodo_form = PeriodoForm(request.POST, periodo=periodo)
+def _guardar_periodo(request, periodo=None, instancia_programada=None):
+    inicial = ({campo: getattr(periodo, campo) for campo in
+                ('nombre', 'maximo_computable')} if periodo else {})
+    periodo_form = PeriodoForm(request.POST, periodo=periodo, instancia=instancia_programada, initial=inicial)
     item_formset = item_formset_factory(extra=1 if periodo is None else 0)(request.POST)
 
     if periodo_form.is_valid() and item_formset.is_valid():
@@ -76,9 +85,10 @@ def _guardar_periodo(request, periodo=None):
             for form in item_formset
             if form.cleaned_data and not form.cleaned_data.get('DELETE', False)
         ]
-        if not items:
+        if not any(item['estado'] for item in items) and (instancia_programada is None or periodo.estado == Periodo.ESTADO_ACTIVO):
             periodo_form.add_error(None, 'Agrega al menos un ítem al período.')
-        elif error_ponderaciones := _error_ponderaciones_por_rol(items):
+        elif (error_ponderaciones := _error_ponderaciones_por_rol(items)) and (
+                instancia_programada is None or periodo.estado == Periodo.ESTADO_ACTIVO):
             periodo_form.add_error(None, error_ponderaciones)
         else:
             valores = {
@@ -103,6 +113,14 @@ def _guardar_periodo(request, periodo=None):
                     )
                     for campo, valor in valores.items():
                         setattr(periodo, campo, valor)
+                    if instancia_programada is not None:
+                        valores.update(fecha_inicio=periodo_form.cleaned_data['fecha_inicio'],
+                                       fecha_fin=periodo_form.cleaned_data['fecha_fin'])
+                        for campo in ('fecha_inicio', 'fecha_fin'):
+                            setattr(periodo, campo, valores[campo])
+                        instancia_programada.programaciones.update(
+                            fecha_inicio=periodo.fecha_inicio, fecha_fin=periodo.fecha_fin,
+                        )
                     periodo.save(update_fields=list(valores))
                     mensaje = 'Período actualizado correctamente.'
                 delegaciones_nuevas = set(
@@ -161,7 +179,7 @@ def _guardar_periodo(request, periodo=None):
             # renombrar el período no debe declarar "ítems definidos".
             if items_modificados:
                 registrar_evento('Ítems de metas definidos', request=request, identificador_objetivo=str(periodo.pk))
-            return guardado_ok(request, reverse('periodos_lista'))
+            return guardado_ok(request, reverse('programacion_global' if instancia_programada else 'periodos_lista'))
 
     if es_peticion_ajax(request):
         return respuesta_formulario(request, PLANTILLA_MODAL, _contexto_modal(request, periodo_form, item_formset, periodo))
@@ -249,13 +267,13 @@ def crear_periodo(request):
 
 @capability_required('abrir_periodos')
 @role_permission_required('metas.edit')
-def editar_periodo(request, periodo_id):
+def editar_periodo(request, periodo_id, instancia_programada=None):
     periodo = get_object_or_404(Periodo, pk=periodo_id)
     if periodo.estado == Periodo.ESTADO_CERRADO and not periodo.permite_edicion:
         messages.error(request, 'El período está cerrado. Habilita la edición o reábrelo para modificarlo.')
         return redirect('periodos_lista')
     if request.method == 'POST':
-        return _guardar_periodo(request, periodo)
+        return _guardar_periodo(request, periodo, instancia_programada)
     item_formset = item_formset_factory(extra=0)(initial=[
         {
             'id': item.pk,
@@ -277,10 +295,10 @@ def editar_periodo(request, periodo_id):
     }
     if es_peticion_ajax(request):
         return respuesta_formulario(request, PLANTILLA_MODAL, _contexto_modal(
-            request, PeriodoForm(initial=inicial, periodo=periodo), item_formset, periodo,
+            request, PeriodoForm(initial=inicial, periodo=periodo, instancia=instancia_programada), item_formset, periodo,
         ))
     return render(request, 'configurarMetasApp/periodo_form.html', {
-        'periodo_form': PeriodoForm(initial=inicial, periodo=periodo),
+        'periodo_form': PeriodoForm(initial=inicial, periodo=periodo, instancia=instancia_programada),
         'item_formset': item_formset,
         'periodo': periodo,
     })

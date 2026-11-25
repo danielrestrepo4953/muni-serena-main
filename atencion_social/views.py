@@ -16,8 +16,8 @@ from agenda_colectiva.models import Compromiso
 from evidenciasApp.models import Evidencia
 from loginApp.security import aplicar_filtro_delegacion, delegacion_activa_de, delegacion_de
 from rolCRUDApp.decorators import role_permission_required
-from sgr_project.busqueda import prefijo_rut
-from sgr_project.crypto import huella_prefijo_rut, huella_rut, normalizar_rut
+from sgr_project.busqueda import filtro_rut, prefijo_rut
+from sgr_project.crypto import huella_rut, normalizar_rut
 from sgr_project.modal import eliminado_ok, es_peticion_ajax, guardado_ok, respuesta_formulario
 from sgr_project.paginacion import paginar
 from sgr_project.utils import nombre_de_usuario
@@ -41,7 +41,7 @@ def _casos_filtrados(request, consulta):
     if consulta:
         filtro = (
             Q(nombre_vecino__icontains=consulta)
-            | Q(rut_vecino_hash=huella_rut(consulta))
+            | filtro_rut(consulta, 'rut_vecino_hash')
         )
         parcial = prefijo_rut(consulta)
         if parcial:
@@ -76,25 +76,22 @@ def _rut_enmascarado(rut):
 @require_GET
 @never_cache
 def sugerencias_vecinos_beneficiario(request):
-    prefijo = normalizar_rut(request.GET.get('q', ''))
-    if len(prefijo) < 3 or len(prefijo) > 9:
-        return JsonResponse({'results': []})
-    if not prefijo.isdigit() and not (prefijo[:-1].isdigit() and prefijo[-1] == 'K'):
+    consulta = request.GET.get('q', '').strip()
+    parcial = prefijo_rut(consulta)
+    filtro = filtro_rut(consulta, 'rut_hash')
+    if parcial:
+        longitud, huella = parcial
+        filtro |= Q(pk__in=VecinoRutPrefijo.objects.filter(
+            longitud=longitud, huella=huella,
+        ).values('vecino_id'))
+    if not filtro:
         return JsonResponse({'results': []})
 
     delegacion = _delegacion_autocompletado(request, request.GET.get('caso_id'))
     if delegacion is None:
         return JsonResponse({'results': []})
 
-    vecino_ids = VecinoRutPrefijo.objects.filter(
-        longitud=len(prefijo),
-        huella=huella_prefijo_rut(prefijo),
-    ).values_list('vecino_id', flat=True)
-    vecinos = Vecino.objects.filter(
-        pk__in=vecino_ids,
-        territorio=delegacion,
-        estado=True,
-    ).order_by('nombre')[:10]
+    vecinos = Vecino.objects.filter(filtro, territorio=delegacion, estado=True).order_by('nombre', 'pk')[:10]
     return JsonResponse({
         'results': [
             {'id': vecino.pk, 'nombre': vecino.nombre, 'rut': _rut_enmascarado(vecino.rut)}

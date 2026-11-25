@@ -272,6 +272,12 @@ class AutocompletadoBeneficiarioTests(TestCase):
             'rut': '••••••••5',
         }])
 
+    def test_sugerencias_aceptan_cuerpo_completo_y_digito_verificador(self):
+        for consulta in ('12345678', '12.345.678', '12.345.678-', '123456785'):
+            with self.subTest(consulta=consulta):
+                respuesta = self.client.get(reverse('sugerencias_vecinos_beneficiario'), {'q': consulta})
+                self.assertEqual([vecino['id'] for vecino in respuesta.json()['results']], [self.vecino.pk])
+
     def test_sugerencias_requieren_tres_caracteres(self):
         respuesta = self.client.get(reverse('sugerencias_vecinos_beneficiario'), {'q': '12'})
 

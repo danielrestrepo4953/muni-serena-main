@@ -10,9 +10,9 @@
             <div>
                 <p class="text-primary fw-semibold mb-1">CONFIGURACIÓN DE METAS</p>
                 <h1 class="h2 mb-1">{% if periodo %}Editar período{% else %}Crear período{% endif %}</h1>
-                <p class="text-muted mb-0">Configura un período y sus metas compartidas entre una o más delegaciones.</p>
+                <p class="text-muted mb-0">Configura un período y sus metas compartidas por todas las delegaciones.</p>
             </div>
-            <a class="btn btn-outline-secondary" href="{% url 'periodos_lista' %}">Volver</a>
+            <a class="btn btn-outline-secondary" href="{% url 'programacion_global' %}">Volver</a>
         </div>
 
         <div id="sgr-form-errors" class="d-none" aria-live="polite">
@@ -27,7 +27,7 @@
                 {% include 'configurarMetasApp/_periodo_form_fields.html' %}
             </div>
             <div class="card-footer bg-white d-flex justify-content-end gap-2 p-3">
-                <a class="btn btn-light" href="{% url 'periodos_lista' %}">Cancelar</a>
+                <a class="btn btn-light" href="{% url 'programacion_global' %}">Cancelar</a>
                 <button class="btn btn-primary" type="submit">{% if periodo %}Guardar cambios{% else %}Crear período{% endif %}</button>
             </div>
         </form>

@@ -64,7 +64,7 @@
                 {% endif %}
                 {% if periodo_medicion_actual %}
                 {% if 'metas' in nav_modules %}
-                <a class="sgr-chip text-decoration-none" href="{% url 'periodos_lista' %}" title="Ir a la gestión de metas del período: {{ periodo_medicion_actual.nombre }}">
+                <a class="sgr-chip text-decoration-none" href="{% url 'programacion_global' %}" title="Ir a la programación del período: {{ periodo_medicion_actual.nombre }}">
                     <i class="bi bi-calendar3" aria-hidden="true"></i>
                     {{ periodo_medicion_actual.nombre }} ·
                     {% if periodo_medicion_actual.dias_restantes is not None %}
@@ -146,8 +146,7 @@
                         {% if 'agenda' in nav_modules %}<a class="sgr-side-link" href="{% url 'tubo_tablero' %}"{% if request.path|slice:':8' == '/agenda/' %} aria-current="page"{% endif %}><i class="bi bi-kanban" aria-hidden="true"></i> Agenda colectiva</a>{% endif %}
                         {% if 'social' in nav_modules %}<a class="sgr-side-link" href="{% url 'lista_casos' %}"{% if request.path|slice:':8' == '/social/' %} aria-current="page"{% endif %}><i class="bi bi-people" aria-hidden="true"></i> Atención social</a>{% endif %}
                         {% if 'evidencias' in nav_modules %}<a class="sgr-side-link" href="{% url 'dashboard_evidencias' %}"{% if request.path|slice:':12' == '/evidencias/' %} aria-current="page"{% endif %}><i class="bi bi-images" aria-hidden="true"></i> Evidencias</a>{% endif %}
-                        {% if 'metas' in nav_modules %}<a class="sgr-side-link" href="{% url 'periodos_lista' %}"{% if request.path|slice:':7' == '/metas/' %} aria-current="page"{% endif %}><i class="bi bi-bullseye" aria-hidden="true"></i> Metas</a>{% endif %}
-                        {% if 'metas' in nav_modules and 'edit' in nav_actions.metas and 'abrir_periodos' in nav_caps %}<a class="sgr-side-link" href="{% url 'programacion_global' %}"{% if request.path|slice:':20' == '/metas/programacion/' %} aria-current="page"{% endif %}><i class="bi bi-calendar-range" aria-hidden="true"></i> Programar períodos</a>{% endif %}
+                        {% if 'metas' in nav_modules %}<a class="sgr-side-link" href="{% url 'programacion_global' %}"{% if request.path|slice:':20' == '/metas/programacion/' %} aria-current="page"{% endif %}><i class="bi bi-calendar-range" aria-hidden="true"></i> Programar períodos</a>{% endif %}
                         {% if 'catalogos' in nav_modules %}<a class="sgr-side-link" href="{% url 'tipos_lista' %}"{% if request.path|slice:':16' == '/catalogos/tipos' %} aria-current="page"{% endif %}><i class="bi bi-tags" aria-hidden="true"></i> Tipos de atención</a>{% endif %}
                         {% if 'catalogos' in nav_modules %}<a class="sgr-side-link" href="{% url 'actividades_servicios_lista' %}"{% if request.path|slice:':32' == '/catalogos/actividades-servicios' %} aria-current="page"{% endif %}><i class="bi bi-diagram-3" aria-hidden="true"></i> Actividades y servicios</a>{% endif %}
                         {% if 'catalogos' in nav_modules %}<a class="sgr-side-link" href="{% url 'unidades_lista' %}"{% if request.path|slice:':19' == '/catalogos/unidades' %} aria-current="page"{% endif %}><i class="bi bi-collection" aria-hidden="true"></i> Unidades / catálogos</a>{% endif %}
@@ -229,7 +228,7 @@
     {% endif %}
 
     <div class="{% if request.user.is_authenticated and security_email_verified %}sgr-main-column{% else %}sgr-anonymous-column{% endif %}">
-    <main id="sgr-contenido" tabindex="-1" class="{% if request.user.is_authenticated and security_email_verified %}sgr-page-content{% else %}sgr-anonymous-content container{% endif %}{% if request.user.is_authenticated and security_email_verified and delegacion_activa %} sgr-page-content--satelite{% endif %}">
+    <main id="sgr-contenido" tabindex="-1" class="{% if request.user.is_authenticated and security_email_verified %}sgr-page-content{% else %}sgr-anonymous-content container{% endif %}">
         <div id="sgr-messages" class="d-none" aria-live="polite">
             {% for message in messages %}<p data-kind="{{ message.tags }}">{{ message }}</p>{% endfor %}
         </div>
@@ -265,7 +264,7 @@
     <script src="{% static 'js/sgr-progress.js' %}"></script>
     <script src="{% static 'js/sgr-modal-form.js' %}?v=20261123-4"></script>
     <script src="{% static 'js/sgr-live.js' %}?v=20261123-2"></script>
-    <script src="{% static 'js/sgr-vecino-picker.js' %}?v=20261123-3"></script>
+    <script src="{% static 'js/sgr-vecino-picker.js' %}?v=4"></script>
     <script src="{% static 'js/sgr-skeleton.js' %}?v=20261123-3"></script>
     <script src="{% static 'js/sgr-actividad-evidencias.js' %}"></script>
     <script src="{% static 'js/sgr-atencion-subtipo.js' %}"></script>

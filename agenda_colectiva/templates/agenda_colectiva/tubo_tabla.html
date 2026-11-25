@@ -87,7 +87,7 @@
 <script src="{% static 'agenda_colectiva/notificaciones.js' %}"></script>
 <script src="{% static 'agenda_colectiva/tabla.js' %}"></script>
 <script src="{% static 'agenda_colectiva/actividades-compromiso.js' %}?v=20261123-3"></script>
-<script src="{% static 'agenda_colectiva/editar-compromiso.js' %}"></script>
+<script src="{% static 'agenda_colectiva/editar-compromiso.js' %}?v=2"></script>
 <script nonce="{{ request.csp_nonce }}">
     (function () {
         var modalEl = document.getElementById('modalCrear');
@@ -98,7 +98,7 @@
         var vecinoSelect = document.getElementById('{{ form.vecino_registrado.id_for_label|escapejs }}');
         var hiddenVecino = document.getElementById('{{ form.vecino.id_for_label|escapejs }}');
         var telefonoInput = document.getElementById('{{ form.telefono.id_for_label|escapejs }}');
-        var rutInput = document.getElementById('rut-vecino-registrado');
+        var rutInput = document.querySelector('[data-vecino-rut]');
         var casoSelect = document.getElementById('{{ form.caso_social.id_for_label|escapejs }}');
         var actividadSelect = document.getElementById('{{ form.actividad_origen.id_for_label|escapejs }}');
         var actividadField = document.getElementById('actividad-origen-field');
@@ -108,7 +108,7 @@
             if (!opcion || !opcion.value) return;
             var nombre = opcion.getAttribute('data-source-name') || opcion.getAttribute('data-nombre');
             var telefono = opcion.getAttribute('data-source-phone') || opcion.getAttribute('data-telefono');
-            var rut = opcion.getAttribute('data-rut');
+            var rut = opcion.getAttribute('data-rut') || opcion.getAttribute('data-source-rut');
             if (nombre) hiddenVecino.value = nombre;
             if (telefono) telefonoInput.value = telefono;
             if (rutInput) rutInput.value = rut || '';
@@ -170,8 +170,9 @@
                 actividadSelect.value = '';
                 actividadSelect.disabled = true;
                 actividadField.classList.add('d-none');
-                vecinoSelect.value = '';
-                completarContacto(casoSelect.options[casoSelect.selectedIndex]);
+                var casoOpcion = casoSelect.options[casoSelect.selectedIndex];
+                vecinoSelect.value = casoOpcion.getAttribute('data-source-vecino') || '';
+                completarContacto(vecinoSelect.value ? vecinoSelect.selectedOptions[0] : casoOpcion);
             } else if (origen === 'actividad' && actividadSeleccionada) {
                 casoSelect.value = '';
                 casoSelect.disabled = true;
@@ -191,6 +192,10 @@
             responsableSelect.addEventListener('change', actualizarFuentes);
             vecinoSelect.addEventListener('change', function () {
                 if (vecinoSelect.value) {
+                    if (casoSelect.value && casoSelect.selectedOptions[0].dataset.sourceVecino === vecinoSelect.value) {
+                        completarContacto(vecinoSelect.selectedOptions[0]);
+                        return;
+                    }
                     casoSelect.value = '';
                     actividadSelect.value = '';
                     casoSelect.disabled = false;

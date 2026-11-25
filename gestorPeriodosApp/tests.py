@@ -166,6 +166,57 @@ class ProgramacionPeriodoTests(TestCase):
 		self.assertEqual(periodo_vigente(delegacion=self.delegacion).pk, periodo.pk)
 		self.assertIsNone(periodo_vigente(delegacion=otra_delegacion))
 
+	def test_borrador_sin_items_no_inicia(self):
+		periodo = self.crear_periodo('Borrador de medición', self.hoy, self.hoy + timedelta(days=9))
+		programacion = self.crear_programacion(periodo, self.hoy, self.hoy + timedelta(days=9))
+		self.assertEqual(procesar_programaciones(hoy=self.hoy)['borradores_bloqueados'], 1)
+		programacion.refresh_from_db()
+		self.assertEqual(programacion.estado, ProgramacionPeriodo.ESTADO_PROGRAMADO)
+
+	def test_inicio_incluye_delegacion_creada_despues_de_programar(self):
+		periodo = self.crear_periodo('Cobertura al inicio', self.hoy, self.hoy + timedelta(days=8))
+		ItemMeta.objects.create(periodo=periodo, nombre='Meta operativa', meta=10, ponderacion=100).roles.add(self.rol)
+		programacion = self.crear_programacion(periodo, self.hoy, self.hoy + timedelta(days=8))
+		segunda = Delegacion.objects.create(nombre='Nueva delegación', direccion='Calle Dos')
+		self.assertEqual(procesar_programaciones(hoy=self.hoy)['activadas'], 2)
+		self.assertTrue(programacion.instancia.programaciones.filter(
+			delegacion=segunda, estado=ProgramacionPeriodo.ESTADO_ACTIVO,
+		).exists())
+
+	def test_programa_y_edita_items_con_metas_distintas_por_rol(self):
+		admin = User.objects.create_superuser(username='admin_programacion_items', email='periodos@example.org', password='PruebasSeguras2026!')
+		admin.security_profile.correo_verificado = True
+		admin.security_profile.save(update_fields=['correo_verificado'])
+		self.client.force_login(admin)
+		otro_rol = rol.objects.create(nombre='Otro rol operativo')
+		fin = self.hoy + timedelta(days=7)
+		datos = {'nuevo_periodo_nombre': 'Medición conjunta', 'fecha_inicio': self.hoy.isoformat(),
+		         'fecha_fin': fin.isoformat(), 'form-TOTAL_FORMS': 2, 'form-INITIAL_FORMS': 0}
+		for indice, rol_item in enumerate([self.rol, otro_rol]):
+			datos.update({f'form-{indice}-nombre': 'Informe mensual', f'form-{indice}-meta': 10 + indice,
+			              f'form-{indice}-ponderacion': 100, f'form-{indice}-estado': 'on',
+			              f'form-{indice}-roles': rol_item.pk})
+		respuesta = self.client.post(reverse('programacion_global'), datos)
+		self.assertEqual(respuesta.status_code, 302)
+		periodo = Periodo.objects.get(nombre='Medición conjunta')
+		self.assertEqual(set(periodo.items.values_list('roles__pk', 'meta')),
+		                 {(self.rol.pk, Decimal(10)), (otro_rol.pk, Decimal(11))})
+		instancia = periodo.instancias_programacion.get()
+		self.assertEqual(procesar_programaciones(hoy=self.hoy)['activadas'], 1)
+		editar = reverse('editar_programacion', args=[instancia.pk])
+		respuesta = self.client.get(editar)
+		self.assertContains(respuesta, 'Término programado')
+		datos.update({'nombre': periodo.nombre, 'fecha_fin': (fin + timedelta(days=3)).isoformat(),
+		              'umbral_minimo_cumplimiento': 85, 'maximo_computable': 150,
+		              'semaforo_verde': 85, 'semaforo_ambar': 65, 'form-INITIAL_FORMS': 2})
+		for indice, item in enumerate(periodo.items.order_by('pk')):
+			datos[f'form-{indice}-id'] = item.pk
+		respuesta = self.client.post(editar, datos)
+		self.assertEqual(respuesta.status_code, 302)
+		periodo.refresh_from_db()
+		self.assertEqual(periodo.umbral_minimo_cumplimiento, Decimal(85))
+		self.assertEqual(instancia.programaciones.get().fecha_fin, fin + timedelta(days=3))
+
 	def test_procesamiento_activa_programacion_al_llegar_su_fecha(self):
 		periodo = self.crear_periodo(
 			'Período automático', self.hoy, self.hoy + timedelta(days=9),
@@ -173,6 +224,8 @@ class ProgramacionPeriodoTests(TestCase):
 		programacion = self.crear_programacion(
 			periodo, self.hoy, self.hoy + timedelta(days=9),
 		)
+
+		ItemMeta.objects.create(periodo=periodo, nombre='Meta operativa', meta=10, ponderacion=100).roles.add(self.rol)
 
 		resultado = procesar_programaciones(hoy=self.hoy)
 
@@ -282,9 +335,8 @@ class ProgramacionPeriodoTests(TestCase):
 		)
 		fila_futura = respuesta.context['programaciones_timeline'][-1]
 		self.assertEqual(fila_futura['estado'], ProgramacionPeriodo.ESTADO_PROGRAMADO)
-		self.assertContains(respuesta, 'Iniciar anticipadamente')
 		self.assertContains(respuesta, 'Editar programación')
-		self.assertContains(respuesta, 'disabled')
+		self.assertContains(respuesta, 'Borrador')
 
 	def test_lista_global_agrupa_programaciones_iguales_y_advierte_diferencias(self):
 		admin = User.objects.create_superuser(
@@ -620,6 +672,8 @@ class ProgramacionPeriodoTests(TestCase):
 				fecha_fin=fecha_fin + timedelta(days=91),
 			))
 
+		ItemMeta.objects.create(periodo=periodo, nombre='Meta operativa', meta=10, ponderacion=100).roles.add(self.rol)
+
 		vista_previa = StringIO()
 		call_command(
 			'reparar_programacion_periodo',
@@ -775,6 +829,8 @@ class ProgramacionPeriodoTests(TestCase):
 			fecha_inicio=self.hoy,
 			fecha_fin=self.hoy + timedelta(days=10),
 		)
+
+		ItemMeta.objects.create(periodo=periodo, nombre='Meta operativa', meta=10, ponderacion=100).roles.add(self.rol)
 
 		resultado = procesar_programaciones(hoy=self.hoy)
 
@@ -1145,7 +1201,7 @@ class ProgramacionPeriodoTests(TestCase):
 		self.assertEqual(snapshot.items.count(), 0)
 		self.assertEqual(snapshot.cumplimiento_total, Decimal('0.00'))
 
-	def test_meta_repetida_usa_nueva_configuracion_y_hereda_avance_pendiente(self):
+	def test_meta_repetida_hereda_configuracion_y_avance_bajo_umbral(self):
 		inicio = self.hoy - timedelta(days=10)
 		periodo_anterior = self.crear_periodo('Anterior repetición', inicio, inicio + timedelta(days=4))
 		periodo_nuevo = self.crear_periodo('Nuevo repetición', inicio + timedelta(days=5), inicio + timedelta(days=19))
@@ -1170,15 +1226,15 @@ class ProgramacionPeriodoTests(TestCase):
 			programacion=programacion_anterior,
 			nombre=meta_anterior.nombre,
 			meta=meta_anterior.meta,
-			avance=8,
+			avance=7,
 			ponderador=meta_anterior.ponderacion,
 		)
 
 		iniciar_programacion(programacion_nueva, fecha=self.hoy, user=self.usuario)
 
 		actual = ItemDesempeno.objects.get(programacion=programacion_nueva, item_meta=meta_nueva)
-		self.assertEqual(actual.meta, 20)
-		self.assertEqual(actual.avance, 8)
+		self.assertEqual(actual.meta, 10)
+		self.assertEqual(actual.avance, 7)
 		self.assertEqual(actual.ponderador, Decimal('100.00'))
 		self.assertEqual(actual.heredado_de_id, anterior.pk)
 		self.assertTrue(ItemDesempeno.objects.filter(
@@ -1215,7 +1271,7 @@ class ProgramacionPeriodoTests(TestCase):
 			programacion=programacion_anterior,
 			nombre=meta_anterior.nombre,
 			meta=meta_anterior.meta,
-			avance=10,
+			avance=8,
 			ponderador=meta_anterior.ponderacion,
 		)
 
@@ -1359,6 +1415,6 @@ class ProgramacionPeriodoTests(TestCase):
 		self.assertEqual(traspasados, 1)
 		actual = ItemDesempeno.objects.get(programacion=programacion_nueva, item_meta=meta_nueva)
 		self.assertEqual(actual.avance, 4)
-		self.assertEqual(actual.meta, 20)
+		self.assertEqual(actual.meta, 10)
 		self.assertEqual(actual.heredado_de_id, anterior.pk)
 		self.assertEqual(actual.ponderador, Decimal('100.00'))

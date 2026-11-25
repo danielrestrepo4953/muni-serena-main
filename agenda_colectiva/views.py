@@ -285,7 +285,7 @@ def _contexto_tubo(request, form=None):
     if form is None:
         inicial = {}
         caso_id = request.GET.get('caso')
-        if caso_id:
+        if caso_id and caso_id.isascii() and caso_id.isdecimal() and len(caso_id) <= 18:
             caso = aplicar_filtro_delegacion(
                 request, CasoSocial.objects.all(), 'delegacion',
             ).prefetch_related('atenciones').filter(pk=caso_id).first()
@@ -298,6 +298,7 @@ def _contexto_tubo(request, form=None):
                         descripcion = f'{descripcion}. {ultima_atencion.observacion}'[:200]
                 inicial = {
                     'caso_social': caso,
+                    'vecino_registrado': caso.vecino_id,
                     'vecino': caso.nombre_vecino,
                     'telefono': caso.telefono,
                     'territorio': caso.delegacion,

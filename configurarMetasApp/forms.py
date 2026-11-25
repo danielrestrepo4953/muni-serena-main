@@ -35,12 +35,29 @@ class PeriodoForm(SgrForm):
         widget=forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01', 'placeholder': 'Ej: 60'}),
     )
 
-    def __init__(self, *args, periodo=None, **kwargs):
+    def __init__(self, *args, periodo=None, instancia=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.periodo = periodo
+        self.instancia = instancia
+        if instancia is not None:
+            from gestorPeriodosApp.models import ProgramacionPeriodo
+
+            filas = list(instancia.programaciones.order_by('pk'))
+            primera = filas[0]
+            for nombre, etiqueta in (('fecha_inicio', 'Inicio programado'), ('fecha_fin', 'Término programado')):
+                self.fields[nombre] = forms.DateField(
+                    label=etiqueta, initial=getattr(primera, nombre),
+                    widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date', 'class': 'form-control'}),
+                )
+            if any(fila.estado == ProgramacionPeriodo.ESTADO_ACTIVO for fila in filas):
+                self.fields['fecha_inicio'].disabled = True
+                self.fields['nombre'].disabled = True
+                self.fields['maximo_computable'].disabled = True
 
     def clean(self):
         datos = super().clean()
+        if datos.get('fecha_inicio') and datos.get('fecha_fin') and datos['fecha_fin'] <= datos['fecha_inicio']:
+            self.add_error('fecha_fin', 'El término debe ser posterior al inicio.')
         verde = datos.get('semaforo_verde')
         ambar = datos.get('semaforo_ambar')
         if verde is not None and ambar is not None and ambar >= verde:
@@ -49,6 +66,17 @@ class PeriodoForm(SgrForm):
         maximo = datos.get('maximo_computable')
         if minimo is not None and maximo is not None and minimo > maximo:
             self.add_error('umbral_minimo_cumplimiento', 'El umbral mínimo no puede superar el máximo computable.')
+        if self.instancia and datos.get('fecha_inicio') and datos.get('fecha_fin'):
+            from django.utils import timezone
+            from gestorPeriodosApp.models import ProgramacionPeriodo
+
+            if ProgramacionPeriodo.objects.exclude(instancia=self.instancia).filter(
+                estado__in=[ProgramacionPeriodo.ESTADO_PROGRAMADO, ProgramacionPeriodo.ESTADO_ACTIVO],
+                fecha_inicio__lte=datos['fecha_fin'], fecha_fin__gte=datos['fecha_inicio'],
+            ).exists():
+                self.add_error('fecha_fin', 'Las fechas se superponen con otra programación.')
+            if self.fields['fecha_inicio'].disabled and datos.get('fecha_fin', timezone.localdate()) < timezone.localdate():
+                self.add_error('fecha_fin', 'El término de un período activo no puede quedar en el pasado.')
         return datos
 
 

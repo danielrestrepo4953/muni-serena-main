@@ -111,6 +111,27 @@ class JuntaVecinalCrudTests(TestCase):
         junta = JuntaVecinal.objects.get()
         self.assertEqual(junta.territorio, self.delegacion)
 
+    def test_alta_rapida_devuelve_vecino_para_el_formulario_de_junta(self):
+        respuesta = self.client.post(reverse('crear_vecino_rapido'), {
+            'nombre': 'Rosa Vega',
+            'rut': '12.345.678-5',
+            'direccion': 'Calle Los Aromos 100',
+            'territorio': self.delegacion.pk,
+            'telefono': '+56912345678',
+            'estado': 'True',
+        }, secure=True, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(respuesta.status_code, 200)
+        vecino_id = respuesta.json()['vecino']['value']
+        respuesta = self.client.post(reverse('crear_junta'), {
+            'nombre': 'Junta de Vecinos Los Aromos',
+            'direccion': 'Calle Los Aromos 100',
+            'territorio': self.delegacion.pk,
+            'presidente_vecino': vecino_id,
+            'activa': 'on',
+        }, secure=True)
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertEqual(JuntaVecinal.objects.get().presidente_vecino_id, vecino_id)
+
     def test_crear_junta_acepta_nombre_extranjero_complejo(self):
         respuesta = self.client.post(reverse('crear_junta'), {
             'nombre': 'Junta Vecinal Szczecin',
@@ -241,6 +262,9 @@ class JuntaVecinalCrudTests(TestCase):
         self.assertNotContains(respuesta, 'Vecino Inactivo')
         self.assertNotContains(respuesta, 'name="rut"')
         self.assertContains(respuesta, 'vecinosApp/juntas-form.js')
+        self.assertContains(respuesta, 'data-vecino-nuevo')
+        junta = JuntaVecinal.objects.create(nombre='Junta para editar', territorio=self.delegacion)
+        self.assertContains(self.client.get(reverse('editar_junta', args=[junta.pk]), secure=True), 'data-vecino-nuevo')
 
     def test_formulario_vecino_no_muestra_campos_de_junta_ni_tipo_gestion(self):
         junta = JuntaVecinal.objects.create(nombre='JJVV Centro', territorio=self.delegacion)
@@ -319,13 +343,11 @@ class JuntaVecinalCrudTests(TestCase):
     def test_busca_vecino_por_rut_parcial(self):
         vecino = self._crear_vecino('Rosa Parcial', '12.345.678-5')
 
-        respuesta = self.client.get(
-            reverse('vecinos_lista'), {'q': '1234'}, secure=True,
-        )
-
-        self.assertEqual(respuesta.status_code, 200)
-        self.assertEqual(respuesta.context['total'], 1)
-        self.assertEqual(list(respuesta.context['vecinos'])[0].pk, vecino.pk)
+        for consulta in ('1234', '12345678', '12.345.678', '12.345.678-', '123456785'):
+            with self.subTest(consulta=consulta):
+                respuesta = self.client.get(reverse('vecinos_lista'), {'q': consulta}, secure=True)
+                self.assertEqual(respuesta.status_code, 200)
+                self.assertEqual([resultado.pk for resultado in respuesta.context['vecinos']], [vecino.pk])
 
     def test_endpoint_buscar_vecinos_devuelve_resultados(self):
         vecino = self._crear_vecino('Rosa Endpoint', '11.111.111-K')

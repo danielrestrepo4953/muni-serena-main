@@ -101,12 +101,16 @@ def sincronizar_items_programacion(
 				creados += 1
 				continue
 			cambios = {}
-			for campo, valor in {
+			valores = {
 				'nombre': meta.nombre,
 				'meta': meta.meta,
 				'ponderador': meta.ponderacion,
 				'estado': True,
-			}.items():
+			}
+			if desempeno.heredado_de_id:
+				valores.pop('meta')
+				valores['ponderador'] = desempeno.heredado_de.ponderador
+			for campo, valor in valores.items():
 				if getattr(desempeno, campo) != valor:
 					setattr(desempeno, campo, valor)
 					cambios[campo] = valor
@@ -122,6 +126,14 @@ def sincronizar_items_programacion(
 			item.estado = False
 			item.save(update_fields=['estado'])
 		if normalizar_ponderadores:
+			# La normalización anterior no debe convertirse en el peso base al volver a sincronizar.
+			for heredado in ItemDesempeno.objects.filter(
+				funcionario=funcionario, programacion=programacion, item_meta__isnull=True,
+				heredado_de__isnull=False, estado=True,
+			).select_related('heredado_de'):
+				if heredado.ponderador != heredado.heredado_de.ponderador:
+					heredado.ponderador = heredado.heredado_de.ponderador
+					heredado.save(update_fields=['ponderador'])
 			normalizar_ponderadores_programacion(programacion, funcionario_id=funcionario.pk)
 	return creados
 
@@ -130,27 +142,25 @@ def _transferir_pendientes(origen, destino):
 	from ActividadesApp.models import Actividad
 	from ficha_desempeno.models import ItemDesempeno, ItemDesempenoSnapshot
 
+	historicos = {}
 	traspasados = 0
 	funcionarios_afectados = set()
 	items_origen = ItemDesempeno.objects.filter(programacion=origen)
 	if origen.estado == ProgramacionPeriodo.ESTADO_ACTIVO:
 		items_origen = items_origen.filter(estado=True)
 	else:
-		items_origen = items_origen.filter(
-			pk__in=ItemDesempenoSnapshot.objects.filter(
-				snapshot__programacion=origen,
-				activo=True,
-				item_origen__isnull=False,
-			).values('item_origen_id')
-		)
-		if not ItemDesempenoSnapshot.objects.filter(snapshot__programacion=origen).exists():
-			items_origen = ItemDesempeno.objects.filter(programacion=origen)
+		snapshots = ItemDesempenoSnapshot.objects.filter(snapshot__programacion=origen)
+		historicos = {item.item_origen_id: item for item in snapshots.filter(activo=True, item_origen__isnull=False)}
+		if snapshots.exists():
+			items_origen = items_origen.filter(pk__in=historicos)
 	items_origen = items_origen.select_related(
 		'funcionario', 'item_meta', 'heredado_de__item_meta', 'funcionario__cuenta',
 	)
 	for anterior in items_origen:
 		meta_origen = _meta_origen(anterior)
-		if meta_origen is None or anterior.meta is None or anterior.avance >= anterior.meta:
+		valores = historicos.get(anterior.pk, anterior)
+		if (meta_origen is None or not valores.meta
+				or valores.avance * 100 >= valores.meta * origen.periodo.umbral_minimo_cumplimiento):
 			continue
 		roles_funcionario = _roles_funcionario(anterior.funcionario)
 		roles_origen = set(meta_origen.roles.values_list('pk', flat=True))
@@ -160,7 +170,7 @@ def _transferir_pendientes(origen, destino):
 		coincidencias = [
 			meta for meta in metas_nuevas
 			if normalizar_nombre_item(meta.nombre) == normalizar_nombre_item(anterior.nombre)
-			and set(meta.roles.values_list('pk', flat=True)) == roles_origen
+			and (len(roles_funcionario) == 1 or set(meta.roles.values_list('pk', flat=True)) == roles_origen)
 		]
 		if len(coincidencias) > 1:
 			raise ValidationError(
@@ -189,9 +199,11 @@ def _transferir_pendientes(origen, destino):
 				raise ValidationError(
 					f'El ítem nuevo «{anterior.nombre}» ya hereda avance de otro registro.'
 				)
-			desempeno_nuevo.avance = anterior.avance
+			desempeno_nuevo.avance = int(valores.avance)
+			desempeno_nuevo.meta = valores.meta
+			desempeno_nuevo.ponderador = valores.ponderador
 			desempeno_nuevo.heredado_de = anterior
-			desempeno_nuevo.save(update_fields=['avance', 'heredado_de'])
+			desempeno_nuevo.save(update_fields=['avance', 'meta', 'ponderador', 'heredado_de'])
 		elif desempeno_nuevo is None:
 			desempeno_nuevo = ItemDesempeno.objects.create(
 				funcionario=anterior.funcionario,
@@ -199,9 +211,9 @@ def _transferir_pendientes(origen, destino):
 				programacion=destino,
 				heredado_de=anterior,
 				nombre=anterior.nombre,
-				meta=anterior.meta,
-				avance=anterior.avance,
-				ponderador=anterior.ponderador,
+				meta=valores.meta,
+				avance=int(valores.avance),
+				ponderador=valores.ponderador,
 				estado=True,
 			)
 
@@ -277,6 +289,25 @@ def cancelar_programacion(programacion, user=None):
 	return True
 
 
+def validar_configuracion_inicio(periodo):
+	periodo.full_clean(exclude=['delegaciones'])
+	totales = {}
+	identidades = set()
+	for item in periodo.items.filter(estado=True).prefetch_related('roles'):
+		item.clean()
+		roles = [rol for rol in item.roles.all() if rol.estado]
+		if not roles:
+			raise ValidationError(f'El ítem «{item.nombre}» necesita un rol activo.')
+		for rol in roles:
+			clave = (rol.pk, normalizar_nombre_item(item.nombre))
+			if clave in identidades:
+				raise ValidationError(f'El rol «{rol.nombre}» tiene ítems repetidos: «{item.nombre}».')
+			identidades.add(clave)
+			totales[rol.pk] = totales.get(rol.pk, 0) + item.ponderacion
+	if not totales or any(total != 100 for total in totales.values()):
+		raise ValidationError('Cada rol configurado debe tener ítems activos con ponderación total de 100%.')
+
+
 @transaction.atomic
 def iniciar_programacion(programacion, fecha=None, user=None, motivo=''):
 	"""Activa una programación y transfiere metas pendientes una sola vez."""
@@ -293,6 +324,7 @@ def iniciar_programacion(programacion, fecha=None, user=None, motivo=''):
 	if programacion.estado == ProgramacionPeriodo.ESTADO_ACTIVO:
 		return 0
 
+	validar_configuracion_inicio(programacion.periodo)
 	fecha = fecha or timezone.localdate()
 	Delegacion.objects.select_for_update().get(pk=programacion.delegacion_id)
 	anteriores_programados = ProgramacionPeriodo.objects.filter(
@@ -374,7 +406,7 @@ def procesar_programaciones(hoy=None):
 			ProgramacionPeriodo.objects.select_for_update()
 			.filter(delegacion_id__in=delegacion_ids)
 			.select_related('periodo', 'delegacion')
-			.order_by('delegacion_id', 'fecha_inicio', 'orden', 'pk')
+			.order_by('fecha_inicio', 'instancia_id', 'delegacion_id', 'pk')
 		)
 
 		por_delegacion = {}
@@ -404,6 +436,44 @@ def procesar_programaciones(hoy=None):
 				'conflictos': len(delegaciones_con_conflicto),
 			}
 
+		bloqueadas = set()
+		# Una delegación agregada entre la programación y el inicio también queda cubierta.
+		instancias = {}
+		for fila in programaciones:
+			instancias.setdefault(fila.instancia_id, []).append(fila)
+		for filas in instancias.values():
+			primera = next((fila for fila in filas if fila.estado == ProgramacionPeriodo.ESTADO_PROGRAMADO
+			                and fila.fecha_inicio <= hoy), None)
+			if primera is None:
+				continue
+			if any((fila.estado, fila.fecha_inicio, fila.fecha_fin) !=
+			       (primera.estado, primera.fecha_inicio, primera.fecha_fin) for fila in filas):
+				bloqueadas.add(primera.instancia_id)
+				continue
+			faltantes = set(delegacion_ids) - {fila.delegacion_id for fila in filas}
+			if not faltantes:
+				continue
+			try:
+				validar_configuracion_inicio(primera.periodo)
+			except ValidationError:
+				continue
+			if any(otra.instancia_id != primera.instancia_id
+			       and otra.fecha_inicio <= primera.fecha_fin and otra.fecha_fin >= primera.fecha_inicio
+			       for pk in faltantes for otra in por_delegacion.get(pk, [])):
+				bloqueadas.add(primera.instancia_id)
+				continue
+			for delegacion_id in sorted(faltantes):
+				orden = max((fila.orden for fila in programaciones if fila.delegacion_id == delegacion_id), default=0)
+				nueva = ProgramacionPeriodo.objects.create(
+					periodo=primera.periodo, instancia_id=primera.instancia_id, delegacion_id=delegacion_id,
+					fecha_inicio=primera.fecha_inicio, fecha_fin=primera.fecha_fin, orden=orden + 1,
+					creado_por_id=primera.creado_por_id,
+				)
+				programaciones.append(nueva)
+				por_delegacion.setdefault(delegacion_id, []).append(nueva)
+			primera.periodo.delegaciones.add(*faltantes)
+		programaciones.sort(key=lambda fila: (fila.fecha_inicio, fila.instancia_id, fila.delegacion_id))
+		# Un borrador inválido bloquea el inicio global, pero no el cierre de un período anterior.
 		for programacion in programaciones:
 			if (
 				programacion.estado == ProgramacionPeriodo.ESTADO_ACTIVO
@@ -416,9 +486,20 @@ def procesar_programaciones(hoy=None):
 				programacion.estado == ProgramacionPeriodo.ESTADO_PROGRAMADO
 				and programacion.fecha_inicio <= hoy
 			):
+				if any(fila.instancia_id in bloqueadas and fila.fecha_inicio <= programacion.fecha_inicio
+				       for fila in programaciones):
+					continue
+				try:
+					validar_configuracion_inicio(programacion.periodo)
+				except ValidationError:
+					bloqueadas.add(programacion.instancia_id)
+					continue
 				iniciar_programacion(programacion, fecha=programacion.fecha_inicio)
 				activadas += 1
 				if programacion.fecha_fin < hoy:
 					cerrar_programacion(programacion, fecha=programacion.fecha_fin)
 					cerradas += 1
-	return {'activadas': activadas, 'cerradas': cerradas, 'conflictos': 0}
+	resultado = {'activadas': activadas, 'cerradas': cerradas, 'conflictos': 0}
+	if bloqueadas:
+		resultado['borradores_bloqueados'] = len(bloqueadas)
+	return resultado
