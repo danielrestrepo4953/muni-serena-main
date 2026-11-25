@@ -1,0 +1,32 @@
+{% if desempeno %}
+<div class="card mb-4 border-{{ desempeno.color }}">
+    <div class="card-body bg-light">
+        <div class="row align-items-center">
+            <div class="col-md-7">
+                <p class="fs-4 my-1">Estatus: <span class="badge bg-{{ desempeno.color }}">{{ desempeno.color_label }}</span></p>
+                <p class="mb-1"><strong>Cumplimiento:</strong> {{ desempeno.cumplimiento }}%</p>
+                <p class="mb-1"><strong>Meta esperada al día:</strong> {{ desempeno.esperado_hoy }}%</p>
+                <p class="mb-0 text-muted">Día {{ desempeno.dias_transcurridos }} de {{ desempeno.dias_totales }} · restantes: {{ desempeno.dias_restantes|default_if_none:"—" }}</p>
+            </div>
+            <div class="col-md-5 text-center">
+                <div class="display-4 fw-bold text-{{ desempeno.color }}">{{ desempeno.cumplimiento }}%</div>
+                <span class="text-muted">del total acumulado</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<h4>Mis metas</h4>
+<div class="table-responsive mb-4">
+    <table class="table table-sm align-middle">
+        <thead class="table-dark"><tr><th>Ítem</th><th class="text-end">Meta</th><th class="text-end">Avance</th><th class="text-end">Ponderador</th></tr></thead>
+        <tbody>
+            {% for item in funcionario.items_vigentes %}
+            <tr><td>{{ item.nombre }}</td><td class="text-end">{{ item.meta }}</td><td class="text-end">{{ item.avance }}</td><td class="text-end">{{ item.ponderador }}%</td></tr>
+            {% empty %}<tr><td colspan="4" class="text-center text-muted">{% if sin_metas_pendientes %}Sin metas pendientes para el período activo.{% else %}Sin ítems de medición.{% endif %}</td></tr>{% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<div class="alert alert-warning">No hay una ficha de desempeño vinculada a tu cuenta. Pide a un administrador que la cree o vincule.</div>
+{% endif %}

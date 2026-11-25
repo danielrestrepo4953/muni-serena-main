@@ -1,0 +1,57 @@
+<div data-periodo-actual-contenido>
+    <div class="nav nav-tabs mb-3" role="tablist" aria-label="Estadísticas del período">
+        <button type="button" class="nav-link active" id="periodo-tab-trimestre"
+                data-bs-toggle="tab" data-bs-target="#periodo-panel-trimestre" role="tab"
+                aria-controls="periodo-panel-trimestre" aria-selected="true">Trimestre actual</button>
+        {% if puede_ver_desempeno %}
+        <button type="button" class="nav-link" id="periodo-tab-personal"
+                data-bs-toggle="tab" data-bs-target="#periodo-panel-personal" role="tab"
+                aria-controls="periodo-panel-personal" aria-selected="false">Mi rendimiento</button>
+        {% endif %}
+    </div>
+
+    <div class="tab-content">
+        <section class="tab-pane show active" id="periodo-panel-trimestre" role="tabpanel"
+                 aria-labelledby="periodo-tab-trimestre" tabindex="0">
+            {% if trimestre %}
+            <h3 class="h5">{{ trimestre.nombre }}</h3>
+            <dl class="row mb-3">
+                <dt class="col-7">Inicio</dt>
+                <dd class="col-5 text-end">{{ trimestre.fecha_inicio|date:"d/m/Y" }}</dd>
+                <dt class="col-7">Término</dt>
+                <dd class="col-5 text-end">{{ trimestre.fecha_fin|date:"d/m/Y" }}</dd>
+                <dt class="col-8">Días restantes</dt>
+                <dd class="col-4 text-end">{{ dias_restantes_trimestre }}</dd>
+            </dl>
+            {% else %}
+            <p class="text-muted">No hay un trimestre vigente en el calendario.</p>
+            {% endif %}
+
+            {% if puede_ver_desempeno %}
+            <h3 class="h5">Avance de {{ delegacion.nombre }}</h3>
+            <p class="small text-muted mb-2">Período de medición: {{ periodo.nombre }}</p>
+            {% if cumplimiento_total_delegacion is not None %}
+            <dl class="row mb-0">
+                <dt class="col-8">Cumplimiento de la delegación</dt>
+                <dd class="col-4 text-end">{{ cumplimiento_total_delegacion }} %</dd>
+                <dt class="col-8">Avance esperado a la fecha</dt>
+                <dd class="col-4 text-end">{{ promedio_avance_diario }} %</dd>
+                <dt class="col-8">Funcionarios incluidos</dt>
+                <dd class="col-4 text-end">{{ funcionarios_indicadores }}</dd>
+            </dl>
+            {% else %}
+            <p class="text-muted mb-0">Sin metas computables para el avance de la delegación.</p>
+            {% endif %}
+            {% endif %}
+        </section>
+
+        {% if puede_ver_desempeno %}
+        <section class="tab-pane" id="periodo-panel-personal" role="tabpanel"
+                 aria-labelledby="periodo-tab-personal" tabindex="0">
+            <p class="small text-muted mb-2">Período de medición: {{ periodo.nombre }}</p>
+            {% include 'ficha_desempeno/_resumen_personal.html' %}
+            <a class="btn btn-outline-primary btn-sm" href="{% url 'mi_tablero' %}">Ir a Mi tablero</a>
+        </section>
+        {% endif %}
+    </div>
+</div>

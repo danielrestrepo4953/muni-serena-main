@@ -116,6 +116,14 @@ def delegacion_activa_de(request):
     return perfil.delegacion
 
 
+def periodo_medicion_activo(delegacion):
+    """Período de medición vigente para la delegación seleccionada."""
+    from configurarMetasApp.models import periodo_vigente
+
+    periodo = periodo_vigente(delegacion=delegacion) if delegacion else None
+    return periodo if periodo is not None and periodo.esta_vigente else None
+
+
 def delegacion_filtro(request):
     """Delegación por la que corresponde filtrar, o None si la cuenta tiene visión global."""
     if es_vision_global(request.user):

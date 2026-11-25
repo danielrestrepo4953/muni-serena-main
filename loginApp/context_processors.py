@@ -2,7 +2,7 @@ from django.conf import settings
 
 from rolCRUDApp.models import UserRole
 
-from .security import delegacion_activa_de
+from .security import delegacion_activa_de, periodo_medicion_activo
 
 
 def contexto_delegacion(request):
@@ -34,24 +34,13 @@ def contexto_delegacion(request):
             autorizadas = [profile.delegacion]
 
     delegacion_activa = delegacion_activa_de(request)
-    periodo_medicion_actual = None
-    from configurarMetasApp.models import Periodo, periodo_vigente
-
-    periodo = (
-        periodo_vigente(delegacion=delegacion_activa)
-        if delegacion_activa is not None
-        else periodo_vigente()
-    )
-    if periodo is not None and periodo.estado == Periodo.ESTADO_ACTIVO:
-        periodo_medicion_actual = periodo
-
     from calendarioApp.models import trimestre_vigente
 
     return {
         'delegacion_activa': delegacion_activa,
         'delegaciones_autorizadas': autorizadas,
         'roles_usuario': [r.rol.nombre for r in roles],
-        'periodo_medicion_actual': periodo_medicion_actual,
+        'periodo_medicion_actual': periodo_medicion_activo(delegacion_activa),
         'trimestre_actual': trimestre_vigente(),
         'mostrar_tour': not profile.tour_completado and not profile.debe_cambiar_contrasena,
         'passkey_rp_id': settings.PASSKEY_RP_ID,
