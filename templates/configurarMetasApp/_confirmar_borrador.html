@@ -1,0 +1,8 @@
+{% if error_borrador %}
+<div class="alert alert-warning" data-confirmacion-borrador>
+    <p data-error-borrador>{{ error_borrador }}</p>
+    <button type="submit" name="guardar_borrador" value="1" class="btn btn-outline-primary">
+        Guardar como borrador
+    </button>
+</div>
+{% endif %}

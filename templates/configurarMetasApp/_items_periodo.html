@@ -1,4 +1,8 @@
 <section aria-labelledby="items-periodo-titulo">
+    <div data-ponderaciones-roles hidden class="mb-3">
+        <h2 class="h6">Ponderaciones por rol</h2>
+        <ul class="list-unstyled mb-0 d-flex flex-wrap gap-2" aria-live="polite"></ul>
+    </div>
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
             <h2 id="items-periodo-titulo" class="h5 mb-1">Ítems del período</h2>
@@ -13,7 +17,7 @@
     {% for error in item_formset.non_form_errors %}<div class="text-danger small mb-2">{{ error }}</div>{% endfor %}
     <div id="items-container" class="d-grid gap-3">
         {% for item_form in item_formset %}
-        <article class="item-row border rounded p-3">
+        <article class="item-row border rounded p-3{% if item_form.DELETE.value %} d-none{% endif %}">
             {{ item_form.id }}
             <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
                 <h3 class="h6 mb-0">Ítem {{ forloop.counter }}</h3>

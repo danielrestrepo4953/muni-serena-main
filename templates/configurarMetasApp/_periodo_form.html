@@ -11,4 +11,5 @@
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
         <button type="submit" class="btn btn-primary">{% if periodo %}Guardar cambios{% else %}Crear período{% endif %}</button>
     </div>
+    {% include 'configurarMetasApp/_confirmar_borrador.html' with error_borrador=periodo_form.error_borrador %}
 </form>

@@ -187,14 +187,15 @@
             return;
         }
         ev.preventDefault();
-        var submitBtn = form.querySelector('[type=submit]');
+        var datos = new FormData(form, ev.submitter || undefined);
+        var submitBtn = ev.submitter || form.querySelector('[type=submit]');
         if (submitBtn) {
             submitBtn.disabled = true;
         }
         var action = form.getAttribute('action') || window.location.href;
         fetch(action, {
             method: 'POST',
-            body: new FormData(form),
+            body: datos,
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
         })
             .then(function (resp) {

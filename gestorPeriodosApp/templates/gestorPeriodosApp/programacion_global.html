@@ -30,11 +30,12 @@
     <div class="card-body">
         <form method="post" class="row g-3" novalidate>
             {% csrf_token %}
-            {% if form.non_field_errors %}
             <div id="sgr-form-errors" class="d-none" aria-live="polite">
+                {% for campo in form %}{% for error in campo.errors %}<p data-kind="error">{{ campo.label }}: {{ error }}</p>{% endfor %}{% endfor %}
                 {% for error in form.non_field_errors %}<p data-kind="error">{{ error }}</p>{% endfor %}
+                {% for fila in item_formset %}{% if not fila.DELETE.value %}{% for campo in fila.visible_fields %}{% for error in campo.errors %}<p data-kind="error">Ítems · {{ campo.label }}: {{ error }}</p>{% endfor %}{% endfor %}{% endif %}{% endfor %}
+                {% for error in item_formset.non_form_errors %}<p data-kind="error">{{ error }}</p>{% endfor %}
             </div>
-            {% endif %}
             <div class="col-12">
                 <div class="alert alert-light border mb-0">
                     <strong>Paso 1.</strong> Define el período y sus reglas.
@@ -85,6 +86,9 @@
             </div>
             <div class="col-12">
                 <button class="btn btn-primary" type="submit">Programar y aplicar a todas las delegaciones</button>
+            </div>
+            <div class="col-12">
+                {% include 'configurarMetasApp/_confirmar_borrador.html' with error_borrador=form.error_borrador %}
             </div>
         </form>
     </div>
@@ -166,5 +170,5 @@
 
 {% block extra_js %}
 {% load static %}
-<script src="{% static 'js/sgr-metas-form.js' %}?v=3"></script>
+<script src="{% static 'js/sgr-metas-form.js' %}?v=4"></script>
 {% endblock %}

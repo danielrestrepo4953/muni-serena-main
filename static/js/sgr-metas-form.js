@@ -5,6 +5,62 @@
 (function () {
     'use strict';
 
+    function actualizarPonderaciones(container) {
+        var formulario = container.closest('form');
+        var indicador = formulario.querySelector('[data-ponderaciones-roles]');
+        if (!indicador) return;
+        var totales = new Map();
+        container.querySelectorAll('.item-row').forEach(function (fila) {
+            if (!fila.querySelector('[name$="-estado"]').checked || fila.querySelector('[name$="-DELETE"]').value === 'on') return;
+            var valor = fila.querySelector('[name$="-ponderacion"]').value;
+            var partes = /^(?:(\d+)(?:\.(\d{0,2}))?|\.(\d{1,2}))$/.exec(valor);
+            var centesimas = partes ? Number(partes[1] || 0) * 100 + Number((partes[2] || partes[3] || '').padEnd(2, '0')) : null;
+            fila.querySelectorAll('[name$="-roles"]:checked').forEach(function (rol) {
+                var total = totales.get(rol.value) || { nombre: rol.labels[0].textContent.trim(), peso: 0, valido: true };
+                total.valido = total.valido && centesimas !== null && centesimas <= 10000;
+                total.peso += centesimas || 0;
+                totales.set(rol.value, total);
+            });
+        });
+        var lista = indicador.querySelector('ul');
+        lista.replaceChildren();
+        Array.from(totales.values()).sort(function (a, b) {
+            return a.nombre.localeCompare(b.nombre, 'es');
+        }).forEach(function (total) {
+            var item = document.createElement('li');
+            item.className = 'badge ' + (total.valido && total.peso === 10000 ? 'text-bg-success' : 'text-bg-light border');
+            item.textContent = total.nombre + ' · ' + (total.valido
+                ? (total.peso / 100).toLocaleString('es-CL', { maximumFractionDigits: 2 }) + ' %'
+                : 'Ponderación incompleta');
+            lista.appendChild(item);
+        });
+        indicador.hidden = !totales.size;
+    }
+
+    function confirmarBorrador(root) {
+        var aviso = root.querySelector('[data-confirmacion-borrador]');
+        if (!aviso || !window.Swal || aviso.dataset.sgrMostrado) return;
+        aviso.dataset.sgrMostrado = '1';
+        var boton = aviso.querySelector('button');
+        window.Swal.fire({
+            title: 'La configuración está incompleta',
+            text: aviso.querySelector('[data-error-borrador]').textContent.trim(),
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonText: 'Guardar como borrador',
+            cancelButtonText: 'Seguir editando',
+            focusCancel: true
+        }).then(function (resultado) {
+            if (resultado.isConfirmed) {
+                boton.form.requestSubmit(boton);
+            } else {
+                var campo = boton.form.querySelector('.item-row:not(.d-none) input[name$="-ponderacion"]')
+                    || boton.form.querySelector('#agregar-item');
+                if (campo) campo.focus();
+            }
+        });
+    }
+
     function init() {
         var container = document.getElementById('items-container');
         var totalForms = document.getElementById('id_form-TOTAL_FORMS');
@@ -19,6 +75,7 @@
         agregar.addEventListener('click', function () {
             container.insertAdjacentHTML('beforeend', template.replaceAll('__prefix__', totalForms.value));
             totalForms.value = Number(totalForms.value) + 1;
+            actualizarPonderaciones(container);
         });
 
         container.addEventListener('click', function (event) {
@@ -29,9 +86,12 @@
             if (deleteField) {
                 deleteField.value = 'on';
                 row.classList.add('d-none');
+                actualizarPonderaciones(container);
             }
         });
-
+        container.addEventListener('input', function () { actualizarPonderaciones(container); });
+        container.addEventListener('change', function () { actualizarPonderaciones(container); });
+        actualizarPonderaciones(container);
     }
 
     document.addEventListener('click', function (event) {
@@ -65,9 +125,13 @@
     });
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', init);
+        document.addEventListener('DOMContentLoaded', function () { init(); confirmarBorrador(document); });
     } else {
         init();
+        confirmarBorrador(document);
     }
-    document.addEventListener('sgr:modal-cargado', init);
+    document.addEventListener('sgr:modal-cargado', function (event) {
+        init();
+        confirmarBorrador(event.detail.container);
+    });
 })();

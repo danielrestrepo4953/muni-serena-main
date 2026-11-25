@@ -202,7 +202,8 @@ class ProgramacionPeriodoTests(TestCase):
 		self.assertEqual(set(periodo.items.values_list('roles__pk', 'meta')),
 		                 {(self.rol.pk, Decimal(10)), (otro_rol.pk, Decimal(11))})
 		instancia = periodo.instancias_programacion.get()
-		self.assertEqual(procesar_programaciones(hoy=self.hoy)['activadas'], 1)
+		self.assertEqual(instancia.programaciones.get().estado, ProgramacionPeriodo.ESTADO_ACTIVO)
+		self.assertEqual(procesar_programaciones(hoy=self.hoy)['activadas'], 0)
 		editar = reverse('editar_programacion', args=[instancia.pk])
 		respuesta = self.client.get(editar)
 		self.assertContains(respuesta, 'Término programado')
@@ -216,6 +217,51 @@ class ProgramacionPeriodoTests(TestCase):
 		periodo.refresh_from_db()
 		self.assertEqual(periodo.umbral_minimo_cumplimiento, Decimal(85))
 		self.assertEqual(instancia.programaciones.get().fecha_fin, fin + timedelta(days=3))
+
+	def test_borrador_exige_confirmacion_y_fecha_vigente_antes_de_iniciar(self):
+		admin = User.objects.create_superuser(username='admin_borradores', email='borradores@example.org')
+		admin.security_profile.correo_verificado = True
+		admin.security_profile.save(update_fields=['correo_verificado'])
+		self.client.force_login(admin)
+		otra = Delegacion.objects.create(nombre='Otra delegación', direccion='Calle Dos')
+		url = reverse('programacion_global')
+		datos = {
+			'nuevo_periodo_nombre': 'Borrador de evaluación', 'fecha_inicio': self.hoy.isoformat(),
+			'fecha_fin': (self.hoy + timedelta(days=7)).isoformat(),
+			'form-TOTAL_FORMS': 1, 'form-INITIAL_FORMS': 0, 'form-0-nombre': 'Informe mensual',
+			'form-0-meta': 10, 'form-0-ponderacion': '80.25', 'form-0-roles': self.rol.pk, 'form-0-estado': 'on',
+		}
+		respuesta = self.client.post(url, datos)
+		self.assertContains(respuesta, 'Guardar como borrador')
+		self.assertContains(respuesta, '80.25%')
+		self.assertFalse(Periodo.objects.filter(nombre=datos['nuevo_periodo_nombre']).exists())
+		ayer = (self.hoy - timedelta(days=1)).isoformat()
+		respuesta = self.client.post(url, {**datos, 'fecha_inicio': ayer, 'guardar_borrador': '1'})
+		self.assertContains(respuesta, 'El inicio debe ser hoy o una fecha futura.')
+		self.assertNotContains(respuesta, 'data-confirmacion-borrador')
+		self.assertFalse(Periodo.objects.filter(nombre=datos['nuevo_periodo_nombre']).exists())
+
+		respuesta = self.client.post(url, {**datos, 'form-0-ponderacion': '101', 'guardar_borrador': '1'})
+		self.assertNotContains(respuesta, 'data-confirmacion-borrador')
+		self.assertFalse(Periodo.objects.filter(nombre=datos['nuevo_periodo_nombre']).exists())
+
+		self.assertRedirects(self.client.post(url, {**datos, 'guardar_borrador': '1'}), url)
+		periodo = Periodo.objects.get(nombre=datos['nuevo_periodo_nombre'])
+		instancia = periodo.instancias_programacion.get()
+		self.assertEqual(instancia.programaciones.filter(estado=ProgramacionPeriodo.ESTADO_PROGRAMADO).count(), 2)
+		self.assertEqual(procesar_programaciones(hoy=self.hoy)['activadas'], 0)
+		editar = reverse('editar_programacion', args=[instancia.pk])
+		datos.update({
+			'nombre': periodo.nombre, 'umbral_minimo_cumplimiento': 80, 'maximo_computable': 150,
+			'semaforo_verde': 80, 'semaforo_ambar': 60, 'form-INITIAL_FORMS': 1,
+			'form-0-id': periodo.items.get().pk, 'form-0-ponderacion': 100,
+		})
+		respuesta = self.client.post(editar, {**datos, 'fecha_inicio': ayer})
+		self.assertContains(respuesta, 'El inicio debe ser hoy o una fecha futura.')
+		self.assertEqual(periodo.items.get().ponderacion, Decimal('80.25'))
+		self.assertRedirects(self.client.post(editar, datos), url)
+		self.assertEqual(set(instancia.programaciones.filter(estado=ProgramacionPeriodo.ESTADO_ACTIVO)
+		                     .values_list('delegacion_id', flat=True)), {self.delegacion.pk, otra.pk})
 
 	def test_procesamiento_activa_programacion_al_llegar_su_fecha(self):
 		periodo = self.crear_periodo(
@@ -267,7 +313,7 @@ class ProgramacionPeriodoTests(TestCase):
 		self.assertContains(respuesta, 'periodo-trimestral')
 
 		respuesta = self.client.post(url, {
-			'nuevo_periodo_nombre': 'Período para programar',
+			'nuevo_periodo_nombre': 'Período para programar', 'guardar_borrador': '1',
 			'fecha_inicio': inicio.isoformat(),
 			'fecha_fin': (inicio + timedelta(days=89)).isoformat(),
 		})
@@ -520,7 +566,7 @@ class ProgramacionPeriodoTests(TestCase):
 		)
 		url = reverse('programacion_global')
 		base = {
-			'nuevo_periodo_nombre': 'Período futuro independiente',
+			'nuevo_periodo_nombre': 'Período futuro independiente', 'guardar_borrador': '1',
 			'fecha_inicio': inicio.isoformat(),
 			'fecha_fin': (inicio + timedelta(days=89)).isoformat(),
 		}

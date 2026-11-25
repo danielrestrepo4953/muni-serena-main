@@ -391,6 +391,30 @@ def iniciar_programacion(programacion, fecha=None, user=None, motivo=''):
 	return traspasados
 
 
+def iniciar_instancia_si_corresponde(instancia, fecha_inicio, usuario):
+	"""El llamador mantiene bloqueadas las delegaciones durante el guardado."""
+	hoy = timezone.localdate()
+	if fecha_inicio != hoy or ProgramacionPeriodo.objects.filter(
+		estado=ProgramacionPeriodo.ESTADO_ACTIVO,
+	).exists() or Periodo.objects.filter(estado=Periodo.ESTADO_ACTIVO, programaciones__isnull=True).exists():
+		return False
+
+	from gestion_institucional.models import Delegacion
+
+	filas = list(instancia.programaciones.order_by('delegacion_id'))
+	primera = filas[0]
+	faltantes = set(Delegacion.objects.values_list('pk', flat=True)) - {fila.delegacion_id for fila in filas}
+	for delegacion_id in sorted(faltantes):
+		orden = ProgramacionPeriodo.objects.filter(delegacion_id=delegacion_id).order_by('-orden').values_list('orden', flat=True).first() or 0
+		filas.append(ProgramacionPeriodo.objects.create(
+			periodo=instancia.periodo, instancia=instancia, delegacion_id=delegacion_id,
+			fecha_inicio=fecha_inicio, fecha_fin=primera.fecha_fin, orden=orden + 1, creado_por=usuario,
+		))
+	for programacion in filas:
+		iniciar_programacion(programacion, fecha=hoy, user=usuario)
+	return True
+
+
 def procesar_programaciones(hoy=None):
 	"""Procesa todas las delegaciones en una transacción global e idempotente."""
 	hoy = hoy or timezone.localdate()

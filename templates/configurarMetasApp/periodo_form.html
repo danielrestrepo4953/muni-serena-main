@@ -30,11 +30,12 @@
                 <a class="btn btn-light" href="{% url 'programacion_global' %}">Cancelar</a>
                 <button class="btn btn-primary" type="submit">{% if periodo %}Guardar cambios{% else %}Crear período{% endif %}</button>
             </div>
+                {% include 'configurarMetasApp/_confirmar_borrador.html' with error_borrador=periodo_form.error_borrador %}
         </form>
     </div>
 </div>
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/sgr-metas-form.js' %}?v=2"></script>
+<script src="{% static 'js/sgr-metas-form.js' %}?v=4"></script>
 {% endblock %}

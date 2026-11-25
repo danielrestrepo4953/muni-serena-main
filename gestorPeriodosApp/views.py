@@ -6,14 +6,14 @@ from django.views.decorators.http import require_http_methods
 
 from auditoriaApp.services import registrar_evento
 from configurarMetasApp.models import ItemMeta, Periodo
-from configurarMetasApp.views import editar_periodo, item_formset_factory
+from configurarMetasApp.views import editar_periodo, item_formset_factory, validar_items_para_guardar
 from gestion_institucional.models import Delegacion
 from rolCRUDApp.decorators import (
 	capability_required, role_permission_required, user_has_capability, user_has_role_permission,
 )
 from .forms import ProgramacionGlobalForm
 from .models import InstanciaProgramacion, ProgramacionPeriodo
-from .services import validar_configuracion_inicio
+from .services import iniciar_instancia_si_corresponde, validar_configuracion_inicio
 
 def _lista_programaciones_globales():
 	total_delegaciones = Delegacion.objects.count()
@@ -129,82 +129,91 @@ def programacion_global(request):
 		creadas = 0
 		hay_conflicto = False
 
-		with transaction.atomic():
-			delegaciones = list(Delegacion.objects.select_for_update().order_by('pk'))
-			programaciones = list(
-				ProgramacionPeriodo.objects.select_for_update()
-				.filter(delegacion_id__in=[delegacion.pk for delegacion in delegaciones])
-				.select_related('periodo', 'delegacion')
-				.order_by('delegacion_id', 'orden', 'pk')
-			)
-			por_delegacion = {}
-			for programacion in programaciones:
-				por_delegacion.setdefault(programacion.delegacion_id, []).append(programacion)
+		try:
+			with transaction.atomic():
+				delegaciones = list(Delegacion.objects.select_for_update().order_by('pk'))
+				programaciones = list(
+					ProgramacionPeriodo.objects.select_for_update()
+					.filter(delegacion_id__in=[delegacion.pk for delegacion in delegaciones])
+					.select_related('periodo', 'delegacion')
+					.order_by('delegacion_id', 'orden', 'pk')
+				)
+				por_delegacion = {}
+				for programacion in programaciones:
+					por_delegacion.setdefault(programacion.delegacion_id, []).append(programacion)
 
-			for delegacion in delegaciones:
-				for otra in por_delegacion.get(delegacion.pk, []):
-					if otra.estado not in (
-						ProgramacionPeriodo.ESTADO_PROGRAMADO,
-						ProgramacionPeriodo.ESTADO_ACTIVO,
-					):
-						continue
-					if otra.fecha_inicio <= fin and otra.fecha_fin >= inicio:
-						hay_conflicto = True
-						break
-
-			if not delegaciones:
-				form.add_error(None, 'No hay delegaciones registradas para programar.')
-			elif hay_conflicto:
-				form.add_error(
-					None,
-					'No es posible programar el período porque sus fechas se superponen '
-					'con otro período. No se aplicaron cambios.',
-				)
-			else:
-				periodo = Periodo.objects.create(
-					nombre=form.cleaned_data['nuevo_periodo_nombre'],
-					estado=Periodo.ESTADO_INACTIVO,
-					fecha_inicio=inicio,
-					fecha_fin=fin,
-					umbral_minimo_cumplimiento=form.cleaned_data['umbral_minimo_cumplimiento'],
-					maximo_computable=form.cleaned_data['maximo_computable'],
-					semaforo_verde=form.cleaned_data['semaforo_verde'],
-					semaforo_ambar=form.cleaned_data['semaforo_ambar'],
-				)
-				for fila in item_formset:
-					datos = getattr(fila, 'cleaned_data', {})
-					if not datos or datos.get('DELETE'):
-						continue
-					item = ItemMeta.objects.create(periodo=periodo, **{
-						campo: datos[campo] for campo in ('nombre', 'descripcion', 'meta', 'ponderacion', 'estado')
-					})
-					item.roles.set(datos['roles'])
-				registrar_evento(
-					'Período creado desde programación', request=request,
-					identificador_objetivo=str(periodo.pk), valor_nuevo=periodo.nombre,
-				)
-				periodo.delegaciones.set(delegaciones)
-				instancia = InstanciaProgramacion.objects.create(
-					periodo=periodo, numero=1, creado_por=request.user,
-				)
 				for delegacion in delegaciones:
-					orden = max(
-						(programacion.orden for programacion in por_delegacion.get(delegacion.pk, [])),
-						default=0,
-					) + 1
-					ProgramacionPeriodo.objects.create(
-						periodo=periodo,
-						instancia=instancia,
-						delegacion=delegacion,
+					for otra in por_delegacion.get(delegacion.pk, []):
+						if otra.estado not in (
+							ProgramacionPeriodo.ESTADO_PROGRAMADO,
+							ProgramacionPeriodo.ESTADO_ACTIVO,
+						):
+							continue
+						if otra.fecha_inicio <= fin and otra.fecha_fin >= inicio:
+							hay_conflicto = True
+							break
+
+				if not delegaciones:
+					form.add_error(None, 'No hay delegaciones registradas para programar.')
+				elif hay_conflicto:
+					form.add_error(
+						None,
+						'No es posible programar el período porque sus fechas se superponen '
+						'con otro período. No se aplicaron cambios.',
+					)
+				else:
+					items = [
+						fila.cleaned_data for fila in item_formset
+						if fila.cleaned_data and not fila.cleaned_data.get('DELETE')
+					]
+					borrador = validar_items_para_guardar(
+						form, items, request.POST.get('guardar_borrador') == '1', permite_borrador=True,
+					)
+				if not form.errors and not getattr(form, 'error_borrador', None):
+					periodo = Periodo.objects.create(
+						nombre=form.cleaned_data['nuevo_periodo_nombre'],
+						estado=Periodo.ESTADO_INACTIVO,
 						fecha_inicio=inicio,
 						fecha_fin=fin,
-						orden=orden,
-						estado=ProgramacionPeriodo.ESTADO_PROGRAMADO,
-						creado_por=request.user,
+						umbral_minimo_cumplimiento=form.cleaned_data['umbral_minimo_cumplimiento'],
+						maximo_computable=form.cleaned_data['maximo_computable'],
+						semaforo_verde=form.cleaned_data['semaforo_verde'],
+						semaforo_ambar=form.cleaned_data['semaforo_ambar'],
 					)
-					creadas += 1
+					for datos in items:
+						item = ItemMeta.objects.create(periodo=periodo, **{
+							campo: datos[campo] for campo in ('nombre', 'descripcion', 'meta', 'ponderacion', 'estado')
+						})
+						item.roles.set(datos['roles'])
+					registrar_evento(
+						'Período creado desde programación', request=request,
+						identificador_objetivo=str(periodo.pk), valor_nuevo=periodo.nombre,
+					)
+					periodo.delegaciones.set(delegaciones)
+					instancia = InstanciaProgramacion.objects.create(
+						periodo=periodo, numero=1, creado_por=request.user,
+					)
+					for delegacion in delegaciones:
+						orden = max(
+							(programacion.orden for programacion in por_delegacion.get(delegacion.pk, [])),
+							default=0,
+						) + 1
+						ProgramacionPeriodo.objects.create(
+							periodo=periodo,
+							instancia=instancia,
+							delegacion=delegacion,
+							fecha_inicio=inicio,
+							fecha_fin=fin,
+							orden=orden,
+							estado=ProgramacionPeriodo.ESTADO_PROGRAMADO,
+							creado_por=request.user,
+						)
+						creadas += 1
+					iniciado = not borrador and iniciar_instancia_si_corresponde(instancia, inicio, request.user)
+		except ValidationError as error:
+			form.add_error(None, error)
 
-		if not form.errors:
+		if not form.errors and not getattr(form, 'error_borrador', None):
 			registrar_evento(
 				'Programación general de período',
 				request=request,
@@ -214,11 +223,13 @@ def programacion_global(request):
 					f'{creadas} programaciones técnicas creadas'
 				),
 			)
-			messages.success(
-				request,
-				f'Instancia {instancia.numero} de «{periodo.nombre}» programada para '
-				f'todas las delegaciones ({creadas} vinculaciones técnicas).',
-			)
+			if borrador:
+				mensaje = f'«{periodo.nombre}» se guardó como borrador.'
+			elif iniciado:
+				mensaje = f'«{periodo.nombre}» se inició para todas las delegaciones.'
+			else:
+				mensaje = f'«{periodo.nombre}» se programó para todas las delegaciones.'
+			messages.success(request, mensaje)
 			return redirect('programacion_global')
 
 	programaciones_timeline, inconsistencias_programacion = _lista_programaciones_globales()

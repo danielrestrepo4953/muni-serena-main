@@ -1,4 +1,5 @@
 from django import forms
+from django.utils import timezone
 from rolCRUDApp.models import rol
 from sgr_project.forms import SgrForm
 from .models import Periodo
@@ -53,10 +54,15 @@ class PeriodoForm(SgrForm):
                 self.fields['fecha_inicio'].disabled = True
                 self.fields['nombre'].disabled = True
                 self.fields['maximo_computable'].disabled = True
+            else:
+                self.fields['fecha_inicio'].widget.attrs['min'] = timezone.localdate().isoformat()
 
     def clean(self):
         datos = super().clean()
-        if datos.get('fecha_inicio') and datos.get('fecha_fin') and datos['fecha_fin'] <= datos['fecha_inicio']:
+        inicio = datos.get('fecha_inicio')
+        if inicio and self.instancia and not self.fields['fecha_inicio'].disabled and inicio < timezone.localdate():
+            self.add_error('fecha_inicio', 'El inicio debe ser hoy o una fecha futura. Ajusta también el término si corresponde.')
+        if inicio and datos.get('fecha_fin') and datos['fecha_fin'] <= inicio:
             self.add_error('fecha_fin', 'El término debe ser posterior al inicio.')
         verde = datos.get('semaforo_verde')
         ambar = datos.get('semaforo_ambar')
@@ -67,7 +73,6 @@ class PeriodoForm(SgrForm):
         if minimo is not None and maximo is not None and minimo > maximo:
             self.add_error('umbral_minimo_cumplimiento', 'El umbral mínimo no puede superar el máximo computable.')
         if self.instancia and datos.get('fecha_inicio') and datos.get('fecha_fin'):
-            from django.utils import timezone
             from gestorPeriodosApp.models import ProgramacionPeriodo
 
             if ProgramacionPeriodo.objects.exclude(instancia=self.instancia).filter(

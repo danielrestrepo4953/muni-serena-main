@@ -1,4 +1,5 @@
 from django import forms
+from django.utils import timezone
 
 from sgr_project.validators import validar_texto_coherente
 
@@ -53,10 +54,16 @@ class ProgramacionGlobalForm(forms.Form):
 		widget=forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
 	)
 
+	def __init__(self, *args, **kwargs):
+		super().__init__(*args, **kwargs)
+		self.fields['fecha_inicio'].widget.attrs['min'] = timezone.localdate().isoformat()
+
 	def clean(self):
 		datos = super().clean()
 		inicio = datos.get('fecha_inicio')
 		fin = datos.get('fecha_fin')
+		if inicio and inicio < timezone.localdate():
+			self.add_error('fecha_inicio', 'El inicio debe ser hoy o una fecha futura.')
 		if inicio and fin and fin <= inicio:
 			self.add_error('fecha_fin', 'El término debe ser posterior al inicio.')
 		if any(self.data.get(campo) for campo in ('periodo', 'clonar_items_de')):
