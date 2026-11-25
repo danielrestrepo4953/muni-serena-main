@@ -15,17 +15,6 @@ from .forms import ProgramacionGlobalForm
 from .models import InstanciaProgramacion, ProgramacionPeriodo
 from .services import validar_configuracion_inicio
 
-def _copiar_items(periodo, fuente):
-	if fuente is None:
-		return
-	for item in fuente.items.filter(estado=True).prefetch_related('roles'):
-		nuevo = ItemMeta.objects.create(
-			periodo=periodo, nombre=item.nombre, descripcion=item.descripcion,
-			meta=item.meta, ponderacion=item.ponderacion, estado=True,
-		)
-		nuevo.roles.set(item.roles.all())
-
-
 def _lista_programaciones_globales():
 	total_delegaciones = Delegacion.objects.count()
 	programaciones = list(
@@ -131,42 +120,16 @@ def programacion_global(request):
 	if request.method == 'POST' and not puede_editar:
 		raise PermissionDenied
 	form = ProgramacionGlobalForm(request.POST or None)
-	item_formset = item_formset_factory(extra=0)(request.POST if request.POST.get('form-TOTAL_FORMS') is not None else None)
+	item_formset = item_formset_factory(extra=0)(request.POST if any(
+		clave.startswith('form-') for clave in request.POST
+	) else None)
 	if request.method == 'POST' and form.is_valid() and (not item_formset.is_bound or item_formset.is_valid()):
-		periodo_seleccionado = form.cleaned_data.get('periodo')
 		inicio = form.cleaned_data['fecha_inicio']
 		fin = form.cleaned_data['fecha_fin']
 		creadas = 0
 		hay_conflicto = False
 
 		with transaction.atomic():
-			if periodo_seleccionado is None:
-				periodo = Periodo.objects.create(
-					nombre=form.cleaned_data['nuevo_periodo_nombre'].strip(),
-					estado=Periodo.ESTADO_INACTIVO,
-					fecha_inicio=inicio,
-					fecha_fin=fin,
-					umbral_minimo_cumplimiento=form.cleaned_data['umbral_minimo_cumplimiento'],
-					maximo_computable=form.cleaned_data['maximo_computable'],
-					semaforo_verde=form.cleaned_data['semaforo_verde'],
-					semaforo_ambar=form.cleaned_data['semaforo_ambar'],
-				)
-				filas = [fila.cleaned_data for fila in item_formset
-				         if fila.cleaned_data and not fila.cleaned_data.get('DELETE')] if item_formset.is_bound else []
-				if filas:
-					for datos in filas:
-						item = ItemMeta.objects.create(periodo=periodo, **{
-							campo: datos[campo] for campo in ('nombre', 'descripcion', 'meta', 'ponderacion', 'estado')
-						})
-						item.roles.set(datos['roles'])
-				else:
-					_copiar_items(periodo, form.cleaned_data.get('clonar_items_de'))
-				registrar_evento(
-					'Período creado desde programación', request=request,
-					identificador_objetivo=str(periodo.pk), valor_nuevo=periodo.nombre,
-				)
-			else:
-				periodo = Periodo.objects.select_for_update().get(pk=periodo_seleccionado.pk)
 			delegaciones = list(Delegacion.objects.select_for_update().order_by('pk'))
 			programaciones = list(
 				ProgramacionPeriodo.objects.select_for_update()
@@ -198,14 +161,31 @@ def programacion_global(request):
 					'con otro período. No se aplicaron cambios.',
 				)
 			else:
-				periodo.delegaciones.set([delegacion.pk for delegacion in delegaciones])
-				ultimo_numero = InstanciaProgramacion.objects.filter(
-					periodo=periodo,
-				).order_by('-numero').values_list('numero', flat=True).first() or 0
+				periodo = Periodo.objects.create(
+					nombre=form.cleaned_data['nuevo_periodo_nombre'],
+					estado=Periodo.ESTADO_INACTIVO,
+					fecha_inicio=inicio,
+					fecha_fin=fin,
+					umbral_minimo_cumplimiento=form.cleaned_data['umbral_minimo_cumplimiento'],
+					maximo_computable=form.cleaned_data['maximo_computable'],
+					semaforo_verde=form.cleaned_data['semaforo_verde'],
+					semaforo_ambar=form.cleaned_data['semaforo_ambar'],
+				)
+				for fila in item_formset:
+					datos = getattr(fila, 'cleaned_data', {})
+					if not datos or datos.get('DELETE'):
+						continue
+					item = ItemMeta.objects.create(periodo=periodo, **{
+						campo: datos[campo] for campo in ('nombre', 'descripcion', 'meta', 'ponderacion', 'estado')
+					})
+					item.roles.set(datos['roles'])
+				registrar_evento(
+					'Período creado desde programación', request=request,
+					identificador_objetivo=str(periodo.pk), valor_nuevo=periodo.nombre,
+				)
+				periodo.delegaciones.set(delegaciones)
 				instancia = InstanciaProgramacion.objects.create(
-					periodo=periodo,
-					numero=ultimo_numero + 1,
-					creado_por=request.user,
+					periodo=periodo, numero=1, creado_por=request.user,
 				)
 				for delegacion in delegaciones:
 					orden = max(
@@ -223,9 +203,6 @@ def programacion_global(request):
 						creado_por=request.user,
 					)
 					creadas += 1
-
-			if form.errors:
-				transaction.set_rollback(True)
 
 		if not form.errors:
 			registrar_evento(

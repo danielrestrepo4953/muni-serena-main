@@ -42,21 +42,10 @@
                     Puedes guardar sin ítems y completarlos antes del inicio. Añade una fila por cada combinación de roles que comparta meta y ponderación.
                 </div>
             </div>
-            <div class="col-12 col-lg-5">
-                <label class="form-label" for="{{ form.periodo.id_for_label }}">{{ form.periodo.label }}</label>
-                {{ form.periodo }}
-                {% for error in form.periodo.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-            </div>
-            <div class="col-12 col-lg-4">
+            <div class="col-12">
                 <label class="form-label" for="{{ form.nuevo_periodo_nombre.id_for_label }}">{{ form.nuevo_periodo_nombre.label }}</label>
                 {{ form.nuevo_periodo_nombre }}
-                <div class="form-text">Solo si no eliges un período existente.</div>
                 {% for error in form.nuevo_periodo_nombre.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
-            </div>
-            <div class="col-12 col-lg-3">
-                <label class="form-label" for="{{ form.clonar_items_de.id_for_label }}">{{ form.clonar_items_de.label }}</label>
-                {{ form.clonar_items_de }}
-                {% for error in form.clonar_items_de.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
             </div>
             <div class="col-6 col-md-3">
                 <label class="form-label" for="{{ form.umbral_minimo_cumplimiento.id_for_label }}">{{ form.umbral_minimo_cumplimiento.label }}</label>

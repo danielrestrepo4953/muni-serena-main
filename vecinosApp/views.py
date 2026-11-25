@@ -1,6 +1,8 @@
 import re
 
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Q
 from django.http import JsonResponse
@@ -16,7 +18,7 @@ from sgr_project.busqueda import filtro_rut, prefijo_rut
 from loginApp.security import (
     aplicar_filtro_delegacion, delegacion_activa_de, delegacion_de, es_vision_global,
 )
-from rolCRUDApp.decorators import role_permission_required
+from rolCRUDApp.decorators import role_permission_required, user_has_role_permission
 from sgr_project.modal import (
     eliminado_ok, es_peticion_ajax, guardado_ok, redirigir_a_modal, respuesta_formulario,
 )
@@ -30,14 +32,11 @@ def _vecinos_visibles(request):
     return aplicar_filtro_delegacion(request, queryset, 'territorio')
 
 
-def _filtro_busqueda_vecinos(consulta):
+def _filtro_busqueda_vecinos(consulta, solo_identidad=False):
     """Nombre, territorio, junta, RUT completo y RUT parcial (índice de prefijos)."""
-    filtro = (
-        Q(nombre__icontains=consulta)
-        | Q(territorio__nombre__icontains=consulta)
-        | Q(junta_vecinal__nombre__icontains=consulta)
-        | filtro_rut(consulta, 'rut_hash')
-    )
+    filtro = Q(nombre__icontains=consulta) | filtro_rut(consulta, 'rut_hash')
+    if not solo_identidad:
+        filtro |= Q(territorio__nombre__icontains=consulta) | Q(junta_vecinal__nombre__icontains=consulta)
     parcial = prefijo_rut(consulta)
     if parcial:
         longitud, huella = parcial
@@ -61,6 +60,7 @@ def _datos_opcion_vecino(vecino, incluir_telefono=True):
         rut = ''
     datos = {
         'value': vecino.pk,
+        'nombre': vecino.nombre,
         'label': f'{vecino.nombre} · {rut}' if rut else vecino.nombre,
         'rut': _rut_visible(rut),
         'territorio': vecino.territorio_id,
@@ -258,6 +258,28 @@ def _territorios_juntas_permitidos(request):
         return activos
     territorio = delegacion_activa_de(request) or delegacion_de(request.user)
     return activos.filter(pk=territorio.pk) if territorio is not None else activos.none()
+
+
+@login_required
+@require_GET
+@never_cache
+def sugerir_vecinos_directiva(request):
+    if not any(user_has_role_permission(request.user, permiso)
+               for permiso in ('juntas.create', 'juntas.edit')):
+        raise PermissionDenied
+    consulta = request.GET.get('q', '').strip()
+    territorio = request.GET.get('territorio', '')
+    if not re.fullmatch(r'[0-9]{1,19}', territorio) or not 2 <= len(consulta) <= 150:
+        return JsonResponse({'results': []})
+    if not _territorios_juntas_permitidos(request).filter(pk=territorio).exists():
+        return JsonResponse({'results': []})
+    vecinos = Vecino.objects.filter(territorio_id=territorio, estado=True).filter(
+        _filtro_busqueda_vecinos(consulta, solo_identidad=True),
+    ).order_by('nombre', 'pk')[:10]
+    return JsonResponse({'results': [
+        {'id': vecino.pk, 'nombre': vecino.nombre, 'rut': _rut_visible(vecino.rut)}
+        for vecino in vecinos
+    ]})
 
 
 def _guardar_junta_con_vecinos(form):

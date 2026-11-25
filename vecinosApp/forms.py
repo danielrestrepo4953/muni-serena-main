@@ -1,6 +1,7 @@
 import re
 
 from django import forms
+from django.forms.models import ModelChoiceIteratorValue
 from django.db import models
 from django.db import transaction
 
@@ -24,19 +25,23 @@ def puede_seleccionar_delegacion(user):
 class VecinoDelegacionSelect(forms.Select):
     template_name = 'vecinosApp/widgets/vecino_select.html'
 
-    def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
-        option = super().create_option(name, value, label, selected, index, subindex, attrs)
-        vecino = getattr(value, 'instance', None)
-        if vecino is not None:
-            option['attrs']['data-territorio'] = str(vecino.territorio_id)
-            try:
-                option['attrs']['data-rut'] = vecino.rut
-                option['label'] = f'{vecino.nombre} · {vecino.rut}'
-            except Exception:
-                option['attrs']['data-rut'] = ''
+    def id_for_label(self, id_):
+        return f'{id_}-buscar' if id_ else ''
+
+    def optgroups(self, name, value, attrs=None):
+        opciones = [self.create_option(name, '', '---------', not any(value), 0, attrs=attrs)]
+        ids = [pk for pk in value if re.fullmatch(r'[0-9]{1,19}', str(pk))]
+        for vecino in self.choices.queryset.filter(pk__in=ids):
+            rut = re.sub(r'[^0-9Kk]', '', vecino.rut or '').upper()
+            etiqueta = f'{vecino.nombre} · {rut[:2]}.***.***-{rut[-1]}' if len(rut) > 3 else vecino.nombre
             if not vecino.estado:
-                option['label'] = f'{option["label"]} (asignación actual inactiva)'
-        return option
+                etiqueta += ' (asignación actual inactiva)'
+            opcion = self.create_option(
+                name, ModelChoiceIteratorValue(vecino.pk, vecino), etiqueta, True, 1, attrs=attrs,
+            )
+            opcion['attrs']['data-territorio'] = str(vecino.territorio_id)
+            opciones.append(opcion)
+        return [(None, opciones, 0)]
 
 
 class VecinoForm(SgrModelForm):

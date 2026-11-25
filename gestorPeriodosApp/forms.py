@@ -1,32 +1,17 @@
 from django import forms
 
-from configurarMetasApp.models import Periodo
+from sgr_project.validators import validar_texto_coherente
 
 
 class ProgramacionGlobalForm(forms.Form):
-	periodo = forms.ModelChoiceField(
-		label='Usar un período existente',
-		queryset=Periodo.objects.none(),
-		required=False,
-		empty_label='— Crear un período nuevo —',
-		widget=forms.Select(attrs={'class': 'form-select'}),
-	)
 	nuevo_periodo_nombre = forms.CharField(
-		label='Nombre del nuevo período',
-		required=False,
+		label='Nombre del período',
+		validators=[validar_texto_coherente],
 		max_length=100,
 		widget=forms.TextInput(attrs={
 			'class': 'form-control',
 			'placeholder': 'Ej: Gestión 2026',
-			'data-nuevo-periodo': True,
 		}),
-	)
-	clonar_items_de = forms.ModelChoiceField(
-		label='Copiar ítems y ponderaciones de',
-		queryset=Periodo.objects.none(),
-		required=False,
-		empty_label='— Sin copiar ítems —',
-		widget=forms.Select(attrs={'class': 'form-select'}),
 	)
 	umbral_minimo_cumplimiento = forms.DecimalField(
 		label='Umbral mínimo (%)',
@@ -68,23 +53,14 @@ class ProgramacionGlobalForm(forms.Form):
 		widget=forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
 	)
 
-	def __init__(self, *args, **kwargs):
-		super().__init__(*args, **kwargs)
-		periodos = Periodo.objects.order_by('-creado_en')
-		self.fields['periodo'].queryset = periodos.filter(items__estado=True).distinct()
-		self.fields['clonar_items_de'].queryset = periodos
-
 	def clean(self):
 		datos = super().clean()
 		inicio = datos.get('fecha_inicio')
 		fin = datos.get('fecha_fin')
 		if inicio and fin and fin <= inicio:
 			self.add_error('fecha_fin', 'El término debe ser posterior al inicio.')
-		if not datos.get('periodo') and not (datos.get('nuevo_periodo_nombre') or '').strip():
-			self.add_error(
-				'nuevo_periodo_nombre',
-				'Escribe el nombre del período nuevo o elige uno existente.',
-			)
+		if any(self.data.get(campo) for campo in ('periodo', 'clonar_items_de')):
+			self.add_error(None, 'Configura un período nuevo. Ya no se pueden reutilizar ni copiar períodos.')
 		for campo in ('umbral_minimo_cumplimiento', 'maximo_computable', 'semaforo_verde', 'semaforo_ambar'):
 			if datos.get(campo) is None and campo not in self.errors:
 				datos[campo] = self.fields[campo].initial

@@ -1,9 +1,11 @@
-<div class="sgr-vecino-widget" data-vecino-widget
+<div class="sgr-vecino-widget" data-vecino-widget data-directiva-busqueda="{% url 'sugerir_vecinos_directiva' %}"
      data-url="{% url 'crear_vecino_rapido' %}"
      data-territorio="{{ widget.attrs.data_territorio|default:'' }}">
-    <input type="search" class="form-control form-control-sm mb-1" data-vecino-buscar
+    <input type="search" class="form-control form-control-sm mb-1" data-directiva-consulta id="{{ widget.attrs.id }}-buscar" aria-controls="{{ widget.attrs.id }}-resultados" aria-expanded="false"
            placeholder="Buscar por nombre o RUT…" aria-label="Buscar vecino por nombre o RUT" autocomplete="off">
-    {% include "django/forms/widgets/select.html" %}
+    <div id="{{ widget.attrs.id }}-resultados" class="list-group mb-1" data-directiva-resultados hidden></div>
+    <div class="form-text" data-directiva-estado role="status"></div>
+    <div hidden>{% include "django/forms/widgets/select.html" %}</div>
     <div class="mt-1">
         <button type="button" class="btn btn-sm btn-outline-primary" data-vecino-nuevo>
             <i class="bi bi-person-plus" aria-hidden="true"></i> Agregar vecino

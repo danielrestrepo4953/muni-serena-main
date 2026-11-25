@@ -64,7 +64,7 @@
 
 {% block extra_js %}
 {% if form.fields.vecino %}<script src="{% static 'atencion_social/beneficiario-autocomplete.js' %}?v=20261118-presidencia"></script>{% endif %}
-{% if form.fields.presidente_vecino %}<script src="{% static 'vecinosApp/juntas-form.js' %}"></script>{% endif %}
+{% if form.fields.presidente_vecino %}<script src="{% static 'vecinosApp/juntas-form.js' %}?v=2"></script>{% endif %}
 <script nonce="{{ request.csp_nonce }}">
     (function () {
         var btn = document.getElementById('sgr-resend-button');

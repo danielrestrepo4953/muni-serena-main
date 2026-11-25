@@ -8,6 +8,7 @@ urlpatterns = [
     path('crear-rapido/', views.crear_vecino_rapido, name='crear_vecino_rapido'),
     path('crear/', views.crear_vecino, name='crear_vecino'),
     path('juntas/', views.juntas_lista, name='juntas_lista'),
+    path('juntas/sugerir-vecinos/', views.sugerir_vecinos_directiva, name='sugerir_vecinos_directiva'),
     path('juntas/crear/', views.crear_junta, name='crear_junta'),
     path('juntas/<int:junta_id>/editar/', views.editar_junta, name='editar_junta'),
     path('juntas/<int:junta_id>/eliminar/', views.eliminar_junta, name='eliminar_junta'),

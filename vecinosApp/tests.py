@@ -257,14 +257,57 @@ class JuntaVecinalCrudTests(TestCase):
         self.assertContains(respuesta, 'name="presidente_vecino"')
         self.assertContains(respuesta, 'name="secretario"')
         self.assertContains(respuesta, 'name="tesorero"')
-        self.assertContains(respuesta, f'data-territorio="{self.delegacion.pk}"')
-        self.assertContains(respuesta, vecino_activo.nombre)
+        self.assertContains(respuesta, 'data-directiva-consulta', count=3)
+        self.assertContains(respuesta, 'data-directiva-resultados', count=3)
+        self.assertNotContains(respuesta, vecino_activo.nombre)
         self.assertNotContains(respuesta, 'Vecino Inactivo')
         self.assertNotContains(respuesta, 'name="rut"')
         self.assertContains(respuesta, 'vecinosApp/juntas-form.js')
         self.assertContains(respuesta, 'data-vecino-nuevo')
         junta = JuntaVecinal.objects.create(nombre='Junta para editar', territorio=self.delegacion)
         self.assertContains(self.client.get(reverse('editar_junta', args=[junta.pk]), secure=True), 'data-vecino-nuevo')
+
+    def test_sugerencias_globales_solo_devuelven_vecinos_del_territorio_elegido(self):
+        otra = Delegacion.objects.create(nombre='Otra delegación', direccion='Calle Dos')
+        centro = self._crear_vecino('Rosa Vega', '12.345.678-5')
+        externa = self._crear_vecino('Rosa Vega', '12.345.679-3', territorio=otra)
+        self._crear_vecino('Rosa Inactiva', '11.111.111-K', estado=False)
+        self.user.is_superuser = True
+        self.user.save(update_fields=['is_superuser'])
+        url = reverse('sugerir_vecinos_directiva')
+        for consulta in ('Ros', '12.345.67', '12345678'):
+            with self.subTest(consulta=consulta):
+                respuesta = self.client.get(url, {'q': consulta, 'territorio': self.delegacion.pk}, secure=True)
+                self.assertEqual(respuesta.json()['results'], [
+                    {'id': centro.pk, 'nombre': 'Rosa Vega', 'rut': '12.***.***-5'},
+                ])
+        respuesta = self.client.get(url, {'q': 'Rosa', 'territorio': otra.pk}, secure=True)
+        self.assertEqual([fila['id'] for fila in respuesta.json()['results']], [externa.pk])
+        self.assertEqual(self.client.get(url, {'q': 'Rosa'}, secure=True).json()['results'], [])
+
+    def test_sugerencias_locales_no_consultan_otra_delegacion(self):
+        otra = Delegacion.objects.create(nombre='Otra delegación', direccion='Calle Dos')
+        self._crear_vecino('Rosa Externa', '12.345.678-5', territorio=otra)
+        respuesta = self.client.get(reverse('sugerir_vecinos_directiva'),
+                                     {'q': 'Rosa', 'territorio': otra.pk}, secure=True)
+        self.assertEqual(respuesta.json()['results'], [])
+
+    def test_edicion_muestra_asignaciones_sin_precargar_el_padron(self):
+        asignados = [
+            self._crear_vecino('Rosa Presidenta', '12.345.678-5'),
+            self._crear_vecino('Ana Secretaria', '11.111.111-K'),
+            self._crear_vecino('Manuel Tesorero', '12.345.679-3'),
+        ]
+        ajena = self._crear_vecino('Maria Sin Cargo', '12.345.680-7')
+        junta = JuntaVecinal.objects.create(
+            nombre='Junta para editar', territorio=self.delegacion,
+            presidente_vecino=asignados[0], secretario=asignados[1], tesorero=asignados[2],
+        )
+        respuesta = self.client.get(reverse('editar_junta', args=[junta.pk]), secure=True)
+        for vecino in asignados:
+            self.assertContains(respuesta, vecino.nombre)
+            self.assertNotContains(respuesta, vecino.rut)
+        self.assertNotContains(respuesta, ajena.nombre)
 
     def test_formulario_vecino_no_muestra_campos_de_junta_ni_tipo_gestion(self):
         junta = JuntaVecinal.objects.create(nombre='JJVV Centro', territorio=self.delegacion)

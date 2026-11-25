@@ -49,7 +49,8 @@
                 datos.append(campo, input.value.trim());
             }
         });
-        var territorio = document.querySelector('[data-junta-territorio]');
+        var formulario = widget.closest('form');
+        var territorio = formulario && formulario.querySelector('[data-junta-territorio]');
         if (territorio && territorio.value) {
             datos.append('territorio', territorio.value);
         } else if (widget.dataset.territorio) {
@@ -100,10 +101,20 @@
                 throw new Error(resultado.data.mensaje || 'No se pudo crear el vecino.');
             }
             var info = resultado.data.vecino;
-            var opcion = new Option(info.label, info.value, true, true);
+            var etiqueta = widget.dataset.directivaBusqueda
+                ? info.nombre + (info.rut ? ' · ' + info.rut : '') : info.label;
+            var opcion = new Option(etiqueta, info.value, true, true);
             opcion.dataset.nombre = info.label || '';
             opcion.dataset.telefono = info.telefono || '';
             opcion.dataset.rut = info.rut || '';
+            opcion.dataset.territorio = String(info.territorio || '');
+            var formulario = widget.closest('form');
+            var territorio = formulario && formulario.querySelector('[data-junta-territorio]');
+            if (territorio && territorio.value !== opcion.dataset.territorio) {
+                limpiarFormulario(widget);
+                if (error) error.textContent = 'Vecino guardado en su delegación. Selecciónalo allí.';
+                return;
+            }
             select.add(opcion);
             select.value = String(info.value);
             select.dispatchEvent(new Event('change', { bubbles: true }));

@@ -260,13 +260,6 @@ class ProgramacionPeriodoTests(TestCase):
 		admin.security_profile.save(update_fields=['correo_verificado'])
 		self.client.force_login(admin)
 		inicio = self.hoy + timedelta(days=2)
-		periodo = self.crear_periodo(
-			'Período para programar', inicio, inicio + timedelta(days=89),
-		)
-		ItemMeta.objects.create(
-			periodo=periodo, nombre='Meta del planificador', meta=10, ponderacion=100,
-		).roles.add(self.rol)
-
 		url = reverse('programacion_global')
 		respuesta = self.client.get(url)
 		self.assertEqual(respuesta.status_code, 200)
@@ -274,11 +267,15 @@ class ProgramacionPeriodoTests(TestCase):
 		self.assertContains(respuesta, 'periodo-trimestral')
 
 		respuesta = self.client.post(url, {
-			'periodo': periodo.pk,
+			'nuevo_periodo_nombre': 'Período para programar',
 			'fecha_inicio': inicio.isoformat(),
 			'fecha_fin': (inicio + timedelta(days=89)).isoformat(),
 		})
 		self.assertEqual(respuesta.status_code, 302)
+		periodo = Periodo.objects.get(nombre='Período para programar')
+		self.assertFalse(periodo.items.exists())
+		self.assertNotContains(self.client.get(url), 'Usar un período existente')
+		self.assertNotContains(self.client.get(url), 'Copiar ítems')
 		self.assertTrue(ProgramacionPeriodo.objects.filter(
 			periodo=periodo,
 			delegacion=self.delegacion,
@@ -415,57 +412,47 @@ class ProgramacionPeriodoTests(TestCase):
 			activo=False,
 		)
 		inicio = self.hoy + timedelta(days=3)
-		periodo = self.crear_periodo('Período general', inicio, inicio + timedelta(days=89))
-		periodo.delegaciones.add(segunda)
-		ItemMeta.objects.create(
-			periodo=periodo, nombre='Meta general', meta=10, ponderacion=100,
-		)
+		url = reverse('programacion_global')
+		for desplazamiento, nombre, umbral, meta in (
+			(0, 'Primera medición general', 92, 10),
+			(90, 'Segunda medición general', 83, 20),
+		):
+			fecha = inicio + timedelta(days=desplazamiento)
+			respuesta = self.client.post(url, {
+				'nuevo_periodo_nombre': nombre,
+				'fecha_inicio': fecha.isoformat(),
+				'fecha_fin': (fecha + timedelta(days=89)).isoformat(),
+				'umbral_minimo_cumplimiento': umbral,
+				'form-TOTAL_FORMS': 1, 'form-INITIAL_FORMS': 0,
+				'form-0-nombre': 'Meta general', 'form-0-meta': meta, 'form-0-ponderacion': 100,
+				'form-0-estado': 'on', 'form-0-roles': self.rol.pk,
+			})
+			self.assertRedirects(respuesta, url, fetch_redirect_response=False)
+			periodo = Periodo.objects.get(nombre=nombre)
+			self.assertEqual(periodo.umbral_minimo_cumplimiento, umbral)
+			self.assertEqual(periodo.items.get().meta, meta)
+			instancia = periodo.instancias_programacion.get()
+			self.assertEqual(set(instancia.programaciones.values_list('delegacion_id', flat=True)),
+			                 {self.delegacion.pk, segunda.pk})
+			self.assertEqual(self.client.get(reverse('editar_programacion', args=[instancia.pk])).status_code, 200)
 
-		respuesta = self.client.post(reverse('programacion_global'), {
-			'periodo': periodo.pk,
-			'fecha_inicio': inicio.isoformat(),
-			'fecha_fin': (inicio + timedelta(days=89)).isoformat(),
+		primera = Periodo.objects.get(nombre='Primera medición general')
+		edit = self.client.post(reverse('editar_programacion', args=[primera.instancias_programacion.get().pk]), {
+			'nombre': primera.nombre, 'fecha_inicio': primera.fecha_inicio, 'fecha_fin': primera.fecha_fin,
+			'umbral_minimo_cumplimiento': 95, 'maximo_computable': 150,
+			'semaforo_verde': 80, 'semaforo_ambar': 60,
+			'form-TOTAL_FORMS': 1, 'form-INITIAL_FORMS': 1, 'form-0-id': primera.items.get().pk,
+			'form-0-nombre': 'Meta general', 'form-0-meta': 12, 'form-0-ponderacion': 100,
+			'form-0-estado': 'on', 'form-0-roles': self.rol.pk,
 		})
-		self.assertEqual(respuesta.status_code, 302)
-		segunda_fecha_inicio = inicio + timedelta(days=90)
-		respuesta = self.client.post(reverse('programacion_global'), {
-			'periodo': periodo.pk,
-			'fecha_inicio': segunda_fecha_inicio.isoformat(),
-			'fecha_fin': (segunda_fecha_inicio + timedelta(days=89)).isoformat(),
-		})
-		self.assertEqual(respuesta.status_code, 302)
-		self.assertEqual(InstanciaProgramacion.objects.filter(periodo=periodo).count(), 2)
-		self.assertEqual(
-			list(
-				InstanciaProgramacion.objects.filter(periodo=periodo)
-				.order_by('numero').values_list('numero', flat=True)
-			),
-			[1, 2],
-		)
-		programaciones = ProgramacionPeriodo.objects.filter(periodo=periodo)
-		self.assertEqual(programaciones.count(), 4)
-		self.assertEqual(
-			programaciones.filter(fecha_inicio=inicio).count(),
-			2,
-		)
-		self.assertEqual(
-			programaciones.filter(fecha_inicio=segunda_fecha_inicio).count(),
-			2,
-		)
-		respuesta = self.client.get(reverse('programacion_global'))
-		self.assertContains(respuesta, self.delegacion.nombre)
-		self.assertContains(respuesta, segunda.nombre)
-		self.assertContains(respuesta, 'incluidas las inactivas')
-		instancias_en_lista = [
-			fila for fila in respuesta.context['programaciones_timeline']
-			if fila['periodo'].pk == periodo.pk
-		]
-		self.assertEqual(len(instancias_en_lista), 2)
-		self.assertEqual(
-			[fila['instancia'].numero for fila in instancias_en_lista],
-			[1, 2],
-		)
-		self.assertTrue(all(fila['mostrar_numero_instancia'] for fila in instancias_en_lista))
+		self.assertRedirects(edit, url, fetch_redirect_response=False)
+		primera.refresh_from_db()
+		self.assertEqual(primera.umbral_minimo_cumplimiento, 95)
+		self.assertEqual(primera.items.get().meta, 12)
+		otra = Periodo.objects.get(nombre='Segunda medición general')
+		self.assertEqual(otra.umbral_minimo_cumplimiento, 83)
+		self.assertEqual(otra.items.get().meta, 20)
+		self.assertContains(self.client.get(url), 'incluidas las inactivas')
 
 	def test_programacion_general_no_aplica_parcialmente_ante_conflicto(self):
 		admin = User.objects.create_superuser(
@@ -485,15 +472,11 @@ class ProgramacionPeriodoTests(TestCase):
 			'Período que genera conflicto', inicio, inicio + timedelta(days=20),
 		)
 		self.crear_programacion(conflicto, inicio, inicio + timedelta(days=20))
-		nuevo = self.crear_periodo(
-			'Nuevo período general', inicio + timedelta(days=5), inicio + timedelta(days=30),
-		)
-		ItemMeta.objects.create(
-			periodo=nuevo, nombre='Meta nueva', meta=10, ponderacion=100,
-		)
-
 		respuesta = self.client.post(reverse('programacion_global'), {
-			'periodo': nuevo.pk,
+			'nuevo_periodo_nombre': 'Nuevo período general',
+			'form-TOTAL_FORMS': 1, 'form-INITIAL_FORMS': 0,
+			'form-0-nombre': 'Meta nueva', 'form-0-meta': 10, 'form-0-ponderacion': 100,
+			'form-0-estado': 'on', 'form-0-roles': self.rol.pk,
 			'fecha_inicio': (inicio + timedelta(days=5)).isoformat(),
 			'fecha_fin': (inicio + timedelta(days=30)).isoformat(),
 		})
@@ -512,8 +495,10 @@ class ProgramacionPeriodoTests(TestCase):
 			],
 		)
 		self.assertContains(respuesta, 'id="sgr-form-errors"')
-		self.assertFalse(ProgramacionPeriodo.objects.filter(periodo=nuevo).exists())
-		self.assertFalse(nuevo.delegaciones.filter(pk=segunda.pk).exists())
+		self.assertFalse(Periodo.objects.filter(nombre='Nuevo período general').exists())
+		self.assertFalse(ProgramacionPeriodo.objects.filter(delegacion=segunda).exists())
+		self.assertFalse(ItemMeta.objects.filter(nombre='Meta nueva').exists())
+		self.assertContains(respuesta, 'Meta nueva')
 
 	def test_programacion_general_preserva_cancelada_y_crea_instancia_nueva(self):
 		admin = User.objects.create_superuser(
@@ -533,27 +518,26 @@ class ProgramacionPeriodoTests(TestCase):
 			periodo, inicio - timedelta(days=90), inicio - timedelta(days=1),
 			estado=ProgramacionPeriodo.ESTADO_CANCELADO,
 		)
-		fecha_cancelada = cancelada.fecha_inicio
-		instancia_cancelada = cancelada.instancia_id
-
-		respuesta = self.client.post(reverse('programacion_global'), {
-			'periodo': periodo.pk,
+		url = reverse('programacion_global')
+		base = {
+			'nuevo_periodo_nombre': 'Período futuro independiente',
 			'fecha_inicio': inicio.isoformat(),
 			'fecha_fin': (inicio + timedelta(days=89)).isoformat(),
-		})
+		}
+		for campo in ('periodo', 'clonar_items_de'):
+			respuesta = self.client.post(url, {**base, campo: periodo.pk})
+			self.assertContains(respuesta, 'Ya no se pueden reutilizar ni copiar períodos.')
+			self.assertFalse(Periodo.objects.filter(nombre=base['nuevo_periodo_nombre']).exists())
 
-		self.assertEqual(respuesta.status_code, 302)
+		self.assertRedirects(self.client.post(url, base), url, fetch_redirect_response=False)
 		cancelada.refresh_from_db()
 		self.assertEqual(cancelada.estado, ProgramacionPeriodo.ESTADO_CANCELADO)
-		self.assertEqual(cancelada.fecha_inicio, fecha_cancelada)
-		nueva = ProgramacionPeriodo.objects.get(
-			periodo=periodo,
-			delegacion=self.delegacion,
-			estado=ProgramacionPeriodo.ESTADO_PROGRAMADO,
-		)
-		self.assertNotEqual(nueva.instancia_id, instancia_cancelada)
-		self.assertEqual(nueva.instancia.numero, 2)
-		self.assertEqual(InstanciaProgramacion.objects.filter(periodo=periodo).count(), 2)
+		self.assertEqual(cancelada.fecha_inicio, inicio - timedelta(days=90))
+		self.assertEqual(periodo.instancias_programacion.count(), 1)
+		nuevo = Periodo.objects.get(nombre=base['nuevo_periodo_nombre'])
+		self.assertEqual(nuevo.instancias_programacion.get().numero, 1)
+		self.assertFalse(nuevo.items.exists())
+
 
 	def test_programacion_cancelada_no_se_activa_automaticamente(self):
 		periodo = self.crear_periodo('Período cancelado', self.hoy, self.hoy + timedelta(days=9))
