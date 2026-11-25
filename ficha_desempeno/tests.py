@@ -8,6 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from calendarioApp.models import Trimestre
 from configurarMetasApp.models import Periodo
 from gestorPeriodosApp.models import InstanciaProgramacion, ProgramacionPeriodo
 from gestion_institucional.models import Delegacion
@@ -445,6 +446,59 @@ class TableroDelegacionIndicadoresTests(TestCase):
         rol_delegado.permisos.add(permiso.objects.get(codigo='desempeno.view'))
         UserRole.objects.create(user=delegado, rol=rol_delegado)
         return delegado
+
+    def test_modal_comparte_metricas_y_muestra_solo_las_metas_propias(self):
+        delegado = self._crear_delegado()
+        self.funcionario_bajo.cuenta = delegado
+        self.funcionario_bajo.save(update_fields=['cuenta'])
+        self.client.force_login(delegado)
+        hoy = timezone.localdate()
+        Trimestre.objects.create(
+            nombre='Trimestre de prueba', fecha_inicio=hoy - timedelta(days=30), fecha_fin=hoy,
+        )
+
+        tablero = self.client.get(reverse('tablero_delegacion'))
+        personal = self.client.get(reverse('mi_tablero'))
+        modal = self.client.get(reverse('modal_periodo_actual'))
+
+        self.assertContains(tablero, 'data-periodo-actual-url')
+        self.assertContains(modal, 'Trimestre de prueba')
+        self.assertEqual(modal.context['dias_restantes_trimestre'], 0)
+        self.assertEqual(modal.context['desempeno'], personal.context['desempeno'])
+        self.assertEqual(
+            modal.context['cumplimiento_total_delegacion'],
+            tablero.context['cumplimiento_total_delegacion'],
+        )
+        self.assertContains(modal, 'Meta Funcionario Bajo')
+        self.assertNotContains(modal, 'Meta Funcionario Alto')
+
+    def test_modal_devuelve_404_si_el_periodo_se_cierra(self):
+        self.client.force_login(self._crear_delegado())
+        self.assertContains(self.client.get(reverse('mi_tablero')), 'data-periodo-actual-url')
+        self.periodo.estado = Periodo.ESTADO_CERRADO
+        self.periodo.save(update_fields=['estado'])
+
+        self.assertEqual(self.client.get(reverse('modal_periodo_actual')).status_code, 404)
+        self.assertNotContains(self.client.get(reverse('mi_tablero')), 'data-periodo-actual-url')
+
+    def test_modal_no_usa_el_periodo_programado_de_otra_delegacion(self):
+        otra = Delegacion.objects.create(
+            nombre='Delegación sin período', encargado='Encargada',
+            direccion='Calle Prueba 2', tipo=Delegacion.TIPO_URBANA,
+        )
+        hoy = timezone.localdate()
+        ProgramacionPeriodo.objects.create(
+            periodo=self.periodo, delegacion=self.delegacion,
+            instancia=InstanciaProgramacion.objects.create(periodo=self.periodo, numero=1),
+            fecha_inicio=self.periodo.fecha_inicio, fecha_fin=self.periodo.fecha_fin,
+            inicio_real=hoy, estado=ProgramacionPeriodo.ESTADO_ACTIVO,
+        )
+        sesion = self.client.session
+        sesion['delegacion_activa_id'] = otra.pk
+        sesion.save()
+
+        self.assertEqual(self.client.get(reverse('modal_periodo_actual')).status_code, 404)
+        self.assertNotContains(self.client.get(reverse('mi_tablero')), 'data-periodo-actual-url')
 
     def test_promedios_separados_excluyen_sin_items_y_no_cambian_con_busqueda(self):
         url = reverse('tablero_delegacion')

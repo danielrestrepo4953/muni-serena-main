@@ -13,6 +13,7 @@ urlpatterns = [
     path('personal/<int:funcionario_id>/items/<int:item_id>/eliminar/', views.eliminar_item_desempeno, name='eliminar_item_desempeno'),
     path('personal/<int:funcionario_id>/reconocimientos/crear/', views.crear_reconocimiento, name='crear_reconocimiento'),
     path('personal/<int:funcionario_id>/reconocimientos/<int:reconocimiento_id>/revertir/', views.revertir_reconocimiento, name='revertir_reconocimiento'),
+    path('periodo-actual/', views.modal_periodo_actual, name='modal_periodo_actual'),
     path('mi-tablero/', views.vista_mi_tablero, name='mi_tablero'),
     path('mi-tablero/periodos-anteriores/', views.vista_mi_historial_periodos, name='mi_historial_periodos'),
     path('tablero-delegacion/', views.vista_tablero_delegacion, name='tablero_delegacion'),

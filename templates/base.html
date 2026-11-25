@@ -63,8 +63,8 @@
                 <span class="sgr-chip"><i class="bi bi-geo-alt" aria-hidden="true"></i> Delegado: {{ delegacion_activa.nombre }}</span>
                 {% endif %}
                 {% if periodo_medicion_actual %}
-                {% if 'metas' in nav_modules %}
-                <a class="sgr-chip text-decoration-none" href="{% url 'programacion_global' %}" title="Ir a la programación del período: {{ periodo_medicion_actual.nombre }}">
+                <button type="button" class="sgr-chip" data-periodo-actual-url="{% url 'modal_periodo_actual' %}"
+                        aria-haspopup="dialog" aria-controls="modal-periodo-actual">
                     <i class="bi bi-calendar3" aria-hidden="true"></i>
                     {{ periodo_medicion_actual.nombre }} ·
                     {% if periodo_medicion_actual.dias_restantes is not None %}
@@ -73,18 +73,8 @@
                     sin fecha de término
                     {% endif %}
                     <i class="bi bi-chevron-right small" aria-hidden="true"></i>
-                </a>
-                {% else %}
-                <span class="sgr-chip" title="Período de medición actual: {{ periodo_medicion_actual.nombre }}">
-                    <i class="bi bi-calendar3" aria-hidden="true"></i>
-                    {{ periodo_medicion_actual.nombre }} ·
-                    {% if periodo_medicion_actual.dias_restantes is not None %}
-                    {{ periodo_medicion_actual.dias_restantes }} días restantes
-                    {% else %}
-                    sin fecha de término
-                    {% endif %}
-                </span>
-                {% endif %}
+                </button>
+                <span id="estado-periodo-actual" class="small" role="status" tabindex="-1"></span>
                 {% endif %}
                 {% if trimestre_actual %}
                 {% if 'gestiona_trimestres' in nav_caps %}
@@ -255,8 +245,23 @@
     {% include 'partials/modal_form.html' %}
     {% endif %}
 
+    {% if periodo_medicion_actual %}
+    <div class="modal fade" id="modal-periodo-actual" tabindex="-1" aria-labelledby="titulo-periodo-actual" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="titulo-periodo-actual">Período actual</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body"></div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
     <!-- Bootstrap JS Bundle Local -->
     <script src="{% static 'js/bootstrap.bundle.min.js' %}"></script>
+    {% if periodo_medicion_actual %}<script src="{% static 'js/sgr-periodo-actual.js' %}"></script>{% endif %}
     <script src="{% static 'js/sgr-alerts.js' %}"></script>
     <script src="{% static 'js/sgr-search.js' %}?v=20261123-3"></script>
     <script src="{% static 'js/sgr-nav.js' %}"></script>

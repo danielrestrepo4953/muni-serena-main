@@ -1,16 +1,22 @@
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, F, Max, Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_http_methods, require_POST
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from agenda_colectiva.models import Compromiso
 from auditoriaApp.services import registrar_evento
+from calendarioApp.models import trimestre_vigente
 from configurarMetasApp.models import ItemMeta, Periodo, periodo_cerrado_en, periodo_vigente
-from loginApp.security import aplicar_filtro_delegacion, delegacion_activa_de, delegacion_filtro
+from loginApp.security import (
+    aplicar_filtro_delegacion, delegacion_activa_de, delegacion_filtro, periodo_medicion_activo,
+)
 from rolCRUDApp.decorators import (
     capability_required,
     role_permission_required,
@@ -643,28 +649,16 @@ def vista_mi_tablero(request):
         .first()
     )
     periodo = periodo_vigente(delegacion=funcionario.delegacion) if funcionario else None
-    if funcionario:
-        funcionario.items_vigentes = _items_funcionario_en_periodo(funcionario, periodo)
-    sin_metas_pendientes = bool(
-        funcionario
-        and periodo is not None
-        and getattr(periodo, 'programacion', None) is not None
-        and not funcionario.items_vigentes.exists()
-    )
-    desempeno = _calcular_desempeno_comun(funcionario, periodo) if funcionario else None
     compromisos_page, compromisos_total = paginar(
         request, Compromiso.objects.filter(responsable=request.user).order_by('fecha_compromiso'),
     )
     compromisos_pagina = compromisos_page.object_list
     return render(request, 'ficha_desempeno/tablero_personal.html', {
-        'funcionario': funcionario,
-        'desempeno': desempeno,
-        'periodo': periodo,
+        **_resumen_personal(funcionario, periodo),
         'tiene_historial_periodos': bool(
             funcionario
             and RendimientoPeriodoSnapshot.objects.filter(funcionario=funcionario).exists()
         ),
-        'sin_metas_pendientes': sin_metas_pendientes,
         'compromisos': compromisos_pagina,
         'page_obj': compromisos_page,
         'total': compromisos_total,
@@ -672,12 +666,59 @@ def vista_mi_tablero(request):
     })
 
 
-def _filas_desempeno(request, periodo, consulta=''):
+def _resumen_personal(funcionario, periodo):
+    if funcionario:
+        funcionario.items_vigentes = _items_funcionario_en_periodo(funcionario, periodo)
+    return {
+        'funcionario': funcionario,
+        'periodo': periodo,
+        'desempeno': _calcular_desempeno_comun(funcionario, periodo) if funcionario else None,
+        'sin_metas_pendientes': bool(
+            funcionario
+            and getattr(periodo, 'programacion', None) is not None
+            and not funcionario.items_vigentes.exists()
+        ),
+    }
+
+
+@never_cache
+@login_required
+@require_GET
+def modal_periodo_actual(request):
+    perfil = getattr(request.user, 'security_profile', None)
+    if not perfil or not perfil.correo_verificado:
+        raise Http404
+    delegacion = delegacion_activa_de(request)
+    periodo = periodo_medicion_activo(delegacion)
+    if periodo is None:
+        raise Http404
+
+    hoy = timezone.localdate()
+    trimestre = trimestre_vigente(hoy=hoy)
+    puede_ver_desempeno = user_has_role_permission(request.user, 'desempeno.view')
+    contexto = {
+        'trimestre': trimestre,
+        'dias_restantes_trimestre': (trimestre.fecha_fin - hoy).days if trimestre else None,
+        'delegacion': delegacion,
+        'periodo': periodo,
+        'puede_ver_desempeno': puede_ver_desempeno,
+    }
+    if puede_ver_desempeno:
+        funcionario = Funcionario.objects.filter(cuenta=request.user, delegacion=delegacion).first()
+        filas, _ = _filas_desempeno(request, periodo, delegacion=delegacion)
+        contexto.update(_indicadores_delegacion(filas))
+        contexto.update(_resumen_personal(funcionario, periodo))
+    return render(request, 'ficha_desempeno/modal_periodo_actual.html', contexto)
+
+
+def _filas_desempeno(request, periodo, consulta='', *, delegacion=None):
     umbral = float(periodo.umbral_minimo_cumplimiento) if periodo else 80
     funcionarios = aplicar_filtro_delegacion(
         request, Funcionario.objects.select_related('delegacion', 'cuenta'), 'delegacion',
     )
-    if periodo is not None:
+    if delegacion is not None:
+        funcionarios = funcionarios.filter(delegacion=delegacion)
+    elif periodo is not None:
         funcionarios = funcionarios.filter(delegacion__periodos=periodo).distinct()
     if consulta:
         funcionarios = funcionarios.filter(
@@ -690,7 +731,9 @@ def _filas_desempeno(request, periodo, consulta=''):
         )
     filas = []
     for funcionario in funcionarios:
-        periodo_funcionario = periodo_vigente(delegacion=funcionario.delegacion)
+        periodo_funcionario = (
+            periodo if delegacion is not None else periodo_vigente(delegacion=funcionario.delegacion)
+        )
         if periodo is not None and (
             periodo_funcionario is None or periodo_funcionario.pk != periodo.pk
         ):
@@ -732,6 +775,22 @@ def _coincide_busqueda_funcionario(fila, consulta):
     return any(consulta in (valor or '').casefold() for valor in valores)
 
 
+def _indicadores_delegacion(filas):
+    elegibles = [
+        fila for fila in filas if _periodo_abierto(fila['periodo']) and fila['tiene_items']
+    ]
+    total = len(elegibles)
+    return {
+        'promedio_avance_diario': (
+            round(sum(fila['esperado_hoy'] for fila in elegibles) / total, 2) if total else None
+        ),
+        'cumplimiento_total_delegacion': (
+            round(sum(fila['cumplimiento'] for fila in elegibles) / total, 2) if total else None
+        ),
+        'funcionarios_indicadores': total,
+    }
+
+
 @role_permission_required('desempeno.view')
 def vista_tablero_delegacion(request):
     """Tablero de la delegación activa con resumen de rezago (RF-029, punto 53)."""
@@ -739,18 +798,6 @@ def vista_tablero_delegacion(request):
     periodo = None
     consulta = request.GET.get('q', '').strip()
     todas_filas, umbral = _filas_desempeno(request, periodo)
-    funcionarios_elegibles = [
-        fila for fila in todas_filas
-        if _periodo_abierto(fila['periodo']) and fila['tiene_items']
-    ]
-    promedio_avance_diario = (
-        round(sum(fila['esperado_hoy'] for fila in funcionarios_elegibles) / len(funcionarios_elegibles), 2)
-        if funcionarios_elegibles else None
-    )
-    cumplimiento_total_delegacion = (
-        round(sum(fila['cumplimiento'] for fila in funcionarios_elegibles) / len(funcionarios_elegibles), 2)
-        if funcionarios_elegibles else None
-    )
     filas_filtradas = (
         [fila for fila in todas_filas if _coincide_busqueda_funcionario(fila, consulta)]
         if consulta else todas_filas
@@ -788,9 +835,7 @@ def vista_tablero_delegacion(request):
         'total_funcionarios': total_funcionarios,
         'total_rezago': total_rezago,
         'q': consulta,
-        'promedio_avance_diario': promedio_avance_diario,
-        'cumplimiento_total_delegacion': cumplimiento_total_delegacion,
-        'funcionarios_indicadores': len(funcionarios_elegibles),
+        **_indicadores_delegacion(todas_filas),
         'rezago_abierto': request.GET.get('panel_rezago') == '1',
         'funcionarios_abierto': request.GET.get('panel_funcionarios') == '1',
         'url_toggle_rezago': f'?{parametros_rezago.urlencode()}',
