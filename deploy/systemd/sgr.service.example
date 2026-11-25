@@ -16,6 +16,8 @@ Type=simple
 User=<usuario_app>
 Group=<grupo_app>
 WorkingDirectory=/var/www/muni-serena
+StateDirectory=sgr
+StateDirectoryMode=0750
 # Django carga .env mediante python-dotenv. No usarlo también como
 # EnvironmentFile: el formato no es idéntico y puede alterar secretos.
 ExecStart=/var/www/muni-serena/venv/bin/gunicorn sgr_project.wsgi:application \

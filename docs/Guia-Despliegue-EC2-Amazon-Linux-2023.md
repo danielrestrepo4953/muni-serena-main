@@ -437,15 +437,23 @@ sudo systemctl enable --now httpd
 ```
 
 ```bash
+sudo dnf install -y cronie
+sudo systemctl enable --now crond
 sudo git clone --depth 1 https://github.com/acmesh-official/acme.sh.git /opt/acme.sh
-sudo /opt/acme.sh/acme.sh --install --home /root/.acme.sh
-sudo /root/.acme.sh/acme.sh --issue --server letsencrypt \
+sudo -i
+unset SUDO_USER SUDO_COMMAND SUDO_UID SUDO_GID
+cd /opt/acme.sh
+./acme.sh --install --home /root/.acme.sh
+HOST='<IP-ELASTICA>.sslip.io'
+cd /root/.acme.sh
+./acme.sh --issue --server letsencrypt \
   --webroot /var/www/acme -d "$HOST"
-sudo install -d -m 700 /etc/pki/tls/private
-sudo /root/.acme.sh/acme.sh --install-cert -d "$HOST" \
+install -d -m 700 /etc/pki/tls/private
+./acme.sh --install-cert -d "$HOST" \
   --key-file /etc/pki/tls/private/sgr.key \
   --fullchain-file /etc/pki/tls/certs/sgr-fullchain.crt
-sudo chmod 600 /etc/pki/tls/private/sgr.key
+chmod 600 /etc/pki/tls/private/sgr.key
+exit
 ```
 
 Después de emitir el certificado, añade el vhost `*:443` y reinstala los
@@ -455,15 +463,22 @@ archivos con el hook de recarga:
 sudo rm /etc/httpd/conf.d/sgr-acme.conf
 # Crea /etc/httpd/conf.d/sgr.conf con los dos vhosts del siguiente ejemplo.
 sudo apachectl configtest
-sudo /root/.acme.sh/acme.sh --install-cert -d "$HOST" \
+sudo -i
+unset SUDO_USER SUDO_COMMAND SUDO_UID SUDO_GID
+HOST='<IP-ELASTICA>.sslip.io'
+cd /root/.acme.sh
+./acme.sh --install-cert -d "$HOST" \
   --key-file /etc/pki/tls/private/sgr.key \
   --fullchain-file /etc/pki/tls/certs/sgr-fullchain.crt \
   --reloadcmd "systemctl reload httpd"
-sudo systemctl reload httpd
+systemctl reload httpd
+exit
 ```
 
 Usa el [modo webroot de acme.sh](https://github.com/acmesh-official/acme.sh/wiki/How-to-issue-a-cert);
-`acme.sh --install` instala la tarea de renovación. Verifica que una renovación
+`cronie` proporciona la tarea de renovación que instala `acme.sh`. Ejecuta sus
+comandos dentro de una sesión root (`sudo -i`), sin anteponer `sudo`, porque
+acme.sh rechaza operaciones invocadas desde `sudo`. Verifica que una renovación
 de prueba pueda llegar al challenge HTTP sin redirigirlo.
 
 Instala `httpd` y completa `/etc/httpd/conf.d/sgr.conf` con el hostname real y
@@ -710,8 +725,11 @@ sudo chmod 750 /var/www/muni-serena/venv/bin/gunicorn
 sudo chmod 751 /var/www/muni-serena
 sudo chown ec2-user:sgr /var/www/muni-serena/.env
 sudo chmod 640 /var/www/muni-serena/.env
-sudo chown sgr:ec2-user /var/www/muni-serena/media /var/www/muni-serena/logs
-sudo chmod 2750 /var/www/muni-serena/media /var/www/muni-serena/logs
+sudo chown sgr:ec2-user /var/www/muni-serena/media
+sudo chown -R sgr:ec2-user /var/www/muni-serena/logs
+sudo chmod 2750 /var/www/muni-serena/media
+sudo find /var/www/muni-serena/logs -type d -exec chmod 2750 {} +
+sudo find /var/www/muni-serena/logs -type f -exec chmod 640 {} +
 sudo find /var/www/muni-serena/staticfiles -type d -exec chmod 755 {} +
 sudo find /var/www/muni-serena/staticfiles -type f -exec chmod 644 {} +
 ```
@@ -740,12 +758,21 @@ La unidad debe ejecutar como usuario/grupo `sgr` y contener:
 
 ```ini
 WorkingDirectory=/var/www/muni-serena
+StateDirectory=sgr
 ExecStart=/var/www/muni-serena/venv/bin/gunicorn sgr_project.wsgi:application --bind 127.0.0.1:8000 --workers 2 --timeout 60 --access-logfile - --error-logfile -
 ```
+
+`StateDirectory=sgr` habilita escritura en `/var/lib/sgr` bajo
+`ProtectSystem=strict`; los archivos de `logs/` también deben pertenecer a `sgr`
+para que el handler de Django pueda abrir `django.log`.
 
 No publiques Gunicorn con `0.0.0.0`. Comprueba los logs con
 `sudo journalctl -u sgr.service -n 100 --no-pager` y
 `sudo journalctl -u httpd -n 100 --no-pager`.
+Una vez aplicados estos permisos, ejecuta también los comandos de Django como
+el usuario `sgr`, que es propietario de `logs/`; por ejemplo:
+`sudo -u sgr /var/www/muni-serena/venv/bin/python /var/www/muni-serena/manage.py check --deploy`.
+No hagas `chmod 777` en `logs/`.
 
 ## 12. Correo transaccional
 
