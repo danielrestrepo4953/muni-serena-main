@@ -1,4 +1,9 @@
+import logging
+from uuid import uuid4
+
 from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.db import DatabaseError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -12,10 +17,11 @@ from sgr_project.modal import (
 from sgr_project.paginacion import paginar
 from .forms import CalificacionForm, CargaMasivaForm
 from .models import FACTORES, CalificacionTributaria
-from .services import aplicar_fila, parse_csv
+from .services import MAX_FILAS_CSV, aplicar_fila, parse_csv, validar_fila
 
 PLANTILLA_FORM = 'partials/modal_form_body.html'
 CLAVE_PREVIEW = 'calificaciones_preview'
+logger = logging.getLogger(__name__)
 
 
 def _visibles(request):
@@ -156,37 +162,53 @@ def eliminar_calificacion(request, calificacion_id):
 @role_permission_required('calificaciones.create')
 def carga_masiva(request):
     if request.method == 'POST' and request.POST.get('confirmar') == '1':
-        filas = request.session.pop(CLAVE_PREVIEW, [])
+        vista_previa = request.session.get(CLAVE_PREVIEW)
+        if not isinstance(vista_previa, dict) or vista_previa['token'] != request.POST.get('token'):
+            messages.error(request, 'La vista previa ya no está disponible. Vuelve a cargar el archivo.')
+            return redirect('carga_masiva')
+
+        request.session.pop(CLAVE_PREVIEW)
+        filas = vista_previa['filas']
+        origen = vista_previa['origen']
+        if not filas or len(filas) > MAX_FILAS_CSV or any(validar_fila(fila, origen) for fila in filas):
+            messages.error(request, 'El archivo contiene errores. Corrígelo y vuelve a cargarlo.')
+            return redirect('carga_masiva')
+
         creados = actualizados = 0
-        for fila in filas:
-            if not fila.get('valida'):
-                continue
-            _, creado = aplicar_fila(fila, request.user, origen=request.POST.get('origen'))
-            creados += int(creado)
-            actualizados += int(not creado)
-        registrar_evento(
-            'Carga masiva de calificaciones', request=request,
-            valor_nuevo=f'{creados} creadas, {actualizados} actualizadas',
-        )
+        try:
+            with transaction.atomic():
+                for fila in filas:
+                    _, creado = aplicar_fila(fila, request.user, origen=origen)
+                    creados += int(creado)
+                    actualizados += int(not creado)
+                registrar_evento(
+                    'Carga masiva de calificaciones', request=request,
+                    valor_nuevo=f'{creados} creadas, {actualizados} actualizadas',
+                )
+        except (DatabaseError, ValidationError):
+            logger.exception('Error al guardar el lote de calificaciones')
+            messages.error(request, 'No se guardó ninguna fila. Vuelve a cargar el archivo e inténtalo de nuevo.')
+            return redirect('carga_masiva')
+
         messages.success(request, f'Carga completada: {creados} creadas y {actualizados} actualizadas.')
         return redirect('calificaciones_lista')
 
+    contexto = {'max_filas': MAX_FILAS_CSV}
     if request.method == 'POST':
+        request.session.pop(CLAVE_PREVIEW, None)
         form = CargaMasivaForm(request.POST, request.FILES)
         if form.is_valid():
             filas, errores = parse_csv(form.cleaned_data['archivo'].read())
-            if errores:
-                for error in errores:
-                    messages.error(request, error)
-            request.session[CLAVE_PREVIEW] = filas
-            return render(request, 'calificacionesApp/carga.html', {
-                'form': form,
-                'filas': filas,
-                'validas': sum(1 for fila in filas if fila.get('valida')),
-                'invalidas': sum(1 for fila in filas if not fila.get('valida')),
-                'origen': form.cleaned_data['origen'],
-            })
+            for error in errores:
+                form.add_error('archivo', error)
+            invalidas = sum(1 for fila in filas if not fila['valida'])
+            if filas and not invalidas:
+                token = uuid4().hex
+                request.session[CLAVE_PREVIEW] = {
+                    'token': token, 'filas': filas, 'origen': form.cleaned_data['origen'],
+                }
+                contexto['token'] = token
+            contexto.update(filas=filas, validas=len(filas) - invalidas, invalidas=invalidas)
     else:
         form = CargaMasivaForm()
-
-    return render(request, 'calificacionesApp/carga.html', {'form': form})
+    return render(request, 'calificacionesApp/carga.html', {**contexto, 'form': form})

@@ -86,3 +86,63 @@ class CalificacionViewsTests(TestCase):
         respuesta = self.client.get('/calificaciones/crear/', HTTP_X_REQUESTED_WITH='XMLHttpRequest')
         self.assertEqual(respuesta.status_code, 200)
         self.assertContains(respuesta, 'data-modal-form')
+
+    def _previsualizar(self, *filas):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        encabezado = 'Ejercicio,Mercado,Instrumento,Secuencia,Fecha,Factor 8\n'
+        archivo = SimpleUploadedFile('calificaciones.csv', (encabezado + '\n'.join(filas)).encode())
+        return self.client.post('/calificaciones/carga/', {'origen': 'Corredor', 'archivo': archivo})
+
+    def test_archivo_con_una_fecha_invalida_rechaza_todas_las_filas(self):
+        respuesta = self._previsualizar(
+            '2026,Acciones,Copec,1,2026-01-01,0.1',
+            '2026,Acciones,Enel,2,2026-02-30,0.1',
+        )
+        self.assertContains(respuesta, 'Fecha de pago')
+        self.assertNotContains(respuesta, 'Confirmar carga')
+        self.client.post('/calificaciones/carga/', {'confirmar': '1'})
+        self.assertFalse(CalificacionTributaria.objects.exists())
+
+    def test_limite_rechaza_archivo_e_invalida_confirmacion_anterior(self):
+        filas = [f'2026,Acciones,Instrumento {i},{i},,0.1' for i in range(501)]
+        for total in (499, 500):
+            respuesta = self._previsualizar(*filas[:total])
+            self.assertContains(respuesta, f'Confirmar carga ({total} válidas)')
+        token_anterior = respuesta.context['token']
+
+        rechazada = self._previsualizar(*filas)
+        self.assertContains(rechazada, 'supera el máximo de 500 filas')
+        self.assertNotContains(rechazada, 'Confirmar carga')
+        self.client.post('/calificaciones/carga/', {'confirmar': '1', 'token': token_anterior})
+        self.assertFalse(CalificacionTributaria.objects.exists())
+
+    def test_confirmacion_crea_actualiza_y_revierte_si_falla_el_lote(self):
+        from unittest.mock import patch
+
+        from django.db import IntegrityError
+
+        url = '/calificaciones/carga/'
+        aplicar_fila({
+            'ejercicio': 2026, 'mercado': 'Acciones', 'instrumento': 'Copec', 'secuencia_evento': '1',
+        }, self.user)
+        filas = ('2026,Acciones,Copec,1,2026-01-01,0.1', '2026,Acciones,Enel,2,,0.2')
+        respuesta = self._previsualizar(*filas)
+
+        def fallar_en_segunda_fila(fila, usuario, origen):
+            if fila['instrumento'] == 'Enel':
+                raise IntegrityError('Fallo simulado de la segunda fila')
+            return aplicar_fila(fila, usuario, origen)
+
+        with patch('calificacionesApp.views.aplicar_fila', side_effect=fallar_en_segunda_fila):
+            with self.assertLogs('calificacionesApp.views', level='ERROR'):
+                fallida = self.client.post(url, {'confirmar': '1', 'token': respuesta.context['token']})
+        self.assertRedirects(fallida, url)
+        self.assertEqual(CalificacionTributaria.objects.count(), 1)
+        self.assertIsNone(CalificacionTributaria.objects.get().fecha_pago)
+
+        respuesta = self._previsualizar(*filas)
+        exitosa = self.client.post(url, {'confirmar': '1', 'token': respuesta.context['token']})
+        self.assertRedirects(exitosa, '/calificaciones/')
+        self.assertEqual(CalificacionTributaria.objects.count(), 2)
+        self.assertEqual(CalificacionTributaria.objects.get(instrumento='Copec').fecha_pago.isoformat(), '2026-01-01')

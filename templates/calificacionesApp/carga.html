@@ -6,7 +6,7 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
     <div>
         <h1 class="h3 mb-1">Carga masiva de calificaciones</h1>
-        <p class="text-muted mb-0">Sube un CSV con los factores 8 al 37. Se previsualiza y valida antes de confirmar el ingreso.</p>
+        <p class="text-muted mb-0">Sube un CSV con los factores 8 al 37. Puedes importar hasta {{ max_filas }} filas de datos por archivo.</p>
     </div>
     <a class="btn btn-outline-secondary" href="{% url 'calificaciones_lista' %}">Volver al mantenedor</a>
 </div>
@@ -61,12 +61,17 @@
     </table>
 </div>
 
+{% if token %}
 <form method="post" class="d-flex gap-2">
     {% csrf_token %}
     <input type="hidden" name="confirmar" value="1">
-    <input type="hidden" name="origen" value="{{ origen }}">
-    <button type="submit" class="btn btn-success"{% if not validas %} disabled{% endif %}><i class="bi bi-check2-circle"></i> Confirmar carga ({{ validas }} válidas)</button>
+    <input type="hidden" name="token" value="{{ token }}">
+    <button type="submit" class="btn btn-success"><i class="bi bi-check2-circle"></i> Confirmar carga ({{ validas }} válidas)</button>
     <a class="btn btn-outline-secondary" href="{% url 'carga_masiva' %}">Subir otro archivo</a>
 </form>
+{% else %}
+<p class="text-danger" role="alert">El archivo no se puede importar. Corrige todas las filas con errores.</p>
+<a class="btn btn-outline-secondary" href="{% url 'carga_masiva' %}">Subir otro archivo</a>
+{% endif %}
 {% endif %}
 {% endblock %}

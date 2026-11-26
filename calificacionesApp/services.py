@@ -2,8 +2,12 @@ import csv
 import io
 from decimal import Decimal, InvalidOperation
 
+from django.core.exceptions import ValidationError
+
 from .models import FACTORES, CalificacionTributaria
 
+MAX_FILAS_CSV = 500
+COLUMNAS_FACTORES = {str(i): f'factor_{i}' for i in FACTORES}
 MERCADOS_VALIDOS = {valor.lower(): valor for valor, _ in CalificacionTributaria.MERCADOS}
 
 CAMPOS_BASE = {
@@ -34,19 +38,21 @@ def _mapa_columnas(cabeceras):
             continue
         if clave.startswith('factor'):
             numero = clave.replace('factor', '').strip()
-            if numero.isdigit() and int(numero) in FACTORES:
-                mapa[cabecera] = f'factor_{int(numero)}'
+            if numero in COLUMNAS_FACTORES:
+                mapa[cabecera] = COLUMNAS_FACTORES[numero]
     return mapa
 
 
-def parse_csv(contenido, max_filas=500):
-    """Interpreta el CSV y devuelve (filas, errores_globales).
+def parse_csv(contenido, max_filas=MAX_FILAS_CSV):
+    """Devuelve filas serializables y errores que impiden importar el archivo."""
+    try:
+        texto = contenido.decode('utf-8-sig') if isinstance(contenido, bytes) else contenido
+        return _leer_csv(csv.DictReader(io.StringIO(texto, newline=''), strict=True), max_filas)
+    except (csv.Error, UnicodeDecodeError):
+        return [], ['El archivo debe ser un CSV válido codificado en UTF-8.']
 
-    Cada fila es un dict serializable con los campos normalizados, la lista de
-    errores detectados y el estado de validación previa (previsualización).
-    """
-    texto = contenido.decode('utf-8-sig', errors='replace') if isinstance(contenido, bytes) else contenido
-    lector = csv.DictReader(io.StringIO(texto))
+
+def _leer_csv(lector, max_filas):
     if not lector.fieldnames:
         return [], ['El archivo no contiene encabezados.']
 
@@ -56,55 +62,56 @@ def parse_csv(contenido, max_filas=500):
         return [], [f'Faltan columnas obligatorias en el archivo: {", ".join(faltantes)}.']
 
     filas = []
-    for indice, fila in enumerate(lector, start=2):
-        datos = {'linea': indice, 'errores': []}
-        for cabecera, campo in mapa.items():
-            datos[campo] = (fila.get(cabecera) or '').strip()
-
-        datos['origen'] = datos.get('origen') or CalificacionTributaria.ORIGEN_CORREDOR
-
-        try:
-            datos['ejercicio'] = int(datos.get('ejercicio') or 0)
-        except (TypeError, ValueError):
-            datos['errores'].append('El ejercicio debe ser numérico.')
-
-        mercado = (datos.get('mercado') or '').strip()
-        if mercado.lower() in MERCADOS_VALIDOS:
-            datos['mercado'] = MERCADOS_VALIDOS[mercado.lower()]
-        else:
-            datos['errores'].append(f'Mercado no reconocido: "{mercado}".')
-
-        if not datos.get('instrumento'):
-            datos['errores'].append('El instrumento es obligatorio.')
-        if not datos.get('secuencia_evento'):
-            datos['errores'].append('La secuencia del evento es obligatoria.')
-
-        suma = Decimal('0')
-        for i in FACTORES:
-            clave = f'factor_{i}'
-            valor = datos.get(clave)
-            if valor in (None, ''):
-                datos[clave] = '0'
-                continue
-            try:
-                numero = Decimal(str(valor))
-            except (InvalidOperation, TypeError, ValueError):
-                datos['errores'].append(f'El factor {i} no es numérico.')
-                datos[clave] = '0'
-                continue
-            if numero < 0 or numero > 1:
-                datos['errores'].append(f'El factor {i} debe estar entre 0 y 1.')
-            if 8 <= i <= 16:
-                suma += numero
-        if suma > Decimal('1.00000001'):
-            datos['errores'].append('La suma de los factores 8 al 16 supera 1.')
-
-        datos['valida'] = not datos['errores']
-        filas.append(datos)
+    for fila in lector:
         if len(filas) >= max_filas:
-            break
-
+            return [], [f'El archivo supera el máximo de {max_filas} filas de datos.']
+        datos = {campo: (fila.get(cabecera) or '').strip() for cabecera, campo in mapa.items()}
+        datos['linea'] = lector.line_num
+        datos['mercado'] = MERCADOS_VALIDOS.get(datos['mercado'].lower(), datos['mercado'])
+        errores = validar_fila(datos)
+        if None in fila:
+            errores.append('La fila tiene más columnas que el encabezado.')
+        datos.update(errores=errores, valida=not errores)
+        filas.append(datos)
+    if not filas:
+        return [], ['El archivo no contiene filas de datos.']
     return filas, []
+
+
+def validar_fila(datos, origen=None):
+    valores = _valores_fila(datos, None, origen)
+    registro = CalificacionTributaria(
+        **valores,
+        ejercicio=datos.get('ejercicio'),
+        mercado=datos.get('mercado'),
+        secuencia_evento=datos.get('secuencia_evento'),
+        dividendo=datos.get('dividendo', ''),
+    )
+    errores = []
+    try:
+        registro.clean_fields()
+    except ValidationError as error:
+        campos = {campo.name: campo.verbose_name for campo in registro._meta.fields}
+        errores.extend(
+            f'{campos[campo]}: {mensaje}'
+            for campo, mensajes in error.message_dict.items()
+            for mensaje in mensajes
+        )
+
+    suma = Decimal('0')
+    for i in FACTORES:
+        try:
+            numero = Decimal(valores['factores'][str(i)])
+        except InvalidOperation:
+            errores.append(f'El factor {i} no es numérico.')
+            continue
+        if not numero.is_finite() or not 0 <= numero <= 1:
+            errores.append(f'El factor {i} debe ser un número finito entre 0 y 1.')
+        elif 8 <= i <= 16:
+            suma += numero
+    if suma > Decimal('1.00000001'):
+        errores.append('La suma de los factores 8 al 16 supera 1.')
+    return errores
 
 
 def clave_de(datos):
@@ -117,10 +124,9 @@ def clave_de(datos):
     )
 
 
-def aplicar_fila(datos, usuario, origen=None):
-    """Crea o actualiza la calificación usando la llave del HDU. Devuelve (objeto, creado)."""
+def _valores_fila(datos, usuario, origen):
     factores = {str(i): str(datos.get(f'factor_{i}', '0') or '0') for i in FACTORES}
-    valores = {
+    return {
         'origen': origen or datos.get('origen') or CalificacionTributaria.ORIGEN_CORREDOR,
         'instrumento': datos.get('instrumento', ''),
         'fecha_pago': datos.get('fecha_pago') or None,
@@ -132,11 +138,15 @@ def aplicar_fila(datos, usuario, origen=None):
         'es_local': True,
         'creado_por': usuario,
     }
+
+
+def aplicar_fila(datos, usuario, origen=None):
+    """Crea o actualiza la calificación usando la llave del HDU."""
     return CalificacionTributaria.objects.update_or_create(
         ejercicio=datos.get('ejercicio'),
         mercado=datos.get('mercado'),
         instrumento=datos.get('instrumento', ''),
         secuencia_evento=datos.get('secuencia_evento', ''),
         dividendo=datos.get('dividendo') or '',
-        defaults=valores,
+        defaults=_valores_fila(datos, usuario, origen),
     )
