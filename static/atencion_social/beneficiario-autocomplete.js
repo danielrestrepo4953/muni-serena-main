@@ -16,6 +16,7 @@
 
         var temporizador;
         var solicitud;
+        var solicitudDetalle;
         var prefijoBase = input.dataset.detalleUrl;
         var casoId = input.dataset.casoId;
         var solicitudOrganizaciones;
@@ -195,28 +196,50 @@
             });
         }
 
+        function aplicarBeneficiario(data) {
+            vecinoId.value = data.id;
+            input.value = data.rut;
+            nombre.value = data.nombre;
+            direccion.value = data.direccion;
+            telefono.value = data.telefono;
+            forzarCambioVecino = false;
+            input.readOnly = true;
+            if (cambiar) cambiar.hidden = false;
+            vaciarSugerencias();
+            actualizarOrganizaciones();
+            nombre.focus();
+        }
+
         function seleccionar(id) {
             var url = new URL(prefijoBase.replace('__id__', id), window.location.href);
             if (casoId) url.searchParams.set('caso_id', casoId);
+            if (solicitudDetalle) solicitudDetalle.abort();
+            solicitudDetalle = new AbortController();
             fetch(url, {
                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
-                credentials: 'same-origin'
+                credentials: 'same-origin',
+                signal: solicitudDetalle.signal
             }).then(function (response) {
                 if (!response.ok) throw new Error('El vecino ya no está disponible');
                 return response.json();
-            }).then(function (data) {
-                vecinoId.value = data.id;
-                input.value = data.rut;
-                nombre.value = data.nombre;
-                direccion.value = data.direccion;
-                telefono.value = data.telefono;
-                forzarCambioVecino = false;
-                input.readOnly = true;
-                if (cambiar) cambiar.hidden = false;
-                vaciarSugerencias();
-                actualizarOrganizaciones();
-                nombre.focus();
-            }).catch(function () {
+            }).then(aplicarBeneficiario).catch(function (error) {
+                if (error.name !== 'AbortError') vaciarSugerencias();
+            });
+        }
+
+        var alta = form.querySelector('[data-alta-vecino-url]');
+        if (alta) {
+            inicializarAltaVecino(alta, form, function (vecino) {
+                var eraPresidente = tipoSolicitante && tipoSolicitante.value === 'Presidente de organización';
+                if (eraPresidente) tipoSolicitante.value = 'Persona natural';
+                aplicarBeneficiario(vecino);
+                return eraPresidente
+                    ? 'Vecino seleccionado como persona natural. Guarda la atención para aplicar el cambio.'
+                    : 'Vecino seleccionado. Guarda la atención para aplicar el cambio.';
+            }, function () {
+                window.clearTimeout(temporizador);
+                if (solicitud) solicitud.abort();
+                if (solicitudDetalle) solicitudDetalle.abort();
                 vaciarSugerencias();
             });
         }
@@ -257,6 +280,110 @@
             vecinoId.addEventListener('change', actualizarOrganizaciones);
             actualizarOrganizaciones();
         }
+    }
+
+    function inicializarAltaVecino(alta, form, seleccionar, alAbrir) {
+        var abrir = alta.querySelector('[data-alta-vecino-abrir]');
+        var panel = alta.querySelector('[data-alta-vecino-panel]');
+        var guardar = alta.querySelector('[data-alta-vecino-guardar]');
+        var cancelar = alta.querySelector('[data-alta-vecino-cancelar]');
+        var mensaje = alta.querySelector('[data-alta-vecino-mensaje]');
+        var estado = alta.querySelector('[data-alta-vecino-estado]');
+        var campos = Array.from(panel.querySelectorAll('[data-alta-vecino-campo]'));
+
+        function errorCampo(campo, texto) {
+            var aviso = alta.querySelector('[data-alta-vecino-error="' + campo.dataset.altaVecinoCampo + '"]');
+            aviso.textContent = texto;
+            campo.classList.toggle('is-invalid', Boolean(texto));
+            if (texto) {
+                campo.setAttribute('aria-invalid', 'true');
+                campo.setAttribute('aria-describedby', aviso.id);
+            } else {
+                campo.removeAttribute('aria-invalid');
+                campo.removeAttribute('aria-describedby');
+            }
+        }
+
+        function cerrar() {
+            panel.hidden = true;
+            panel.disabled = true;
+            abrir.disabled = false;
+            abrir.setAttribute('aria-expanded', 'false');
+            mensaje.textContent = '';
+            campos.forEach(function (campo) {
+                campo.value = '';
+                errorCampo(campo, '');
+            });
+        }
+
+        abrir.addEventListener('click', function () {
+            alAbrir();
+            estado.textContent = '';
+            panel.hidden = false;
+            panel.disabled = false;
+            abrir.disabled = true;
+            abrir.setAttribute('aria-expanded', 'true');
+            campos[0].focus();
+        });
+        cancelar.addEventListener('click', function () {
+            cerrar();
+            abrir.focus();
+        });
+        campos.forEach(function (campo) {
+            campo.addEventListener('input', function () { errorCampo(campo, ''); });
+        });
+        panel.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter' && campos.includes(event.target)) {
+                event.preventDefault();
+                guardar.click();
+            }
+        });
+        form.addEventListener('submit', function (event) {
+            if (!panel.hidden) {
+                event.preventDefault();
+                event.stopPropagation();
+                mensaje.textContent = 'Guarda o cancela el registro del vecino antes de guardar la atención.';
+            }
+        });
+        guardar.addEventListener('click', async function () {
+            var datos = new FormData();
+            datos.append('csrfmiddlewaretoken', form.querySelector('[name="csrfmiddlewaretoken"]').value);
+            campos.forEach(function (campo) {
+                errorCampo(campo, '');
+                datos.append(campo.dataset.altaVecinoCampo, campo.value.trim());
+            });
+            mensaje.textContent = '';
+            guardar.disabled = cancelar.disabled = true;
+            try {
+                var respuesta = await fetch(alta.dataset.altaVecinoUrl, {
+                    method: 'POST', body: datos, credentials: 'same-origin',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                });
+                if (respuesta.status === 403) {
+                    throw new Error('No tienes permiso para registrar un vecino en esta atención.');
+                }
+                var resultado = await respuesta.json();
+                if (respuesta.ok) {
+                    cerrar();
+                    estado.textContent = seleccionar(resultado.vecino);
+                    return;
+                }
+                var errores = resultado.errores || {};
+                var primerCampo = campos.find(function (campo) { return errores[campo.dataset.altaVecinoCampo]; });
+                campos.forEach(function (campo) {
+                    var detalle = errores[campo.dataset.altaVecinoCampo];
+                    if (detalle) errorCampo(campo, detalle.join(' '));
+                });
+                if (primerCampo) primerCampo.focus();
+                else mensaje.textContent = resultado.mensaje || Object.values(errores).flat().join(' ')
+                    || 'No se pudo registrar al vecino.';
+            } catch (error) {
+                mensaje.textContent = error instanceof SyntaxError || error instanceof TypeError
+                    ? 'No se pudo registrar al vecino. Intenta nuevamente.' : error.message;
+            } finally {
+                guardar.disabled = cancelar.disabled = false;
+            }
+        });
     }
 
     function inicializarContenedor(root) {

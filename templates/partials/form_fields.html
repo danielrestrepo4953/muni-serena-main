@@ -22,13 +22,7 @@ completa (security_form.html) como los cuerpos de formulario dentro del modal.
             {{ field.as_widget }}
             <div id="sugerencias-vecino" class="list-group position-absolute top-100 start-0 w-100 shadow-sm" role="listbox" aria-label="Vecinos sugeridos" hidden></div>
         </div>
-        {% if 'create' in nav_actions.vecinos %}
-        <div class="d-flex flex-wrap gap-2 mt-2">
-            <a class="btn btn-outline-primary btn-sm" href="{% url 'crear_vecino' %}" target="_blank" rel="noopener">
-                <i class="bi bi-person-plus me-1" aria-hidden="true"></i>Registrar nuevo vecino
-            </a>
-        </div>
-        {% endif %}
+        {% include 'atencion_social/_alta_vecino.html' %}
         <button type="button" class="btn btn-link btn-sm mt-2 p-0" data-beneficiario-cambiar hidden>Cambiar vecino</button>
         {% else %}
         {{ field.as_widget }}

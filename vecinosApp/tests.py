@@ -132,6 +132,49 @@ class JuntaVecinalCrudTests(TestCase):
         self.assertEqual(respuesta.status_code, 302)
         self.assertEqual(JuntaVecinal.objects.get().presidente_vecino_id, vecino_id)
 
+    def test_alta_rapida_global_permite_corregir_errores_y_asignar_cualquier_cargo(self):
+        self.user.is_superuser = True
+        self.user.save(update_fields=['is_superuser'])
+        url = reverse('crear_vecino_rapido')
+
+        for cargo, rut in (
+            ('presidente_vecino', '12.345.678-5'),
+            ('secretario', '12.345.680-7'),
+            ('tesorero', '12.345.679-3'),
+        ):
+            with self.subTest(cargo=cargo):
+                anteriores = Vecino.objects.count()
+                datos = {
+                    'nombre': 'Rosa Vega', 'rut': 'RUT incorrecto',
+                    'direccion': '@@@', 'telefono': 'abc', 'estado': 'True',
+                }
+                for campos, correccion in (
+                    ({'territorio', 'rut', 'telefono', 'direccion'}, {'rut': rut}),
+                    ({'territorio', 'telefono', 'direccion'}, {'telefono': '941414141'}),
+                    ({'territorio', 'direccion'}, {'direccion': 'Dirección de prueba'}),
+                    ({'territorio'}, {'territorio': self.delegacion.pk}),
+                ):
+                    respuesta = self.client.post(url, datos, secure=True, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+                    self.assertEqual(respuesta.status_code, 400)
+                    self.assertEqual(set(respuesta.json()['errores']), campos)
+                    self.assertIn('Selecciona la delegación', respuesta.json()['mensaje'])
+                    self.assertEqual(Vecino.objects.count(), anteriores)
+                    datos.update(correccion)
+
+                respuesta = self.client.post(url, datos, secure=True, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+                self.assertEqual(respuesta.status_code, 200)
+                self.assertEqual(Vecino.objects.count(), anteriores + 1)
+                vecino_id = respuesta.json()['vecino']['value']
+                respuesta = self.client.post(reverse('crear_junta'), {
+                    'nombre': f'Junta de prueba {cargo.replace("_", " ")}',
+                    'direccion': 'Calle Los Aromos 100',
+                    'territorio': self.delegacion.pk,
+                    cargo: vecino_id,
+                    'activa': 'on',
+                }, secure=True)
+                self.assertEqual(respuesta.status_code, 302)
+                self.assertTrue(JuntaVecinal.objects.filter(**{f'{cargo}_id': vecino_id}).exists())
+
     def test_crear_junta_acepta_nombre_extranjero_complejo(self):
         respuesta = self.client.post(reverse('crear_junta'), {
             'nombre': 'Junta Vecinal Szczecin',
@@ -264,6 +307,7 @@ class JuntaVecinalCrudTests(TestCase):
         self.assertNotContains(respuesta, 'name="rut"')
         self.assertContains(respuesta, 'vecinosApp/juntas-form.js')
         self.assertContains(respuesta, 'data-vecino-nuevo')
+        self.assertContains(respuesta, 'data-vecino-error-campo="telefono"', count=3)
         junta = JuntaVecinal.objects.create(nombre='Junta para editar', territorio=self.delegacion)
         self.assertContains(self.client.get(reverse('editar_junta', args=[junta.pk]), secure=True), 'data-vecino-nuevo')
 

@@ -13,23 +13,18 @@
     <div class="tab-content">
         <section class="tab-pane show active" id="periodo-panel-trimestre" role="tabpanel"
                  aria-labelledby="periodo-tab-trimestre" tabindex="0">
-            {% if trimestre %}
-            <h3 class="h5">{{ trimestre.nombre }}</h3>
+            <h3 class="h5">{{ periodo.nombre }}</h3>
             <dl class="row mb-3">
                 <dt class="col-7">Inicio</dt>
-                <dd class="col-5 text-end">{{ trimestre.fecha_inicio|date:"d/m/Y" }}</dd>
+                <dd class="col-5 text-end">{{ periodo.fecha_inicio|date:"d/m/Y"|default:"—" }}</dd>
                 <dt class="col-7">Término</dt>
-                <dd class="col-5 text-end">{{ trimestre.fecha_fin|date:"d/m/Y" }}</dd>
+                <dd class="col-5 text-end">{{ periodo.fecha_fin|date:"d/m/Y"|default:"—" }}</dd>
                 <dt class="col-8">Días restantes</dt>
-                <dd class="col-4 text-end">{{ dias_restantes_trimestre }}</dd>
+                <dd class="col-4 text-end">{{ periodo.dias_restantes|default_if_none:"—" }}</dd>
             </dl>
-            {% else %}
-            <p class="text-muted">No hay un trimestre vigente en el calendario.</p>
-            {% endif %}
 
             {% if puede_ver_desempeno %}
             <h3 class="h5">Avance de {{ delegacion.nombre }}</h3>
-            <p class="small text-muted mb-2">Período de medición: {{ periodo.nombre }}</p>
             {% if cumplimiento_total_delegacion is not None %}
             <dl class="row mb-0">
                 <dt class="col-8">Cumplimiento de la delegación</dt>

@@ -12,7 +12,6 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from agenda_colectiva.models import Compromiso
 from auditoriaApp.services import registrar_evento
-from calendarioApp.models import trimestre_vigente
 from configurarMetasApp.models import ItemMeta, Periodo, periodo_cerrado_en, periodo_vigente
 from loginApp.security import (
     aplicar_filtro_delegacion, delegacion_activa_de, delegacion_filtro, periodo_medicion_activo,
@@ -693,12 +692,8 @@ def modal_periodo_actual(request):
     if periodo is None:
         raise Http404
 
-    hoy = timezone.localdate()
-    trimestre = trimestre_vigente(hoy=hoy)
     puede_ver_desempeno = user_has_role_permission(request.user, 'desempeno.view')
     contexto = {
-        'trimestre': trimestre,
-        'dias_restantes_trimestre': (trimestre.fecha_fin - hoy).days if trimestre else None,
         'delegacion': delegacion,
         'periodo': periodo,
         'puede_ver_desempeno': puede_ver_desempeno,

@@ -8,7 +8,6 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from calendarioApp.models import Trimestre
 from configurarMetasApp.models import Periodo
 from gestorPeriodosApp.models import InstanciaProgramacion, ProgramacionPeriodo
 from gestion_institucional.models import Delegacion
@@ -452,18 +451,16 @@ class TableroDelegacionIndicadoresTests(TestCase):
         self.funcionario_bajo.cuenta = delegado
         self.funcionario_bajo.save(update_fields=['cuenta'])
         self.client.force_login(delegado)
-        hoy = timezone.localdate()
-        Trimestre.objects.create(
-            nombre='Trimestre de prueba', fecha_inicio=hoy - timedelta(days=30), fecha_fin=hoy,
-        )
-
         tablero = self.client.get(reverse('tablero_delegacion'))
         personal = self.client.get(reverse('mi_tablero'))
         modal = self.client.get(reverse('modal_periodo_actual'))
 
         self.assertContains(tablero, 'data-periodo-actual-url')
-        self.assertContains(modal, 'Trimestre de prueba')
-        self.assertEqual(modal.context['dias_restantes_trimestre'], 0)
+        self.assertContains(modal, '<h3 class="h5">Período indicadores</h3>', html=True)
+        self.assertContains(modal, self.periodo.fecha_inicio.strftime('%d/%m/%Y'))
+        self.assertContains(modal, self.periodo.fecha_fin.strftime('%d/%m/%Y'))
+        self.assertContains(modal, '<dd class="col-4 text-end">2</dd>', html=True)
+        self.assertNotContains(modal, 'No hay un trimestre vigente en el calendario.')
         self.assertEqual(modal.context['desempeno'], personal.context['desempeno'])
         self.assertEqual(
             modal.context['cumplimiento_total_delegacion'],
@@ -480,6 +477,22 @@ class TableroDelegacionIndicadoresTests(TestCase):
 
         self.assertEqual(self.client.get(reverse('modal_periodo_actual')).status_code, 404)
         self.assertNotContains(self.client.get(reverse('mi_tablero')), 'data-periodo-actual-url')
+
+    def test_modal_muestra_las_fechas_efectivas_de_la_programacion_activa(self):
+        self.client.force_login(self._crear_delegado())
+        hoy = timezone.localdate()
+        fin = hoy + timedelta(days=15)
+        ProgramacionPeriodo.objects.create(
+            periodo=self.periodo, delegacion=self.delegacion,
+            instancia=InstanciaProgramacion.objects.create(periodo=self.periodo, numero=1),
+            fecha_inicio=self.periodo.fecha_inicio, fecha_fin=fin,
+            inicio_real=hoy, estado=ProgramacionPeriodo.ESTADO_ACTIVO,
+        )
+
+        modal = self.client.get(reverse('modal_periodo_actual'))
+        self.assertContains(modal, hoy.strftime('%d/%m/%Y'))
+        self.assertContains(modal, fin.strftime('%d/%m/%Y'))
+        self.assertContains(modal, '<dd class="col-4 text-end">15</dd>', html=True)
 
     def test_modal_no_usa_el_periodo_programado_de_otra_delegacion(self):
         otra = Delegacion.objects.create(

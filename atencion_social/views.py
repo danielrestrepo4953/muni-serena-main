@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 from django.conf import settings
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -13,14 +14,16 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from agenda_colectiva.models import Compromiso
+from auditoriaApp.services import registrar_evento
 from evidenciasApp.models import Evidencia
 from loginApp.security import aplicar_filtro_delegacion, delegacion_activa_de, delegacion_de
-from rolCRUDApp.decorators import role_permission_required
+from rolCRUDApp.decorators import role_permission_required, user_has_role_permission
 from sgr_project.busqueda import filtro_rut, prefijo_rut
 from sgr_project.crypto import huella_rut, normalizar_rut
 from sgr_project.modal import eliminado_ok, es_peticion_ajax, guardado_ok, respuesta_formulario
 from sgr_project.paginacion import paginar
 from sgr_project.utils import nombre_de_usuario
+from vecinosApp.forms import VecinoForm
 from vecinosApp.models import JuntaVecinal, Vecino, VecinoRutPrefijo
 from .forms import AtencionSecuencialForm, CasoSocialForm, organizaciones_presididas_por
 from .models import CasoSocial, CasoSocialRutPrefijo
@@ -112,13 +115,44 @@ def detalle_vecino_sugerido(request, vecino_id):
     ).first()
     if vecino is None:
         return JsonResponse({'error': 'Vecino no encontrado.'}, status=404)
-    return JsonResponse({
+    return JsonResponse(_datos_beneficiario(vecino))
+
+
+def _datos_beneficiario(vecino):
+    return {
         'id': vecino.pk,
         'rut': vecino.rut,
         'nombre': vecino.nombre,
         'direccion': vecino.direccion,
         'telefono': vecino.telefono,
-    })
+    }
+
+
+@role_permission_required('vecinos.create')
+@require_POST
+@never_cache
+def crear_vecino_beneficiario(request, caso_id=None):
+    permiso = 'social.edit' if caso_id is not None else 'social.create'
+    if not user_has_role_permission(request.user, permiso):
+        raise PermissionDenied
+    caso = get_object_or_404(_casos_visibles(request), pk=caso_id) if caso_id is not None else None
+    delegacion = (
+        (caso.delegacion if caso else None)
+        or delegacion_activa_de(request)
+        or delegacion_de(request.user)
+    )
+    if delegacion is None or not delegacion.activo:
+        return JsonResponse({'mensaje': 'La atención necesita una delegación activa para registrar un vecino.'}, status=400)
+
+    datos = request.POST.copy()
+    datos.update({'territorio': delegacion.pk, 'estado': 'True'})
+    form = VecinoForm(datos, delegacion_fija=delegacion, permitir_delegacion=False)
+    if not form.is_valid():
+        return JsonResponse({'errores': {campo: list(errores) for campo, errores in form.errors.items()}}, status=400)
+
+    vecino = form.save()
+    registrar_evento('Vecino creado', request=request, identificador_objetivo=vecino.rut)
+    return JsonResponse({'vecino': _datos_beneficiario(vecino)}, status=201)
 
 
 @role_permission_required('social.view')

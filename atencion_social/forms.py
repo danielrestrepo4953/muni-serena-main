@@ -8,6 +8,7 @@ from evidenciasApp.forms import FORMATOS_PERMITIDOS, TAMANO_MAXIMO
 from sgr_project.crypto import indice_ciego, normalizar_rut
 from sgr_project.forms import SgrModelForm
 from sgr_project.validators import validar_nombre
+from vecinosApp.forms import VecinoForm
 from vecinosApp.models import JuntaVecinal, Vecino
 from .models import AtencionCaso, CasoSocial
 
@@ -63,9 +64,17 @@ class CasoSocialForm(SgrModelForm):
         self.fields['rut_vecino'].widget.attrs.update({
             'data-sugerencias-url': reverse('sugerencias_vecinos_beneficiario'),
             'data-detalle-url': vecino_url.replace('/0/', '/__id__/'),
-            'data-crear-vecino-url': reverse('crear_vecino'),
             'data-caso-id': self.instance.pk or '',
         })
+        self.alta_vecino_url = (
+            reverse('crear_vecino_para_caso', args=[self.instance.pk])
+            if self.instance.pk else reverse('crear_vecino_para_nuevo_caso')
+        )
+        self.alta_vecino = VecinoForm(prefix='alta-vecino', use_required_attribute=False)
+        for campo in ('territorio', 'estado'):
+            del self.alta_vecino.fields[campo]
+        for campo, definicion in self.alta_vecino.fields.items():
+            definicion.widget.attrs['data-alta-vecino-campo'] = campo
         organizaciones_url = reverse('organizaciones_presididas', args=[0])
         self.fields['organizacion'].widget.attrs.update({
             'data-organizaciones-url': organizaciones_url.replace(

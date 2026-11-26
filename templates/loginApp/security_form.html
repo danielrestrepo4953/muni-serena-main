@@ -26,11 +26,7 @@
                                 {{ field.as_widget }}
                                 <div id="sugerencias-vecino" class="list-group position-absolute top-100 start-0 w-100 shadow-sm" role="listbox" aria-label="Vecinos sugeridos" hidden></div>
                             </div>
-                            {% if 'create' in nav_actions.vecinos %}
-                            <a class="btn btn-outline-primary btn-sm mt-2" href="{% url 'crear_vecino' %}" target="_blank" rel="noopener">
-                                <i class="bi bi-person-plus me-1" aria-hidden="true"></i>Registrar nuevo vecino
-                            </a>
-                            {% endif %}
+                            {% include 'atencion_social/_alta_vecino.html' %}
                             <button type="button" class="btn btn-link btn-sm mt-2 p-0" data-beneficiario-cambiar hidden>Cambiar vecino</button>
                             {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
                             {% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
@@ -63,7 +59,7 @@
 {% endblock %}
 
 {% block extra_js %}
-{% if form.fields.vecino %}<script src="{% static 'atencion_social/beneficiario-autocomplete.js' %}?v=20261118-presidencia"></script>{% endif %}
+{% if form.fields.vecino %}<script src="{% static 'atencion_social/beneficiario-autocomplete.js' %}?v=20261125-alta-vecino"></script>{% endif %}
 {% if form.fields.presidente_vecino %}<script src="{% static 'vecinosApp/juntas-form.js' %}?v=2"></script>{% endif %}
 <script nonce="{{ request.csp_nonce }}">
     (function () {

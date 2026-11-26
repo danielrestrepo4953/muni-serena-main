@@ -130,10 +130,11 @@ def crear_vecino_rapido(request):
         datos, delegacion_fija=delegacion, permitir_delegacion=permitir_delegacion,
     )
     if not form.is_valid():
-        mensajes = ' '.join(
-            str(error) for errores in form.errors.values() for error in errores
-        )
-        return JsonResponse({'ok': False, 'mensaje': mensajes or 'Revisa los datos del vecino.'}, status=400)
+        errores = {campo: list(mensajes) for campo, mensajes in form.errors.items()}
+        if permitir_delegacion and not datos.get('territorio'):
+            errores['territorio'] = ['Selecciona la delegación de la junta antes de guardar al vecino.']
+        mensajes = ' '.join(mensaje for lista in errores.values() for mensaje in lista)
+        return JsonResponse({'ok': False, 'mensaje': mensajes, 'errores': errores}, status=400)
     vecino = form.save()
     registrar_evento('Vecino creado', request=request, identificador_objetivo=vecino.rut)
     return JsonResponse({

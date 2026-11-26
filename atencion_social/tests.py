@@ -74,7 +74,7 @@ class CasosSocialesListaTests(TestCase):
         self.assertEqual(respuesta.status_code, 200)
         self.assertContains(
             respuesta,
-            'atencion_social/beneficiario-autocomplete.js?v=20261118-presidencia',
+            'atencion_social/beneficiario-autocomplete.js?v=20261125-alta-vecino',
         )
 
     def test_busca_por_nombre(self):
@@ -239,11 +239,11 @@ class AutocompletadoBeneficiarioTests(TestCase):
         profile.correo_verificado = True
         profile.delegacion = self.delegacion
         profile.save(update_fields=['correo_verificado', 'delegacion'])
-        cargo = rol.objects.create(nombre='Consulta social', descripcion='Consulta beneficiarios')
-        cargo.permisos.add(*permiso.objects.filter(codigo__in=[
-            'social.view', 'social.create', 'vecinos.create',
+        self.cargo = rol.objects.create(nombre='Consulta social', descripcion='Consulta beneficiarios')
+        self.cargo.permisos.add(*permiso.objects.filter(codigo__in=[
+            'social.view', 'social.create', 'social.edit', 'vecinos.create',
         ]))
-        UserRole.objects.create(user=self.user, rol=cargo)
+        UserRole.objects.create(user=self.user, rol=self.cargo)
         self.client.force_login(self.user)
 
         self.vecino = Vecino.objects.create(
@@ -307,14 +307,89 @@ class AutocompletadoBeneficiarioTests(TestCase):
         self.assertEqual(propia.json()['rut'], self.vecino.rut)
         self.assertEqual(externa.status_code, 404)
 
-    def test_modal_ofrece_registrar_vecino_en_otra_pestana(self):
+    def test_modal_ofrece_registrar_vecino_en_el_mismo_formulario(self):
         respuesta = self.client.get(
             reverse('crear_caso'), HTTP_X_REQUESTED_WITH='XMLHttpRequest',
         )
 
         self.assertEqual(respuesta.status_code, 200)
         self.assertContains(respuesta, 'Registrar nuevo vecino')
-        self.assertContains(respuesta, 'target="_blank"')
+        self.assertContains(respuesta, f'data-alta-vecino-url="{reverse("crear_vecino_para_nuevo_caso")}"')
+        self.assertNotContains(respuesta, 'target="_blank"')
+
+    def _datos_alta(self):
+        return {
+            'rut': '12.345.680-7', 'nombre': 'Rosa Vega',
+            'direccion': 'Calle Los Aromos 100', 'telefono': '941414141',
+        }
+
+    def _caso_con_vecino(self, vecino):
+        return CasoSocial.objects.create(
+            vecino=vecino, delegacion=vecino.territorio, rut_vecino=vecino.rut,
+            nombre_vecino=vecino.nombre, direccion=vecino.direccion, telefono=vecino.telefono,
+        )
+
+    def test_alta_usa_la_delegacion_activa_y_devuelve_datos_tras_corregir(self):
+        url = reverse('crear_vecino_para_nuevo_caso')
+        datos = {**self._datos_alta(), 'territorio': self.otra_delegacion.pk, 'estado': 'False'}
+        respuesta = self.client.post(url, {**datos, 'telefono': 'abc'})
+        self.assertEqual(respuesta.status_code, 400)
+        self.assertIn('telefono', respuesta.json()['errores'])
+        self.assertFalse(Vecino.objects.filter(nombre=datos['nombre']).exists())
+
+        respuesta = self.client.post(url, datos)
+        self.assertEqual(respuesta.status_code, 201)
+        vecino = Vecino.objects.get(pk=respuesta.json()['vecino']['id'])
+        self.assertEqual(vecino.territorio, self.delegacion)
+        self.assertTrue(vecino.estado)
+        self.assertEqual(respuesta.json()['vecino'], {
+            'id': vecino.pk, 'rut': datos['rut'], 'nombre': datos['nombre'],
+            'direccion': datos['direccion'], 'telefono': datos['telefono'],
+        })
+        self.assertFalse(CasoSocial.objects.exists())
+
+    def test_edicion_crea_vecino_en_delegacion_del_caso_y_reemplaza_al_guardar(self):
+        self.user.is_superuser = True
+        self.user.save(update_fields=['is_superuser'])
+        caso = self._caso_con_vecino(self.vecino_otra_delegacion)
+        editar = reverse('editar_caso', args=[caso.pk])
+        alta = reverse('crear_vecino_para_caso', args=[caso.pk])
+        for cabeceras in ({}, {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}):
+            respuesta = self.client.get(editar, **cabeceras)
+            self.assertContains(respuesta, f'data-alta-vecino-url="{alta}"')
+
+        respuesta = self.client.post(alta, self._datos_alta())
+        self.assertEqual(respuesta.status_code, 201)
+        datos = respuesta.json()['vecino']
+        vecino = Vecino.objects.get(pk=datos['id'])
+        self.assertEqual(vecino.territorio, self.otra_delegacion)
+        caso.refresh_from_db()
+        self.assertEqual(caso.vecino, self.vecino_otra_delegacion)
+
+        respuesta = self.client.post(editar, {
+            'vecino': datos['id'], 'rut_vecino': datos['rut'], 'nombre_vecino': datos['nombre'],
+            'direccion': datos['direccion'], 'telefono': datos['telefono'],
+        })
+        self.assertEqual(respuesta.status_code, 302)
+        caso.refresh_from_db()
+        self.assertEqual(caso.vecino, vecino)
+        self.assertEqual(caso.rut_vecino, vecino.rut)
+        self.assertEqual(caso.nombre_vecino, vecino.nombre)
+        self.assertEqual(caso.direccion, vecino.direccion)
+        self.assertEqual(caso.telefono, vecino.telefono)
+
+    def test_alta_para_edicion_respeta_permisos_y_alcance_del_caso(self):
+        caso_externo = self._caso_con_vecino(self.vecino_otra_delegacion)
+        url_externa = reverse('crear_vecino_para_caso', args=[caso_externo.pk])
+        self.assertEqual(self.client.post(url_externa, self._datos_alta()).status_code, 404)
+        caso = self._caso_con_vecino(self.vecino)
+        url = reverse('crear_vecino_para_caso', args=[caso.pk])
+        self.cargo.permisos.remove(permiso.objects.get(codigo='social.edit'))
+        self.assertEqual(self.client.post(url, self._datos_alta()).status_code, 403)
+        self.cargo.permisos.remove(permiso.objects.get(codigo='vecinos.create'))
+        self.assertEqual(
+            self.client.post(reverse('crear_vecino_para_nuevo_caso'), self._datos_alta()).status_code, 403,
+        )
 
     def test_cambio_de_vecino_sincroniza_todos_sus_casos(self):
         casos = [

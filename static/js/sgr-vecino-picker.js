@@ -64,9 +64,21 @@
         return datos;
     }
 
+    function mostrarErrorCampo(widget, input, mensajes) {
+        var campo = input.dataset.campo;
+        widget.querySelector('[data-vecino-error-campo="' + campo + '"]').textContent = mensajes.join(' ');
+        input.classList.toggle('is-invalid', mensajes.length > 0);
+        if (mensajes.length) {
+            input.setAttribute('aria-invalid', 'true');
+        } else {
+            input.removeAttribute('aria-invalid');
+        }
+    }
+
     function limpiarFormulario(widget) {
         widget.querySelectorAll('[data-campo]').forEach(function (input) {
             input.value = '';
+            mostrarErrorCampo(widget, input, []);
         });
         var caja = widget.querySelector('[data-vecino-form]');
         if (caja) {
@@ -81,9 +93,19 @@
     function guardar(boton) {
         var widget = boton.closest('[data-vecino-widget]');
         var select = selectDelWidget(widget);
+        if (!select || boton.disabled) {
+            return;
+        }
         var error = widget.querySelector('[data-vecino-error]');
         var url = widget.dataset.url || '/vecinos/crear-rapido/';
-        if (!select || !widget) {
+        var formulario = widget.closest('form');
+        var territorio = formulario && formulario.querySelector('[data-junta-territorio]');
+        var campos = Array.from(widget.querySelectorAll('[data-campo]'));
+        campos.forEach(function (input) { mostrarErrorCampo(widget, input, []); });
+        error.textContent = '';
+        if (territorio && !territorio.value) {
+            error.textContent = 'Selecciona la delegación de la junta antes de guardar al vecino.';
+            territorio.focus();
             return;
         }
         boton.disabled = true;
@@ -98,6 +120,24 @@
             });
         }).then(function (resultado) {
             if (!resultado.ok || !resultado.data.ok) {
+                if (resultado.data.errores) {
+                    var errores = resultado.data.errores;
+                    var primero = null;
+                    campos.forEach(function (input) {
+                        var nombre = input.dataset.campo;
+                        if (!errores[nombre]) return;
+                        mostrarErrorCampo(widget, input, errores[nombre]);
+                        primero = primero || input;
+                        delete errores[nombre];
+                    });
+                    error.textContent = Object.values(errores).flat().join(' ');
+                    if (territorio && errores.territorio) {
+                        territorio.focus();
+                    } else if (primero) {
+                        primero.focus();
+                    }
+                    return;
+                }
                 throw new Error(resultado.data.mensaje || 'No se pudo crear el vecino.');
             }
             var info = resultado.data.vecino;
@@ -108,8 +148,6 @@
             opcion.dataset.telefono = info.telefono || '';
             opcion.dataset.rut = info.rut || '';
             opcion.dataset.territorio = String(info.territorio || '');
-            var formulario = widget.closest('form');
-            var territorio = formulario && formulario.querySelector('[data-junta-territorio]');
             if (territorio && territorio.value !== opcion.dataset.territorio) {
                 limpiarFormulario(widget);
                 if (error) error.textContent = 'Vecino guardado en su delegación. Selecciónalo allí.';
@@ -200,6 +238,10 @@
     });
 
     document.addEventListener('input', function (event) {
+        var campo = event.target.closest('[data-vecino-form] [data-campo]');
+        if (campo && campo.hasAttribute('aria-invalid')) {
+            mostrarErrorCampo(campo.closest('[data-vecino-widget]'), campo, []);
+        }
         var consulta = event.target.closest('[data-vecino-consulta]');
         if (consulta) sugerencias(consulta);
         var input = event.target.closest('[data-vecino-buscar]');

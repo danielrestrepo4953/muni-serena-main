@@ -1,0 +1,26 @@
+{% if form.alta_vecino_url and 'create' in nav_actions.vecinos %}
+<div class="mt-2" data-alta-vecino-url="{{ form.alta_vecino_url }}">
+    <button type="button" class="btn btn-outline-primary btn-sm" data-alta-vecino-abrir
+            aria-controls="alta-vecino-beneficiario" aria-expanded="false">
+        <i class="bi bi-person-plus me-1" aria-hidden="true"></i>Registrar nuevo vecino
+    </button>
+    <fieldset id="alta-vecino-beneficiario" class="border rounded p-3 mt-2" data-alta-vecino-panel hidden disabled>
+        <legend class="float-none w-auto px-1 fs-6 mb-2">Nuevo vecino</legend>
+        <div class="row g-2">
+            {% for campo in form.alta_vecino %}
+            <div class="col-sm-6">
+                <label class="form-label" for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+                {{ campo }}
+                <div id="{{ campo.id_for_label }}-error" class="invalid-feedback" data-alta-vecino-error="{{ campo.name }}"></div>
+            </div>
+            {% endfor %}
+        </div>
+        <p class="small text-danger mt-2 mb-0" role="alert" data-alta-vecino-mensaje></p>
+        <div class="d-flex gap-2 mt-2">
+            <button type="button" class="btn btn-success btn-sm" data-alta-vecino-guardar>Guardar y seleccionar</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-alta-vecino-cancelar>Cancelar</button>
+        </div>
+    </fieldset>
+    <div class="form-text" role="status" data-alta-vecino-estado></div>
+</div>
+{% endif %}

@@ -14,16 +14,20 @@
     <div class="border rounded p-2 mt-2 d-none" data-vecino-form>
         <div class="row g-2">
             <div class="col-12">
-                <input class="form-control form-control-sm" data-campo="nombre" placeholder="Nombre completo" aria-label="Nombre del nuevo vecino">
+                <input class="form-control form-control-sm" data-campo="nombre" aria-describedby="{{ widget.attrs.id }}-alta-nombre-error" placeholder="Nombre completo" aria-label="Nombre del nuevo vecino">
+                <div id="{{ widget.attrs.id }}-alta-nombre-error" class="invalid-feedback" data-vecino-error-campo="nombre"></div>
             </div>
             <div class="col-12 col-sm-6">
-                <input class="form-control form-control-sm" data-campo="rut" placeholder="Ej: 12.345.678-9" aria-label="RUT del nuevo vecino">
+                <input class="form-control form-control-sm" data-campo="rut" aria-describedby="{{ widget.attrs.id }}-alta-rut-error" placeholder="Ej: 12.345.678-9" aria-label="RUT del nuevo vecino">
+                <div id="{{ widget.attrs.id }}-alta-rut-error" class="invalid-feedback" data-vecino-error-campo="rut"></div>
             </div>
             <div class="col-12 col-sm-6">
-                <input class="form-control form-control-sm" data-campo="telefono" placeholder="Ej: +56 9 1234 5678" aria-label="Teléfono del nuevo vecino">
+                <input class="form-control form-control-sm" data-campo="telefono" aria-describedby="{{ widget.attrs.id }}-alta-telefono-error" placeholder="Ej: +56 9 1234 5678" aria-label="Teléfono del nuevo vecino">
+                <div id="{{ widget.attrs.id }}-alta-telefono-error" class="invalid-feedback" data-vecino-error-campo="telefono"></div>
             </div>
             <div class="col-12">
-                <input class="form-control form-control-sm" data-campo="direccion" placeholder="Dirección" aria-label="Dirección del nuevo vecino">
+                <input class="form-control form-control-sm" data-campo="direccion" aria-describedby="{{ widget.attrs.id }}-alta-direccion-error" placeholder="Dirección" aria-label="Dirección del nuevo vecino">
+                <div id="{{ widget.attrs.id }}-alta-direccion-error" class="invalid-feedback" data-vecino-error-campo="direccion"></div>
             </div>
         </div>
         <div class="d-flex gap-2 mt-2">
