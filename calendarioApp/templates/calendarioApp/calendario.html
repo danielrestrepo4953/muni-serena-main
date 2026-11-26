@@ -37,8 +37,8 @@
                 {% csrf_token %}
                 <select name="trimestre_destino_id" class="form-select form-select-sm sgr-width-auto">
                     <option value="">Siguiente automático</option>
-                    {% for destino in todos_trimestres %}
-                    {% if destino.pk != trimestre.pk %}
+                    {% for destino in trimestres_activos %}
+                    {% if destino.fecha_inicio > trimestre.fecha_fin %}
                     <option value="{{ destino.pk }}">{{ destino.nombre }}</option>
                     {% endif %}
                     {% endfor %}
