@@ -2,6 +2,7 @@
 
 from django.db.models import ProtectedError
 from django.shortcuts import render
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.shortcuts import get_object_or_404, redirect
 from django.contrib import messages
@@ -90,6 +91,9 @@ def restaurar(request, modelo_slug, pk):
     etiqueta = _etiqueta(obj)
     try:
         obj.restaurar()
+    except ValidationError as error:
+        messages.error(request, f'No se pudo restaurar {etiqueta}. {" ".join(error.messages)}')
+        return redirect('papelera')
     except IntegrityError:
         messages.error(
             request,

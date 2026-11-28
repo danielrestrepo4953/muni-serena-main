@@ -1,4 +1,5 @@
 from django.contrib import messages
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -10,7 +11,7 @@ from rolCRUDApp.decorators import capability_required, role_permission_required
 from sgr_project.modal import es_peticion_ajax, guardado_ok, redirigir_a_modal, respuesta_formulario
 from sgr_project.paginacion import paginar
 from .forms import TrimestreForm
-from .models import Trimestre
+from .models import Trimestre, bloquear_calendario
 
 
 @role_permission_required('calendario.view')
@@ -24,7 +25,7 @@ def calendario(request):
     page_obj, total = paginar(request, trimestres)
     return render(request, 'calendarioApp/calendario.html', {
         'trimestres': page_obj.object_list,
-        'todos_trimestres': Trimestre.objects.all(),
+        'trimestres_activos': list(Trimestre.objects.filter(activo=True)),
         'page_obj': page_obj,
         'total': total,
         'q': consulta,
@@ -33,7 +34,10 @@ def calendario(request):
 
 @capability_required('gestiona_trimestres')
 @role_permission_required('calendario.create')
+@transaction.atomic
 def crear_trimestre(request):
+    if request.method == 'POST':
+        bloquear_calendario()
     redireccion = redirigir_a_modal(request, 'calendario', 'Crear trimestre')
     if redireccion:
         return redireccion
@@ -54,7 +58,10 @@ def crear_trimestre(request):
 
 @capability_required('gestiona_trimestres')
 @role_permission_required('calendario.edit')
+@transaction.atomic
 def editar_trimestre(request, trimestre_id):
+    if request.method == 'POST':
+        bloquear_calendario()
     trimestre = get_object_or_404(Trimestre, pk=trimestre_id)
     redireccion = redirigir_a_modal(request, 'calendario', f'Editar trimestre: {trimestre.nombre}')
     if redireccion:
@@ -77,7 +84,9 @@ def editar_trimestre(request, trimestre_id):
 @capability_required('gestiona_trimestres')
 @role_permission_required('calendario.delete')
 @require_POST
+@transaction.atomic
 def eliminar_trimestre(request, trimestre_id):
+    bloquear_calendario()
     trimestre = get_object_or_404(Trimestre, pk=trimestre_id)
     trimestre.delete(user=request.user)
     registrar_evento('Trimestre eliminado (recuperable)', request=request, identificador_objetivo=str(trimestre_id))
@@ -88,17 +97,30 @@ def eliminar_trimestre(request, trimestre_id):
 @capability_required('gestiona_trimestres')
 @role_permission_required('calendario.edit')
 @require_POST
+@transaction.atomic
 def cerrar_trimestre(request, trimestre_id):
+    bloquear_calendario()
     trimestre = get_object_or_404(Trimestre, pk=trimestre_id)
 
+    if not trimestre.activo:
+        messages.error(request, 'Este trimestre ya está cerrado.')
+        return guardado_ok(request, reverse('calendario'))
+
+    destinos = Trimestre.objects.filter(
+        activo=True, fecha_inicio__gt=trimestre.fecha_fin,
+    ).order_by('fecha_inicio', 'pk')
     destino_id = request.POST.get('trimestre_destino_id')
     if destino_id:
-        destino = Trimestre.objects.filter(pk=destino_id).exclude(pk=trimestre_id).first()
+        try:
+            destino_pk = int(destino_id)
+        except ValueError:
+            destino_pk = None
+        destino = destinos.filter(pk=destino_pk).first()
     else:
-        destino = Trimestre.objects.filter(fecha_inicio__gt=trimestre.fecha_inicio).order_by('fecha_inicio').first()
+        destino = destinos.first()
 
     if destino is None:
-        messages.error(request, 'No hay un trimestre siguiente. Créalo antes de cerrar este trimestre.')
+        messages.error(request, 'Selecciona un trimestre activo que empiece después del término de este trimestre.')
         return guardado_ok(request, reverse('calendario'))
 
     arrastrados = (
