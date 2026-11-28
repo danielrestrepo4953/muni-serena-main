@@ -14,7 +14,23 @@
         var actividadField = form.querySelector('#actividad-origen-field');
         var territorioSelect = form.querySelector('[name="territorio"]');
         var responsableSelect = form.querySelector('[name="responsable"]');
+        var itemSelect = form.querySelector('[name="item"]');
         var areaSelect = form.querySelector('[name="area_apoyo"]');
+        if (itemSelect && territorioSelect && responsableSelect) {
+            var filtrarItems = function () {
+                Array.from(itemSelect.options).forEach(function (opcion) {
+                    if (!opcion.value) return;
+                    opcion.hidden = opcion.dataset.itemDelegacion !== territorioSelect.value
+                        || opcion.dataset.itemResponsable !== responsableSelect.value;
+                    opcion.disabled = opcion.hidden;
+                    if (opcion.hidden && opcion.selected) itemSelect.value = '';
+                });
+            };
+            territorioSelect.addEventListener('change', filtrarItems);
+            responsableSelect.addEventListener('change', filtrarItems);
+            filtrarItems();
+        }
+        if (!form.hasAttribute('data-compromiso-edit-form')) return;
         if (!vecinoSelect || !hiddenVecino || !telefonoInput || !casoSelect || !actividadSelect) return;
 
         function completarContacto(opcion) {
@@ -101,7 +117,7 @@
         else if (vecinoSelect.value && rutInput) rutInput.value = vecinoSelect.selectedOptions[0].dataset.rut || '';
     }
 
-    document.querySelectorAll('form[data-compromiso-edit-form]').forEach(inicializar);
+    document.querySelectorAll('form[data-compromiso-edit-form], #modalCrear form').forEach(inicializar);
     document.addEventListener('sgr:modal-cargado', function (event) {
         inicializar(event.detail.container.querySelector('form[data-compromiso-edit-form]'));
     });

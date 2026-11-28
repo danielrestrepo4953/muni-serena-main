@@ -42,6 +42,8 @@ def validar_eliminacion_compromiso_automatico(compromiso):
 
     with transaction.atomic():
         compromiso = Compromiso.objects.select_for_update().get(pk=compromiso.pk)
+        if not compromiso.editable or compromiso.estado == Compromiso.ESTADO_REALIZADO:
+            raise ValidationError('El compromiso está bloqueado para eliminación.')
         dependencias = dependencias_operativas(compromiso)
         if dependencias['actividades'] or dependencias['evidencias']:
             raise ValidationError(
@@ -92,6 +94,15 @@ def sincronizar_compromiso_automatico(compromiso, carta, cambio_contexto=False):
             compromiso.fecha_compromiso,
         )
         if valores_nuevos != valores_anteriores:
+            if not compromiso.editable:
+                raise ValidationError('El compromiso está bloqueado para edición.')
+            if cambia_contexto:
+                from agenda_colectiva.services import programaciones_vigentes_compromisos
+
+                compromiso.item_id = None
+                compromiso.programacion_id = programaciones_vigentes_compromisos().filter(
+                    delegacion_id=compromiso.territorio_id,
+                ).values_list('pk', flat=True).first()
             compromiso.save()
         return compromiso
 

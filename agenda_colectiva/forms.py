@@ -13,6 +13,7 @@ from gestion_institucional.models import Delegacion
 from rolCRUDApp.decorators import user_has_capability
 from vecinosApp.models import Vecino
 from .models import Compromiso
+from .services import items_compromiso
 
 User = get_user_model()
 
@@ -33,7 +34,7 @@ class CompromisoForm(SgrModelForm):
         fields = [
             'vecino_registrado', 'vecino', 'telefono', 'fecha_solicitud', 'tipo_tubo', 'ambito', 'mes_com',
             'unidad', 'codigo_verificacion_foto', 'territorio', 'descripcion',
-            'fecha_compromiso', 'responsable', 'area_apoyo', 'caso_social', 'actividad_origen',
+            'fecha_compromiso', 'responsable', 'item', 'area_apoyo', 'caso_social', 'actividad_origen',
         ]
         labels = {
             'vecino': 'Nombre del Vecino Solicitante',
@@ -145,6 +146,13 @@ class CompromisoForm(SgrModelForm):
                     estado=True,
                 ).order_by('nombre')
 
+        items = items_compromiso().filter(
+            programacion__delegacion__in=self.fields['territorio'].queryset,
+            funcionario__cuenta__in=self.fields['responsable'].queryset,
+        )
+        self.fields['item'].queryset = items
+        self.fields['item'].help_text = 'Puedes asignarlo más adelante, antes de enviar a revisión.'
+
         areas_apoyo = AreaApoyo.objects.filter(estado=True).prefetch_related(
             'usuarios__security_profile',
         ).order_by('nombre')
@@ -247,6 +255,8 @@ class CompromisoForm(SgrModelForm):
 
     def clean_fecha_compromiso(self):
         fecha = self.cleaned_data.get('fecha_compromiso')
+        if self.instance.pk and fecha == self.instance.fecha_compromiso:
+            return fecha
         if fecha and (fecha - timezone.localdate()).days < 3:
             raise forms.ValidationError('La fecha de compromiso debe ser al menos 3 días posterior a hoy.')
         from configurarMetasApp.models import periodo_cerrado_en
@@ -258,6 +268,14 @@ class CompromisoForm(SgrModelForm):
 
     def clean(self):
         datos = super().clean()
+        item = datos.get('item')
+        territorio = datos.get('territorio')
+        responsable = datos.get('responsable')
+        if item and (
+            not territorio or not responsable or item.funcionario.cuenta_id != responsable.pk
+            or item.funcionario.delegacion_id != territorio.pk or item.programacion.delegacion_id != territorio.pk
+        ):
+            self.add_error('item', 'Selecciona un ítem vigente del responsable y la delegación elegidos.')
         caso_social = datos.get('caso_social')
         actividad_origen = datos.get('actividad_origen')
         if caso_social and actividad_origen:

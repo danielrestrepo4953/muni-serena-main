@@ -285,6 +285,8 @@ def crear_snapshots_cierre(programacion, fecha_cierre):
                     responsable_id=funcionario.cuenta_id,
                     territorio_id=programacion.delegacion_id,
                     creado_en__date__lte=fecha_cierre,
+                ).filter(
+                    Q(programacion=programacion) | Q(programacion__isnull=True),
                 ).order_by('fecha_compromiso', 'pk')
             ])
             EvidenciaDesempenoSnapshot.objects.bulk_create([

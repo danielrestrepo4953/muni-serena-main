@@ -5,6 +5,7 @@
             <div class="d-flex flex-wrap gap-1 align-items-center">
                 <span class="badge bg-dark">COMP-{{ task.id }}</span>
                 <span class="badge {% if task.estado == 'Realizado' %}bg-success{% elif task.estado == 'En Proceso' %}bg-primary{% elif task.estado == 'Pendiente' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ task.estado }}</span>
+                {% include 'agenda_colectiva/_estado_revision.html' %}
                 {% if task.esta_vencido %}<span class="badge bg-danger">Vencido</span>{% endif %}
             </div>
             <span class="badge bg-light text-dark border">Evidencias: {{ task.total_evidencias_actividad|default:0 }}</span>
@@ -22,6 +23,8 @@
                 <div><strong>Contacto:</strong> {{ task.telefono_visible }}</div>
                 {% if task.vecino_rut %}<div><strong>RUT del vecino:</strong> {{ task.vecino_rut }}</div>{% endif %}
                 <div><strong>Asignado:</strong> {{ task.nombre_responsable }}</div>
+                <div><strong>Ítem:</strong> {{ task.item.nombre|default:'Sin asignar' }}</div>
+                {% if task.comentario_revision %}<div><strong>Comentario del verificador:</strong> {{ task.comentario_revision|linebreaksbr }}</div>{% endif %}
                 {% if task.area_apoyo %}<div><strong>Área de apoyo:</strong> {{ task.area_apoyo.nombre }}</div>{% endif %}
                 {% if task.caso_social %}<div><strong>Origen:</strong> Caso social #{{ task.caso_social.pk }} — {{ task.caso_social.nombre_vecino }}</div>{% endif %}
                 <div class="text-danger"><strong>Límite:</strong> {{ task.fecha_compromiso }}</div>
@@ -30,7 +33,7 @@
                 <div class="mt-2">
                     <strong>Evidencias del compromiso:</strong>
                     {% for evidencia in task.evidencias.all %}
-                    <a class="btn btn-outline-secondary btn-sm mt-1" href="{{ evidencia.imagen.url }}" target="_blank" rel="noopener">
+                    <a class="btn btn-outline-secondary btn-sm mt-1" href="{{ evidencia.imagen_url }}" target="_blank" rel="noopener">
                         <i class="bi bi-image" aria-hidden="true"></i> Evidencia #{{ evidencia.pk }} · {{ evidencia.titulo|truncatechars:40 }}
                     </a>
                     {% endfor %}
@@ -48,21 +51,9 @@
                 {% endif %}
             </div>
 
-            {% if 'valida_evidencias' in nav_caps and task.evidencias.all %}
-            <div class="border-top pt-2 mt-2">
-                <strong>Validar evidencias:</strong>
-                {% for evidencia in task.evidencias.all %}
-                <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
-                    <span class="badge bg-secondary">#{{ evidencia.id }} · {{ evidencia.responsable }} · {{ evidencia.estado }}</span>
-                    <form method="post" action="{% url 'validar_evidencia' evidencia.id %}" class="d-inline">{% csrf_token %}<input type="hidden" name="estado" value="Aceptada"><button class="btn btn-success btn-sm py-0">Aceptar</button></form>
-                    <form method="post" action="{% url 'validar_evidencia' evidencia.id %}" class="d-inline">{% csrf_token %}<input type="hidden" name="estado" value="Rechazada"><button class="btn btn-danger btn-sm py-0">Rechazar</button></form>
-                    <form method="post" action="{% url 'validar_evidencia' evidencia.id %}" class="d-inline">{% csrf_token %}<input type="hidden" name="estado" value="Corrección solicitada"><button class="btn btn-warning btn-sm py-0">Corrección</button></form>
-                </div>
-                {% endfor %}
-            </div>
-            {% endif %}
 
-            {% if 'reasigna_compromisos' in nav_caps %}
+
+            {% if 'reasigna_compromisos' in nav_caps and task.estados_disponibles %}
             <div class="border-top pt-2 mt-2">
                 <form action="{% url 'reasignar_compromiso' task.id %}" method="post" class="d-flex flex-wrap gap-1 align-items-center">
                     {% csrf_token %}

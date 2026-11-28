@@ -379,6 +379,9 @@ def iniciar_programacion(programacion, fecha=None, user=None, motivo=''):
 		fecha_inicio=programacion.fecha_inicio,
 		fecha_fin=programacion.fecha_fin,
 	)
+	from agenda_colectiva.services import trasladar_compromisos
+
+	trasladar_compromisos(programacion, activa)
 	_auditar_transicion(
 		programacion,
 		'Programación de período iniciada',

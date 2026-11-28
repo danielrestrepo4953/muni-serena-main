@@ -1,0 +1,3 @@
+{% if task.estado == 'Realizado' %}
+<span class="badge text-bg-light border">{% if task.revision_por_actividad %}Revisión por actividad{% else %}Revisión: {{ task.revision }}{% endif %}</span>
+{% endif %}

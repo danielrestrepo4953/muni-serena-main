@@ -86,7 +86,6 @@
             resetSortables(current.columns || elements().columns);
 
             var message = result.data.error || result.data.message || '';
-            if (result.data.info && !result.data.activity_id) message += ' ' + result.data.info;
             showFeedback(message, !result.ok);
             if (window.sgrNotificar) {
                 if (!result.ok) {
@@ -95,16 +94,13 @@
                         message || 'Inténtalo nuevamente.',
                         'error',
                     );
-                } else if (!result.data.activity_id) {
+                } else {
                     window.sgrNotificar(
                         'Compromiso actualizado',
                         message || 'Estado actualizado.',
                         'success',
                     );
                 }
-            }
-            if (result.ok && window.sgrNotificarActividadCompromiso) {
-                window.sgrNotificarActividadCompromiso(result.data);
             }
         }).catch(function () {
             if (window.sgrNotificar) {

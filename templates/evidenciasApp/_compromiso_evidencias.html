@@ -1,0 +1,21 @@
+<p><strong>COMP-{{ compromiso.pk }}</strong> · {{ compromiso.descripcion }}</p>
+<ul class="list-group mb-3">
+    {% for evidencia in compromiso.evidencias.all %}
+    <li class="list-group-item">
+        <a href="{{ evidencia.imagen_url }}" target="_blank" rel="noopener">{{ evidencia.titulo }} · Evidencia {{ forloop.counter }}</a>
+        <small class="text-muted">{{ evidencia.subido_en|date:"d/m/Y H:i" }}</small>
+    </li>
+    {% empty %}
+    <li class="list-group-item text-muted">Este compromiso todavía no tiene evidencias.</li>
+    {% endfor %}
+</ul>
+{% if puede_subir %}
+<form method="post" action="{% url 'evidencias_compromiso' compromiso.pk %}" enctype="multipart/form-data" data-modal-form>
+    {% csrf_token %}
+    <label class="form-label" for="{{ form.imagen.id_for_label }}">Adjuntar fotografía a COMP-{{ compromiso.pk }}</label>
+    {{ form.imagen }}
+    <div class="form-text">Solo imágenes, hasta 1,5 MB.</div>
+    {% for error in form.imagen.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+    <button class="btn btn-primary mt-3" type="submit">Subir evidencia</button>
+</form>
+{% endif %}

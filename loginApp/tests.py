@@ -639,14 +639,14 @@ class SecurityFlowTests(TestCase):
             fecha_compromiso=timezone.localdate(), responsable=self.user,
         )
 
-        # El kanban permite mover a cualquier etapa y registra el historial.
+        # El kanban permite mover entre etapas de trabajo y registra el historial.
         self.client.post(f'/agenda/kanban/estado/{compromiso.pk}/', {'estado': Compromiso.ESTADO_INGRESADO})
         compromiso.refresh_from_db()
         self.assertEqual(compromiso.estado, Compromiso.ESTADO_INGRESADO)
 
-        self.client.post(f'/agenda/kanban/estado/{compromiso.pk}/', {'estado': Compromiso.ESTADO_REALIZADO})
+        self.client.post(f'/agenda/kanban/estado/{compromiso.pk}/', {'estado': Compromiso.ESTADO_PENDIENTE})
         compromiso.refresh_from_db()
-        self.assertEqual(compromiso.estado, Compromiso.ESTADO_REALIZADO)
+        self.assertEqual(compromiso.estado, Compromiso.ESTADO_PENDIENTE)
 
         self.client.post(f'/agenda/kanban/estado/{compromiso.pk}/', {'estado': Compromiso.ESTADO_EN_PROCESO})
         compromiso.refresh_from_db()

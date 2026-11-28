@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import F
@@ -29,6 +30,7 @@ from sgr_project.modal import (
 from sgr_project.paginacion import paginar
 from .forms import CompromisoForm
 from .models import Compromiso, CompromisoAvance
+from .services import items_compromiso, programaciones_vigentes_compromisos, validar_envio_compromiso
 from django.views.decorators.http import require_POST
 
 User = get_user_model()
@@ -37,52 +39,10 @@ POR_COLUMNA = 10
 DIAS_PROXIMO_VENCIMIENTO = 7
 
 
-def _crear_actividad_desde_compromiso(compromiso):
-    """Crea una actividad pendiente de evidencia para un compromiso recién marcado como realizado."""
-    if compromiso.responsable_id is None:
-        raise ValueError('No se puede cerrar el compromiso: falta el responsable asignado.')
-
-    from ActividadesApp.models import Actividad
-    from ficha_desempeno.models import Funcionario
-
-    funcionario = Funcionario.objects.filter(cuenta_id=compromiso.responsable_id).first()
-    if funcionario is None:
-        raise ValueError('No se puede cerrar el compromiso: el responsable no tiene ficha de desempeño.')
-    if funcionario.delegacion_id != compromiso.territorio_id:
-        raise ValueError('No se puede cerrar el compromiso: el responsable no pertenece a la delegación del compromiso.')
-    actividad_existente = Actividad.objects.filter(compromiso_id=compromiso.pk).first()
-    if actividad_existente is not None:
-        return actividad_existente, False
-
-    descripcion = (
-        f"Compromiso {compromiso.pk}: {compromiso.vecino} - {compromiso.descripcion.strip()}"
-    )[:200]
-    fecha_actual = timezone.localdate()
-    observacion = (
-        f"Actividad proveniente de compromiso {compromiso.vecino} (ID {compromiso.pk}) "
-        f"del {fecha_actual.isoformat()}. Por favor enviar evidencias y asignar el ítem."
-    )
-
-    actividad = Actividad.objects.create(
-        cuenta=compromiso.responsable,
-        funcionario=funcionario,
-        fecha=fecha_actual,
-        descripcion=descripcion,
-        contacto=compromiso.vecino,
-        telefono=compromiso.telefono,
-        item=None,
-        compromiso=compromiso,
-        cantidad=1,
-        estado=Actividad.ESTADO_CORRECCION,
-        observacion_verificacion=observacion,
-    )
-    return actividad, True
-
-
 def _compromisos_visibles(request):
     """Delegado: solo los compromisos de su delegación activa. Alcalde/admin: todos."""
     queryset = Compromiso.objects.select_related(
-        'responsable', 'territorio', 'area_apoyo', 'caso_social', 'unidad',
+        'responsable', 'territorio', 'area_apoyo', 'caso_social', 'unidad', 'item',
     ).prefetch_related('avances__usuario', 'evidencias', 'actividades_app__evidencias')
     return aplicar_filtro_delegacion(request, queryset, 'territorio')
 
@@ -458,6 +418,8 @@ def vista_crear_compromiso(request):
             compromiso = form.save(commit=False)
             compromiso.estado = Compromiso.ESTADO_INGRESADO
             compromiso.creado_por = request.user
+            if compromiso.item_id:
+                compromiso.programacion_id = compromiso.item.programacion_id
             compromiso.save()
             messages.success(request, 'Nuevo compromiso insertado exitosamente en la Agenda Colectiva.')
             return guardado_ok(request, reverse('tubo_tablero'))
@@ -470,17 +432,33 @@ def vista_crear_compromiso(request):
 
 
 @role_permission_required('agenda.edit')
+@transaction.atomic
 def vista_editar_compromiso(request, compromiso_id):
-    compromiso = get_object_or_404(_compromisos_visibles(request), pk=compromiso_id)
+    compromiso = get_object_or_404(
+        Compromiso.objects.select_for_update().filter(pk__in=_compromisos_visibles(request).values('pk')),
+        pk=compromiso_id,
+    )
+    if compromiso.requiere_item_traspasado:
+        return asignar_item_traspasado(request, compromiso)
+    if not compromiso.editable:
+        raise PermissionDenied
     vision_global = es_vision_global(request.user)
     delegacion = delegacion_filtro(request)
     if request.method == 'POST':
+        territorio_anterior = compromiso.territorio_id
         form = CompromisoForm(
             request.POST, instance=compromiso,
             delegacion_fija=delegacion, restringir=not vision_global, user=request.user,
         )
         if form.is_valid():
-            form.save()
+            compromiso = form.save(commit=False)
+            if compromiso.item_id:
+                compromiso.programacion_id = compromiso.item.programacion_id
+            elif compromiso.territorio_id != territorio_anterior:
+                compromiso.programacion_id = programaciones_vigentes_compromisos().filter(
+                    delegacion_id=compromiso.territorio_id,
+                ).values_list('pk', flat=True).first()
+            compromiso.save()
             registrar_evento('Compromiso editado', request=request, identificador_objetivo=str(compromiso_id))
             messages.success(request, f'Compromiso {compromiso_id} actualizado correctamente.')
             return guardado_ok(request, reverse('tubo_tablero'))
@@ -504,10 +482,64 @@ def vista_editar_compromiso(request, compromiso_id):
     })
 
 
+def asignar_item_traspasado(request, compromiso):
+    from django import forms
+
+    campo = forms.ModelChoiceField(
+        queryset=items_compromiso().filter(
+            programacion_id=compromiso.programacion_id,
+            funcionario__cuenta_id=compromiso.responsable_id,
+            funcionario__delegacion_id=compromiso.territorio_id,
+        ),
+        label='Ítem de medición',
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+    form = forms.Form(request.POST if request.method == 'POST' else None)
+    form.fields['item'] = campo
+    if request.method == 'POST' and form.is_valid():
+        Compromiso.objects.filter(pk=compromiso.pk).update(
+            item=form.cleaned_data['item'], version=F('version') + 1,
+        )
+        registrar_evento('Ítem de compromiso asignado', request=request, identificador_objetivo=str(compromiso.pk))
+        return guardado_ok(request, reverse('tubo_tablero'))
+    contexto = {'form': form, 'form_action': request.path, 'button_label': 'Asignar ítem',
+                'title': 'Asignar ítem al compromiso'}
+    if es_peticion_ajax(request):
+        return respuesta_formulario(request, 'partials/modal_form_body.html', contexto)
+    return render(request, 'loginApp/security_form.html', contexto)
+
+
+@role_permission_required('agenda.edit')
+@require_POST
+@transaction.atomic
+def reenviar_compromiso(request, compromiso_id):
+    compromiso = get_object_or_404(Compromiso.objects.select_for_update().filter(
+        pk__in=_compromisos_visibles(request).values('pk'),
+    ), pk=compromiso_id)
+    if compromiso.estado != Compromiso.ESTADO_REALIZADO or compromiso.revision != Compromiso.REVISION_CORRECCION:
+        raise PermissionDenied
+    try:
+        validar_envio_compromiso(compromiso)
+    except ValidationError as exc:
+        messages.error(request, exc.messages[0])
+    else:
+        Compromiso.objects.filter(pk=compromiso.pk).update(
+            revision=Compromiso.REVISION_PENDIENTE, version=F('version') + 1,
+        )
+        registrar_evento('Compromiso reenviado a revisión', request=request, identificador_objetivo=str(compromiso.pk))
+        messages.success(request, 'Compromiso reenviado a revisión.')
+    return redirect('tubo_tablero')
+
+
 @role_permission_required('agenda.delete')
 @require_POST
+@transaction.atomic
 def vista_eliminar_compromiso(request, compromiso_id):
-    compromiso = get_object_or_404(_compromisos_visibles(request), pk=compromiso_id)
+    compromiso = get_object_or_404(Compromiso.objects.select_for_update().filter(
+        pk__in=_compromisos_visibles(request).values('pk'),
+    ), pk=compromiso_id)
+    if not compromiso.editable or compromiso.estado == Compromiso.ESTADO_REALIZADO:
+        raise PermissionDenied
     compromiso.delete(user=request.user)
     registrar_evento('Compromiso eliminado (recuperable)', request=request, identificador_objetivo=str(compromiso_id))
     messages.warning(request, f'El compromiso {compromiso_id} se movió a la papelera y puede restaurarse.')
@@ -523,25 +555,27 @@ def vista_cambiar_estado(request, compromiso_id):
     nuevo_estado = request.POST.get('estado')
     observacion = (request.POST.get('observacion') or '').strip()
     error = None
-    actividad_info = None
-    actividad = None
-    actividad_nueva = False
 
     try:
         with transaction.atomic():
-            compromiso = _compromisos_visibles(request).select_for_update().filter(pk=compromiso_id).first()
+            compromiso = Compromiso.objects.select_for_update().filter(
+                pk__in=_compromisos_visibles(request).values('pk'), pk=compromiso_id,
+            ).first()
             if compromiso is None:
                 error = 'Compromiso no encontrado.'
             elif nuevo_estado not in dict(Compromiso.ESTADOS):
                 error = 'Estado no válido.'
             elif nuevo_estado == compromiso.estado:
                 error = 'El compromiso ya se encuentra en ese estado.'
+            elif nuevo_estado not in compromiso.estados_disponibles:
+                error = 'El compromiso está bloqueado para cambios de estado.'
             else:
                 estado_anterior = compromiso.estado
                 if nuevo_estado == Compromiso.ESTADO_REALIZADO:
-                    actividad, actividad_nueva = _crear_actividad_desde_compromiso(compromiso)
+                    validar_envio_compromiso(compromiso)
+                    compromiso.programacion_id = compromiso.item.programacion_id
                 Compromiso.objects.filter(pk=compromiso_id).update(
-                    estado=nuevo_estado, version=F('version') + 1,
+                    estado=nuevo_estado, programacion_id=compromiso.programacion_id, version=F('version') + 1,
                 )
                 CompromisoAvance.objects.create(
                     compromiso=compromiso,
@@ -553,8 +587,8 @@ def vista_cambiar_estado(request, compromiso_id):
                     'Cambio de estado de compromiso', request=request, identificador_objetivo=str(compromiso_id),
                     valor_antiguo=estado_anterior, valor_nuevo=nuevo_estado,
                 )
-    except ValueError as exc:
-        error = str(exc)
+    except ValidationError as exc:
+        error = exc.messages[0]
 
     if es_ajax:
         context = _contexto_tubo(request)
@@ -565,12 +599,9 @@ def vista_cambiar_estado(request, compromiso_id):
             task = next((item for item in context['compromisos'] if item.pk == compromiso_id), None)
             context.update({'task': task, 'vista': 'tabla'})
             row_html = render_to_string('agenda_colectiva/_fila_compromiso.html', context, request=request)
-            if actividad is not None:
-                actividad_info = f'Se creó la actividad ACT-{actividad.pk} en estado "Corrección solicitada".'
             return JsonResponse({
                 'row_html': row_html,
                 'message': f'Estado del compromiso {compromiso_id} actualizado a {nuevo_estado}.',
-                'info': actividad_info,
             })
         respuesta = {
             'html': render_to_string('agenda_colectiva/_kanban_estado.html', context, request=request),
@@ -578,32 +609,12 @@ def vista_cambiar_estado(request, compromiso_id):
         if error:
             respuesta['error'] = error
             return JsonResponse(respuesta, status=404 if error == 'Compromiso no encontrado.' else 400)
-        if actividad is not None:
-            actividad_info = (
-                f'Se creó la actividad ACT-{actividad.pk} en estado "Corrección solicitada".'
-                if actividad_nueva else f'Se reutilizó la actividad existente ACT-{actividad.pk}.'
-            )
         respuesta['message'] = f'Estado del compromiso {compromiso_id} actualizado a {nuevo_estado}.'
-        respuesta['info'] = actividad_info
-        if actividad is not None:
-            respuesta['activity_id'] = actividad.pk
-            respuesta['activity_reused'] = not actividad_nueva
-            respuesta['responsable'] = actividad.cuenta.get_full_name() or actividad.cuenta.get_username()
         return JsonResponse(respuesta)
 
     if error:
         messages.error(request, error)
     else:
-        if actividad is not None:
-            messages.info(
-                request,
-                (
-                    f'Se creó la actividad ACT-{actividad.pk} para {actividad.cuenta.get_full_name() or actividad.cuenta.get_username()}.'
-                    if actividad_nueva else
-                    f'Se reutilizó la actividad existente ACT-{actividad.pk} para '
-                    f'{actividad.cuenta.get_full_name() or actividad.cuenta.get_username()}.'
-                ),
-            )
         messages.success(request, f'Estado del compromiso {compromiso_id} actualizado a {nuevo_estado}.')
     return redirect('tubo_tablero')
 
@@ -611,12 +622,17 @@ def vista_cambiar_estado(request, compromiso_id):
 @capability_required('reasigna_compromisos')
 @role_permission_required('agenda.edit')
 @require_POST
+@transaction.atomic
 def vista_reasignar_compromiso(request, compromiso_id):
-    compromiso = _compromisos_visibles(request).filter(pk=compromiso_id).first()
+    compromiso = Compromiso.objects.select_for_update().filter(
+        pk__in=_compromisos_visibles(request).values('pk'), pk=compromiso_id,
+    ).first()
     if compromiso is None:
         messages.error(request, 'Compromiso no encontrado.')
         return redirect('tubo_tablero')
 
+    if not compromiso.editable or compromiso.estado == Compromiso.ESTADO_REALIZADO:
+        raise PermissionDenied
     responsable_id = request.POST.get('responsable_id')
     nuevo_responsable = User.objects.filter(pk=responsable_id, is_active=True).first() if responsable_id else None
 
@@ -627,7 +643,9 @@ def vista_reasignar_compromiso(request, compromiso_id):
             messages.error(request, 'No puedes reasignar a un usuario de otra delegación.')
             return redirect('tubo_tablero')
 
-    Compromiso.objects.filter(pk=compromiso_id).update(responsable=nuevo_responsable)
+    Compromiso.objects.filter(pk=compromiso_id).update(
+        responsable=nuevo_responsable, item=None, version=F('version') + 1,
+    )
     registrar_evento('Compromiso reasignado', request=request, identificador_objetivo=str(compromiso_id))
     messages.success(request, f'Compromiso {compromiso_id} reasignado correctamente.')
     return redirect('tubo_tablero')

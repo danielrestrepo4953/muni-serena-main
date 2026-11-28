@@ -21,6 +21,13 @@ class Compromiso(VersionedModel, SoftDeleteModel):
         (ESTADO_REALIZADO, 'Realizado'),
     ]
     ORDEN_ESTADOS = [clave for clave, _ in ESTADOS]
+    REVISION_PENDIENTE = 'Pendiente'
+    REVISION_ACEPTADA = 'Aceptada'
+    REVISION_RECHAZADA = 'Rechazada'
+    REVISION_CORRECCION = 'Corrección solicitada'
+    DECISIONES_REVISION = [(estado, estado) for estado in (
+        REVISION_ACEPTADA, REVISION_RECHAZADA, REVISION_CORRECCION,
+    )]
 
     vecino = models.CharField('Vecino solicitante', max_length=120, validators=[validar_nombre])
     telefono = EncryptedCharField('Teléfono de contacto', max_length=255)
@@ -107,6 +114,21 @@ class Compromiso(VersionedModel, SoftDeleteModel):
         related_name='compromisos',
         verbose_name='Trimestre',
     )
+    programacion = models.ForeignKey(
+        'gestorPeriodosApp.ProgramacionPeriodo', on_delete=models.PROTECT,
+        null=True, blank=True, related_name='compromisos',
+    )
+    item = models.ForeignKey(
+        'ficha_desempeno.ItemDesempeno', on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='compromisos', verbose_name='Ítem de medición',
+    )
+    revision = models.CharField(max_length=24, default=REVISION_PENDIENTE,
+                                choices=[(REVISION_PENDIENTE, REVISION_PENDIENTE), *DECISIONES_REVISION])
+    comentario_revision = EncryptedTextField(blank=True)
+    verificador = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                                   null=True, blank=True, related_name='compromisos_verificados')
+    verificado_en = models.DateTimeField(null=True, blank=True)
+    revision_por_actividad = models.BooleanField(default=False)
     creado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -122,6 +144,15 @@ class Compromiso(VersionedModel, SoftDeleteModel):
         verbose_name_plural = 'Compromisos vecinales'
         ordering = ['fecha_compromiso', 'id']
         base_manager_name = 'objects'
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.programacion_id is None and self.territorio_id is not None:
+            from .services import programaciones_vigentes_compromisos
+
+            self.programacion_id = programaciones_vigentes_compromisos().filter(
+                delegacion_id=self.territorio_id,
+            ).values_list('pk', flat=True).first()
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f'COMP-{self.pk} {self.vecino}'
@@ -147,9 +178,23 @@ class Compromiso(VersionedModel, SoftDeleteModel):
             return -1
 
     @property
+    def editable(self):
+        return self.revision == self.REVISION_CORRECCION or (
+            self.revision == self.REVISION_PENDIENTE and self.estado != self.ESTADO_REALIZADO
+        )
+
+    @property
+    def requiere_item_traspasado(self):
+        return self.estado == self.ESTADO_REALIZADO and self.revision == self.REVISION_PENDIENTE and (
+            self.item_id is None and self.programacion_id is not None and not self.revision_por_actividad
+        )
+
+    @property
     def estados_disponibles(self):
         """Estados a los que se puede mover el compromiso desde su estado actual."""
-        return [estado for estado in self.ORDEN_ESTADOS if estado != self.estado]
+        return [estado for estado in self.ORDEN_ESTADOS if estado != self.estado] if (
+            self.editable and self.estado != self.ESTADO_REALIZADO
+        ) else []
 
     @property
     def esta_vencido(self):

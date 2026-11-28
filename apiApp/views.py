@@ -7,6 +7,7 @@ import uuid
 from urllib.parse import urlencode
 
 from django.conf import settings
+from django.db import transaction
 from django.contrib.auth import get_user_model, login as auth_login
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.forms import AuthenticationForm, SetPasswordForm
@@ -426,6 +427,7 @@ def api_tubo(request):
             'vecino': compromiso.vecino,
             'descripcion': compromiso.descripcion,
             'estado': compromiso.estado,
+            'revision': compromiso.revision,
             'territorio': compromiso.territorio.nombre if compromiso.territorio else None,
             'responsable': compromiso.nombre_responsable,
             'fecha_solicitud': compromiso.fecha_solicitud.isoformat() if compromiso.fecha_solicitud else None,
@@ -465,6 +467,7 @@ def api_tubo(request):
 @api_login_required
 @api_permission_required('evidencias.create')
 @require_POST
+@transaction.atomic
 def api_subir_evidencia(request):
     data = request.POST.copy()
     if 'compromiso' not in data and data.get('compromiso_id'):
@@ -474,6 +477,15 @@ def api_subir_evidencia(request):
     form = EvidenciaUploadForm(data, request.FILES, delegacion=delegacion)
     if not form.is_valid():
         return JsonResponse({'ok': False, 'errors': form.errors}, status=400)
+
+    compromiso = form.cleaned_data['compromiso']
+    if compromiso is not None:
+        compromiso = aplicar_filtro_delegacion(request, Compromiso.objects.select_for_update(), 'territorio').filter(
+            pk=compromiso.pk,
+        ).first()
+        if compromiso is None or not compromiso.editable:
+            return JsonResponse({'ok': False, 'error': 'compromiso_bloqueado'}, status=403)
+        delegacion = compromiso.territorio
 
     imagen = form.cleaned_data['imagen']
     extension = os.path.splitext(imagen.name)[1].lower()
@@ -485,17 +497,14 @@ def api_subir_evidencia(request):
         for chunk in imagen.chunks():
             archivo_destino.write(chunk)
 
-    compromiso = form.cleaned_data['compromiso']
-    if delegacion is None and compromiso is not None:
-        delegacion = compromiso.territorio
     evidencia = Evidencia.objects.create(
-        titulo=form.cleaned_data['titulo'],
+        titulo=f'COMP-{compromiso.pk}' if compromiso else form.cleaned_data['titulo'],
         responsable=nombre_de_usuario(request.user),
         subido_por=request.user,
         delegacion=delegacion,
         origen=Evidencia.ORIGEN_MOVIL,
         compromiso=compromiso,
-        item_meta=form.cleaned_data.get('item_meta'),
+        item_meta=None if compromiso else form.cleaned_data.get('item_meta'),
         imagen=f'evidencias/pendientes/{nombre_archivo}',
         estado=Evidencia.ESTADO_PENDIENTE,
     )
@@ -512,6 +521,9 @@ def api_validar_evidencia(request, evidencia_id):
     ).filter(pk=evidencia_id).first()
     if evidencia is None:
         return JsonResponse({'ok': False, 'error': 'not_found'}, status=404)
+
+    if evidencia.compromiso_id and not evidencia.compromiso.revision_por_actividad:
+        return JsonResponse({'ok': False, 'error': 'verificar_compromiso'}, status=403)
 
     nuevo = request.POST.get('estado')
     if nuevo not in dict(Evidencia.ESTADOS):

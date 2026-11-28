@@ -1,4 +1,4 @@
-{% if 'edit' in nav_actions.agenda or 'create' in nav_actions.evidencias %}
+{% if 'edit' in nav_actions.agenda or 'create' in nav_actions.evidencias or 'view' in nav_actions.evidencias or 'view' in nav_actions.actividades %}
 <div class="d-flex justify-content-between align-items-start mt-3 pt-2 border-top">
     {% if 'edit' in nav_actions.agenda %}
         {% if task.estados_disponibles %}
@@ -28,9 +28,15 @@
     <span class="small text-muted">Solo lectura</span>
     {% endif %}
     <div class="d-flex align-items-center gap-2">
-        {% if 'create' in nav_actions.evidencias %}
-        <button type="button" class="btn btn-sm btn-outline-warning" title="Agregar evidencia al compromiso" aria-label="Agregar evidencia al compromiso COMP-{{ task.pk }}"
-                data-modal-url="{% url 'subir_evidencia' %}?compromiso={{ task.id }}&volver=agenda" data-modal-title="Agregar evidencia a COMP-{{ task.pk }}">
+        {% if 'edit' in nav_actions.agenda and task.revision == 'Corrección solicitada' %}
+        <form action="{% url 'reenviar_compromiso' task.pk %}" method="post">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-sm btn-primary">Reenviar a revisión</button>
+        </form>
+        {% endif %}
+        {% if 'create' in nav_actions.evidencias or 'view' in nav_actions.evidencias %}
+        <button type="button" class="btn btn-sm btn-outline-warning" title="Ver evidencias del compromiso" aria-label="Ver evidencias del compromiso COMP-{{ task.pk }}"
+                data-modal-url="{% url 'evidencias_compromiso' task.pk %}" data-modal-title="Evidencias de COMP-{{ task.pk }}">
             <i class="bi bi-camera" aria-hidden="true"></i>
             <span class="d-none d-sm-inline">Evidencia</span>
         </button>
@@ -42,11 +48,11 @@
             <span class="badge text-bg-light border">{{ task.actividades_app.all|length }}</span>
         </button>
         {% endif %}
-        {% if 'edit' in nav_actions.agenda %}
+        {% if 'edit' in nav_actions.agenda and task.editable or 'edit' in nav_actions.agenda and task.requiere_item_traspasado %}
         <button type="button" class="btn btn-link btn-sm p-0 text-primary text-decoration-none" title="Editar" aria-label="Editar"
-                data-modal-url="{% url 'editar_compromiso' task.id %}" data-modal-title="Editar compromiso"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>
+                data-modal-url="{% url 'editar_compromiso' task.id %}" data-modal-title="Editar compromiso"><i class="bi bi-pencil-square" aria-hidden="true"></i>{% if task.requiere_item_traspasado %} Asignar ítem{% endif %}</button>
         {% endif %}
-        {% if 'delete' in nav_actions.agenda %}
+        {% if 'delete' in nav_actions.agenda and task.estados_disponibles %}
         <form action="{% url 'eliminar_compromiso' task.id %}" method="post" class="d-inline" data-confirm="¿Desea eliminar este compromiso?" data-ajax-delete>
             {% csrf_token %}
             <button type="submit" class="btn btn-link btn-sm p-0 text-danger text-decoration-none" title="Eliminar" aria-label="Eliminar"><i class="bi bi-trash" aria-hidden="true"></i></button>

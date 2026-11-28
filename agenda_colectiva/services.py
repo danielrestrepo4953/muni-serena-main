@@ -77,3 +77,66 @@ class TuboTrabajoService:
     def _save(cls, data):
         with open(cls._get_path(), 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
+
+
+def programaciones_vigentes_compromisos():
+    from django.utils import timezone
+    from gestorPeriodosApp.models import ProgramacionPeriodo
+
+    hoy = timezone.localdate()
+    return ProgramacionPeriodo.objects.filter(
+        estado=ProgramacionPeriodo.ESTADO_ACTIVO, inicio_real__lte=hoy, fecha_fin__gte=hoy,
+    )
+
+
+def items_compromiso():
+    from ficha_desempeno.models import ItemDesempeno
+
+    return ItemDesempeno.objects.filter(
+        estado=True, programacion__in=programaciones_vigentes_compromisos(),
+    ).select_related('funcionario', 'programacion')
+
+
+def validar_envio_compromiso(compromiso):
+    from django.core.exceptions import ValidationError
+
+    if not compromiso.item_id or not items_compromiso().filter(
+        pk=compromiso.item_id, funcionario__cuenta_id=compromiso.responsable_id,
+        funcionario__delegacion_id=compromiso.territorio_id,
+        programacion__delegacion_id=compromiso.territorio_id,
+    ).exists():
+        raise ValidationError('Asigna un ítem vigente a la ficha del responsable en la delegación del compromiso.')
+    if compromiso.programacion_id and compromiso.item.programacion_id != compromiso.programacion_id:
+        raise ValidationError('El ítem debe corresponder al período del compromiso.')
+    if not compromiso.evidencias.exists():
+        raise ValidationError('Adjunta al menos una evidencia antes de enviar el compromiso a revisión.')
+
+
+def trasladar_compromisos(programacion, anterior):
+    from .models import Compromiso
+    from ficha_desempeno.models import ItemDesempeno
+    from gestorPeriodosApp.services import normalizar_nombre_item
+
+    pendientes = Compromiso.objects.select_for_update().filter(
+        territorio_id=programacion.delegacion_id, revision_por_actividad=False,
+        programacion_id__in=[anterior.pk] if anterior else [],
+    )
+    sin_periodo = Compromiso.objects.select_for_update().filter(
+        territorio_id=programacion.delegacion_id, revision_por_actividad=False, programacion__isnull=True,
+    )
+    candidatos = (pendientes | sin_periodo).exclude(
+        estado=Compromiso.ESTADO_REALIZADO,
+        revision__in=(Compromiso.REVISION_ACEPTADA, Compromiso.REVISION_RECHAZADA),
+    )
+    equivalencias = {}
+    for item in ItemDesempeno.objects.filter(
+        programacion=programacion, estado=True, item_meta__periodo_id=programacion.periodo_id,
+    ).select_related('funcionario'):
+        equivalencias[(item.funcionario.cuenta_id, normalizar_nombre_item(item.nombre))] = item.pk
+    for compromiso in candidatos.order_by('pk'):
+        item_id = None
+        if compromiso.item_id:
+            item_id = equivalencias.get((compromiso.responsable_id, normalizar_nombre_item(compromiso.item.nombre)))
+        Compromiso.objects.filter(pk=compromiso.pk).update(
+            programacion=programacion, item_id=item_id, version=compromiso.version + 1,
+        )

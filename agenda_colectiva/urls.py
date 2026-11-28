@@ -9,6 +9,7 @@ urlpatterns = [
     path('kanban/estado/<int:compromiso_id>/', views.vista_cambiar_estado, name='cambiar_estado'),
     path('kanban/actividades/<int:compromiso_id>/', views.vista_actividades_compromiso, name='compromisos_actividades'),
     path('kanban/reasignar/<int:compromiso_id>/', views.vista_reasignar_compromiso, name='reasignar_compromiso'),
+    path('kanban/reenviar/<int:compromiso_id>/', views.reenviar_compromiso, name='reenviar_compromiso'),
     path('resumen/', views.vista_resumen_colectivo, name='resumen_colectivo'),
     path('calendario/', views.vista_calendario_agenda, name='agenda_calendario'),
 ]

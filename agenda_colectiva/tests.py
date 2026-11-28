@@ -7,7 +7,9 @@ from django.utils import timezone
 
 from ActividadesApp.models import Actividad, EvidenciaActividad
 from catalogosApp.models import AreaApoyo
-from ficha_desempeno.models import Funcionario
+from configurarMetasApp.models import ItemMeta, Periodo
+from ficha_desempeno.models import Funcionario, ItemDesempeno
+from gestorPeriodosApp.models import InstanciaProgramacion, ProgramacionPeriodo
 from evidenciasApp.models import Evidencia
 from gestion_institucional.models import Delegacion
 from .forms import CompromisoForm
@@ -586,7 +588,7 @@ class CompromisosVencimientoTests(TestCase):
         )
 
 
-class CompromisoRealizadoGeneraActividadTests(TestCase):
+class RevisionCompromisoTests(TestCase):
     def setUp(self):
         self.delegacion = Delegacion.objects.create(
             nombre='Delegación Autoactividad', encargado='Ana Auto', direccion='Calle Auto 1',
@@ -683,57 +685,162 @@ class CompromisoRealizadoGeneraActividadTests(TestCase):
             self.assertContains(detalle, f'evidencia_{actividad.pk}.jpg')
         self.assertEqual(contenido.count('Ver evidencias ACT-'), 2)
 
-    def test_mark_realizado_crea_actividad_con_estado_correccion_y_sin_item(self):
+    def _programacion(self, nombre, inicio, fin, activa=True):
+        periodo = Periodo.objects.create(nombre=nombre, fecha_inicio=inicio, fecha_fin=fin)
+        return ProgramacionPeriodo.objects.create(
+            periodo=periodo, instancia=InstanciaProgramacion.objects.create(periodo=periodo, numero=1),
+            delegacion=self.delegacion, fecha_inicio=inicio, fecha_fin=fin,
+            estado=ProgramacionPeriodo.ESTADO_ACTIVO if activa else ProgramacionPeriodo.ESTADO_PROGRAMADO,
+            inicio_real=inicio if activa else None,
+        )
+
+    def _compromiso_en_revision(self):
+        hoy = timezone.localdate()
+        programacion = self._programacion('Período de revisión', hoy, hoy + timedelta(days=10))
+        meta = ItemMeta.objects.create(periodo=programacion.periodo, nombre='Informe mensual', meta=5, ponderacion=100)
+        item = ItemDesempeno.objects.create(
+            funcionario=self.funcionario, programacion=programacion, item_meta=meta, nombre=meta.nombre,
+        )
         compromiso = Compromiso.objects.create(
             vecino='Vecino del compromiso', telefono='+56912345678', territorio=self.delegacion,
             descripcion='Reparación de luminaria en plaza', responsable=self.usuario,
-            fecha_compromiso=timezone.localdate() + timedelta(days=5),
+            fecha_compromiso=hoy + timedelta(days=5), programacion=programacion,
         )
+        return compromiso, item
 
-        respuesta = self.client.post(
-            reverse('cambiar_estado', args=[compromiso.pk]), {'estado': Compromiso.ESTADO_REALIZADO},
-            secure=True,
-            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
-        )
+    def test_realizado_exige_item_y_evidencia_y_no_crea_actividad(self):
+        compromiso, item = self._compromiso_en_revision()
+        cambio = reverse('cambiar_estado', args=[compromiso.pk])
+        datos = {'estado': Compromiso.ESTADO_REALIZADO}
+        ajax = {'secure': True, 'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+        respuesta = self.client.post(cambio, datos, **ajax)
+        self.assertEqual(respuesta.status_code, 400)
+        self.assertIn('ítem vigente', respuesta.json()['error'])
+        compromiso.item = item
+        compromiso.save()
+        respuesta = self.client.post(cambio, datos, **ajax)
+        self.assertEqual(respuesta.status_code, 400)
+        self.assertIn('al menos una evidencia', respuesta.json()['error'])
 
-        self.assertEqual(respuesta.status_code, 200)
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from evidenciasApp.tests import PNG
+        from tempfile import TemporaryDirectory
+
+        evidencias = reverse('evidencias_compromiso', args=[compromiso.pk])
+        self.assertNotContains(self.client.get(evidencias, **ajax), 'name="titulo"')
+        actividad = self._crear_actividad_compromiso(compromiso, 'Actividad manual')
+        with TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
+            respuesta = self.client.post(evidencias, {
+                'imagen': SimpleUploadedFile('foto.png', PNG, content_type='image/png'),
+                'titulo': 'Texto manipulado',
+            }, **ajax)
+            self.assertEqual(respuesta.status_code, 200)
+            evidencia = compromiso.evidencias.get()
+            self.assertEqual(evidencia.titulo, f'COMP-{compromiso.pk}')
+            self.assertContains(self.client.get(evidencias, **ajax), evidencia.imagen_url)
+
+        self.assertEqual(self.client.post(cambio, datos, **ajax).status_code, 200)
         compromiso.refresh_from_db()
         self.assertEqual(compromiso.estado, Compromiso.ESTADO_REALIZADO)
-        actividad = Actividad.objects.get(compromiso=compromiso)
-        self.assertEqual(respuesta.json()['activity_id'], actividad.pk)
-        self.assertFalse(respuesta.json()['activity_reused'])
-        self.assertEqual(respuesta.json()['responsable'], 'Rosa Realizado')
-        self.assertEqual(actividad.estado, Actividad.ESTADO_CORRECCION)
-        self.assertEqual(actividad.cuenta, self.usuario)
-        self.assertEqual(actividad.funcionario, self.funcionario)
-        self.assertEqual(actividad.contacto, compromiso.vecino)
-        self.assertEqual(actividad.telefono, compromiso.telefono)
-        self.assertIsNone(actividad.item_id)
-        self.assertIn('Actividad proveniente de compromiso', actividad.observacion_verificacion)
-        self.assertIn(str(compromiso.pk), actividad.observacion_verificacion)
-        self.assertTrue(actividad.codigo_evidencia)
+        self.assertEqual(list(compromiso.actividades_app.all()), [actividad])
+        bandeja = self.client.get(reverse('dashboard_evidencias'), **ajax)
+        self.assertContains(bandeja, f'Compromiso · COMP-{compromiso.pk}')
 
-    def test_realizado_ya_asociado_no_crea_duplicada(self):
-        compromiso = Compromiso.objects.create(
-            vecino='Vecino duplicado', telefono='+56912345678', territorio=self.delegacion,
-            descripcion='Mantenimiento de cañería', responsable=self.usuario,
-            fecha_compromiso=timezone.localdate() + timedelta(days=7),
-        )
-        actividad = Actividad.objects.create(
-            cuenta=self.usuario, funcionario=self.funcionario, fecha=timezone.localdate(),
-            descripcion='Actividad previa asociada', contacto='Vecino duplicado', telefono='+56912345678',
-            item=None, compromiso=compromiso, estado=Actividad.ESTADO_CORRECCION,
-        )
+        verificar = reverse('verificar_compromiso', args=[compromiso.pk])
+        correccion = {'estado': Compromiso.REVISION_CORRECCION, 'comentario': 'La fotografía requiere mayor claridad.'}
+        self.assertEqual(self.client.post(verificar, correccion, **ajax).status_code, 200)
+        compromiso.refresh_from_db()
+        self.assertEqual(compromiso.estado, Compromiso.ESTADO_REALIZADO)
+        self.assertTrue(compromiso.editable)
+        self.assertContains(self.client.get(reverse('tubo_tablero'), **ajax), correccion['comentario'])
+        self.assertEqual(self.client.post(reverse('reenviar_compromiso', args=[compromiso.pk]), **ajax).status_code, 302)
+        aceptar = {'estado': Compromiso.REVISION_ACEPTADA}
+        self.assertEqual(self.client.post(verificar, aceptar, **ajax).status_code, 200)
+        self.assertEqual(self.client.post(verificar, aceptar, **ajax).status_code, 403)
+        item.refresh_from_db()
+        self.funcionario.refresh_from_db()
+        self.assertEqual(item.avance, 1)
+        self.assertEqual(self.funcionario.avance_actual, 1)
+        self.assertEqual(self.client.get(reverse('editar_compromiso', args=[compromiso.pk]), **ajax).status_code, 403)
+        self.assertEqual(self.client.post(evidencias, **ajax).status_code, 403)
 
-        respuesta = self.client.post(
-            reverse('cambiar_estado', args=[compromiso.pk]), {'estado': Compromiso.ESTADO_REALIZADO},
-            secure=True,
-            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
-        )
+    def test_traspaso_conserva_finalizados_y_bloquea_aceptacion_sin_item(self):
+        from agenda_colectiva.services import trasladar_compromisos
+        from django.db import transaction
 
-        self.assertEqual(Actividad.objects.filter(compromiso=compromiso).count(), 1)
-        self.assertEqual(respuesta.json()['activity_id'], actividad.pk)
-        self.assertTrue(respuesta.json()['activity_reused'])
+        compromiso, item = self._compromiso_en_revision()
+        anterior = compromiso.programacion
+        estados = (Compromiso.REVISION_PENDIENTE, Compromiso.REVISION_ACEPTADA, Compromiso.REVISION_RECHAZADA)
+        creados = [Compromiso.objects.create(
+            vecino='Vecino del compromiso', telefono='+56912345678', territorio=self.delegacion,
+            descripcion='Reparación de luminaria en plaza', responsable=self.usuario,
+            fecha_compromiso=compromiso.fecha_compromiso, programacion=anterior, item=item,
+            estado=Compromiso.ESTADO_REALIZADO, revision=estado,
+        ) for estado in estados]
+        hoy = timezone.localdate()
+        ProgramacionPeriodo.objects.filter(pk=anterior.pk).update(estado=ProgramacionPeriodo.ESTADO_CERRADO)
+        nuevo = self._programacion('Período siguiente', hoy, hoy + timedelta(days=20))
+        ItemDesempeno.objects.create(
+            nombre=item.nombre, funcionario=self.funcionario, programacion=nuevo, heredado_de=item,
+        )
+        Evidencia.objects.create(
+            titulo=f'COMP-{creados[0].pk}', responsable='Rosa Realizado', delegacion=self.delegacion,
+            compromiso=creados[0], imagen='legacy/traspaso.png',
+        )
+        with transaction.atomic():
+            trasladar_compromisos(nuevo, anterior)
+        pendiente, aceptado, rechazado = creados
+        for row in creados:
+            row.refresh_from_db()
+        self.assertEqual(aceptado.programacion, anterior)
+        self.assertEqual(rechazado.programacion, anterior)
+        self.assertEqual(pendiente.programacion, nuevo)
+        self.assertIsNone(pendiente.item)
+        self.assertTrue(pendiente.requiere_item_traspasado)
+
+        ajax = {'secure': True, 'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+        verificar = reverse('verificar_compromiso', args=[pendiente.pk])
+        respuesta = self.client.post(verificar, {'estado': Compromiso.REVISION_ACEPTADA}, **ajax)
+        self.assertContains(respuesta, 'Asigna un ítem vigente', status_code=400)
+        nuevo_item = ItemDesempeno.objects.create(
+            nombre='Informe diferente', funcionario=self.funcionario, programacion=nuevo,
+        )
+        respuesta = self.client.post(reverse('editar_compromiso', args=[pendiente.pk]), {
+            'item': nuevo_item.pk, 'descripcion': 'Cambio no permitido',
+        }, **ajax)
+        self.assertEqual(respuesta.status_code, 200)
+        pendiente.refresh_from_db()
+        self.assertEqual(pendiente.item, nuevo_item)
+        self.assertEqual(pendiente.descripcion, compromiso.descripcion)
+        self.assertEqual(self.client.post(verificar, {'estado': Compromiso.REVISION_ACEPTADA}, **ajax).status_code, 200)
+        nuevo_item.refresh_from_db()
+        self.assertEqual(nuevo_item.avance, 1)
+
+    def test_traspaso_reasigna_item_configurado_para_el_mismo_responsable(self):
+        from agenda_colectiva.services import trasladar_compromisos
+        from django.db import transaction
+
+        compromiso, item = self._compromiso_en_revision()
+        anterior = compromiso.programacion
+        compromiso.item = item
+        compromiso.save()
+        ProgramacionPeriodo.objects.filter(pk=anterior.pk).update(estado=ProgramacionPeriodo.ESTADO_CERRADO)
+        hoy = timezone.localdate()
+        destino = self._programacion('Período con ítem equivalente', hoy, hoy + timedelta(days=20))
+        meta = ItemMeta.objects.create(periodo=destino.periodo, nombre='Informe mensual', meta=5, ponderacion=100)
+        equivalente = ItemDesempeno.objects.create(
+            nombre='Informe mensual', funcionario=self.funcionario, programacion=destino, item_meta=meta,
+        )
+        with transaction.atomic():
+            trasladar_compromisos(destino, anterior)
+            trasladar_compromisos(destino, anterior)
+
+        compromiso.refresh_from_db()
+        self.assertEqual(compromiso.programacion, destino)
+        self.assertEqual(compromiso.item, equivalente)
+        self.assertEqual(compromiso.version, 3)
+
 
 
 class CambioEstadoCompromisoTests(TestCase):

@@ -22,7 +22,7 @@ from atencion_social.models import CasoSocialRutPrefijo
 MODELOS = [
     {'modelo': CasoSocial, 'campos': ['rut_vecino', 'direccion', 'telefono'], 'hash': ('rut_vecino', 'rut_vecino_hash')},
     {'modelo': AtencionCaso, 'campos': ['observacion'], 'hash': None},
-    {'modelo': Compromiso, 'campos': ['telefono'], 'hash': None},
+    {'modelo': Compromiso, 'campos': ['telefono', 'comentario_revision'], 'hash': None},
     {'modelo': CompromisoAvance, 'campos': ['observacion'], 'hash': None},
     {'modelo': Carta, 'campos': ['fono_contacto', 'observacion'], 'hash': None},
     {'modelo': Evidencia, 'campos': ['observacion'], 'hash': None},

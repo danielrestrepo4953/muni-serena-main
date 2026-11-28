@@ -4,19 +4,28 @@ import uuid
 
 from django.conf import settings
 from django.contrib import messages
-from django.db.models import Prefetch, Q
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.db.models import F, Prefetch, Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.templatetags.static import static
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_http_methods, require_POST
 
 from auditoriaApp.services import registrar_evento
+from agenda_colectiva.models import Compromiso, CompromisoAvance
+from agenda_colectiva.services import validar_envio_compromiso
+from ficha_desempeno.models import Funcionario, ItemDesempeno
+from gestorPeriodosApp.models import ProgramacionPeriodo
 from loginApp.security import aplicar_filtro_delegacion, delegacion_filtro
 from ActividadesApp.views import actividades_visibles
 from rolCRUDApp.decorators import (
     capability_required,
     role_permission_required,
+    user_has_capability,
     user_has_role_permission,
 )
 from sgr_project.modal import (
@@ -168,12 +177,29 @@ def dashboard_evidencias(request):
             'page_obj': page_obj_grupo,
             'actividades': page_obj_grupo.object_list,
         })
+    compromisos = aplicar_filtro_delegacion(
+        request, Compromiso.objects.filter(estado=Compromiso.ESTADO_REALIZADO, revision_por_actividad=False),
+        'territorio',
+    ).select_related('territorio', 'responsable', 'item', 'programacion').order_by('-pk')
+    if consulta:
+        filtro_compromisos = Q(descripcion__icontains=consulta) | Q(vecino__icontains=consulta)
+        codigo = consulta.upper().removeprefix('COMP-')
+        if codigo.isascii() and codigo.isdigit() and len(codigo) <= 18:
+            filtro_compromisos |= Q(pk=int(codigo))
+        compromisos = compromisos.filter(filtro_compromisos)
+    pagina_compromisos, _ = paginar(request, compromisos, parametro='page_compromisos')
     total = actividades.count()
     contexto = {
         'grupos': grupos,
         'total': total,
         'q': consulta,
-        'pendientes_total': conteos[Actividad.ESTADO_PENDIENTE],
+        'pendientes_total': conteos[Actividad.ESTADO_PENDIENTE]
+        + compromisos.filter(revision=Compromiso.REVISION_PENDIENTE).count(),
+        'pagina_compromisos': pagina_compromisos,
+        'puede_revisar_compromisos': (
+            user_has_capability(request.user, 'valida_evidencias')
+            and user_has_role_permission(request.user, 'evidencias.edit')
+        ),
         'url_fragmento_evidencias': url_fragmento(request),
     }
     if request.GET.get('fragmento') == '1':
@@ -209,7 +235,133 @@ def ver_evidencias_actividad(request, actividad_id):
     })
 
 
+def _guardar_archivo_evidencia(imagen):
+    extension = os.path.splitext(imagen.name)[1].lower()
+    nombre_archivo = f'evidencia_{int(timezone.now().timestamp())}_{uuid.uuid4().hex[:8]}{extension}'
+    relativa = f'evidencias/pendientes/{nombre_archivo}'
+    destino = _ruta_media(relativa)
+    os.makedirs(os.path.dirname(destino), exist_ok=True)
+    with open(destino, 'wb') as archivo:
+        for bloque in imagen.chunks():
+            archivo.write(bloque)
+    return relativa
+
+
+def _compromisos_evidencias(request):
+    return aplicar_filtro_delegacion(request, Compromiso.objects.all(), 'territorio')
+
+
+@login_required
+@require_http_methods(("GET", "POST"))
+def evidencias_compromiso(request, compromiso_id):
+    from django import forms
+
+    puede_subir = user_has_role_permission(request.user, 'evidencias.create')
+    if not (puede_subir or user_has_role_permission(request.user, 'evidencias.view')):
+        raise PermissionDenied
+
+    with transaction.atomic():
+        consulta = _compromisos_evidencias(request)
+        if request.method == 'POST':
+            consulta = consulta.select_for_update()
+        compromiso = get_object_or_404(consulta, pk=compromiso_id)
+        puede_subir = puede_subir and compromiso.editable
+        form = EvidenciaUploadForm(request.POST if request.method == 'POST' else None, request.FILES)
+        for campo in ('titulo', 'compromiso', 'item_meta'):
+            del form.fields[campo]
+        form.fields['imagen'].widget = forms.ClearableFileInput(attrs={
+            'class': 'form-control', 'accept': '.jpg,.jpeg,.png,.webp,.gif,.bmp,.tiff',
+        })
+        if request.method == 'POST':
+            if not puede_subir:
+                raise PermissionDenied
+            if form.is_valid():
+                evidencia = Evidencia.objects.create(
+                    titulo=f'COMP-{compromiso.pk}', compromiso=compromiso,
+                    delegacion=compromiso.territorio, responsable=nombre_de_usuario(request.user),
+                    subido_por=request.user, imagen=_guardar_archivo_evidencia(form.cleaned_data['imagen']),
+                )
+                registrar_evento('Evidencia cargada', request=request, identificador_objetivo=str(evidencia.pk))
+                return JsonResponse({'ok': True, 'recargar': True, 'mensaje': 'Evidencia adjuntada al compromiso.'})
+        contexto = {'compromiso': compromiso, 'form': form, 'puede_subir': puede_subir}
+        return respuesta_formulario(request, 'evidenciasApp/_compromiso_evidencias.html', contexto)
+
+
+@capability_required('valida_evidencias')
+@role_permission_required('evidencias.edit')
+@require_http_methods(('GET', 'POST'))
+@transaction.atomic
+def verificar_compromiso(request, compromiso_id):
+    from django import forms
+
+    visible = get_object_or_404(_compromisos_evidencias(request), pk=compromiso_id)
+    programacion = None
+    if visible.programacion_id:
+        programacion = ProgramacionPeriodo.objects.select_for_update().get(pk=visible.programacion_id)
+    compromiso = get_object_or_404(_compromisos_evidencias(request).select_for_update(), pk=compromiso_id)
+    if (
+        compromiso.estado != Compromiso.ESTADO_REALIZADO
+        or compromiso.revision != Compromiso.REVISION_PENDIENTE
+        or compromiso.revision_por_actividad
+    ):
+        raise PermissionDenied
+
+    class RevisionForm(forms.Form):
+        estado = forms.ChoiceField(label='Decisión', choices=Compromiso.DECISIONES_REVISION,
+                                   widget=forms.Select(attrs={'class': 'form-select'}))
+        comentario = forms.CharField(label='Comentario', required=False, max_length=2000,
+                                     widget=forms.Textarea(attrs={'class': 'form-control', 'rows': 4}))
+
+    form = RevisionForm(request.POST if request.method == 'POST' else None)
+    if request.method == 'GET' and compromiso.item_id is None:
+        form.fields['estado'].choices = [
+            opcion for opcion in Compromiso.DECISIONES_REVISION if opcion[0] != Compromiso.REVISION_ACEPTADA
+        ]
+        form.fields['estado'].help_text = 'Para aceptar el compromiso, primero hay que asignarle un ítem vigente.'
+    if request.method == 'POST' and form.is_valid():
+        estado = form.cleaned_data['estado']
+        comentario = form.cleaned_data['comentario']
+        hoy = timezone.localdate()
+        if (
+            programacion is None or compromiso.programacion_id != programacion.pk
+            or programacion.estado != ProgramacionPeriodo.ESTADO_ACTIVO
+            or programacion.inicio_real is None
+            or not programacion.inicio_real <= hoy <= programacion.fecha_fin
+        ):
+            form.add_error(None, 'El compromiso debe pertenecer a un período activo para revisarlo.')
+        elif estado != Compromiso.REVISION_ACEPTADA and len(comentario) < 15:
+            form.add_error('comentario', 'Indica el motivo de la decisión (mínimo 15 caracteres).')
+        if not form.errors and estado == Compromiso.REVISION_ACEPTADA:
+            try:
+                validar_envio_compromiso(compromiso)
+            except ValidationError as exc:
+                form.add_error(None, exc)
+        if not form.errors:
+            if estado == Compromiso.REVISION_ACEPTADA:
+                ItemDesempeno.objects.filter(pk=compromiso.item_id).update(avance=F('avance') + 1)
+                Funcionario.objects.filter(pk=compromiso.item.funcionario_id).update(avance_actual=F('avance_actual') + 1)
+            Compromiso.objects.filter(pk=compromiso.pk).update(
+                revision=estado, comentario_revision=comentario, verificador=request.user,
+                verificado_en=timezone.now(), version=F('version') + 1,
+            )
+            CompromisoAvance.objects.create(
+                compromiso=compromiso, estado=compromiso.estado, usuario=request.user,
+                observacion=f'Revisión: {estado}. {comentario}'.strip(),
+            )
+            registrar_evento(
+                'Compromiso verificado', request=request, identificador_objetivo=str(compromiso.pk),
+                valor_antiguo=compromiso.revision, valor_nuevo=estado,
+            )
+            if es_peticion_ajax(request):
+                return JsonResponse({'ok': True, 'recargar': True, 'mensaje': 'Revisión guardada.'})
+            return redirect('dashboard_evidencias')
+    return respuesta_formulario(request, 'partials/modal_form_body.html', {
+        'form': form, 'form_action': request.path, 'button_label': 'Guardar verificación',
+    })
+
+
 @role_permission_required('evidencias.create')
+@transaction.atomic
 def subir_evidencia(request):
     delegacion = _delegacion_para_evidencia(request)
     volver = (request.POST.get('volver') or request.GET.get('volver') or '').strip()
@@ -217,27 +369,21 @@ def subir_evidencia(request):
         form = EvidenciaUploadForm(request.POST, request.FILES, delegacion=delegacion)
         if form.is_valid():
             imagen = form.cleaned_data['imagen']
-            extension = os.path.splitext(imagen.name)[1].lower()
-            nombre_archivo = f'evidencia_{int(timezone.now().timestamp())}_{uuid.uuid4().hex[:8]}{extension}'
-            destino = os.path.join(settings.MEDIA_ROOT, 'evidencias', 'pendientes')
-            os.makedirs(destino, exist_ok=True)
-            ruta_completa = os.path.join(destino, nombre_archivo)
-            with open(ruta_completa, 'wb+') as archivo_destino:
-                for chunk in imagen.chunks():
-                    archivo_destino.write(chunk)
-
             compromiso = form.cleaned_data['compromiso']
-            if delegacion is None and compromiso is not None:
+            if compromiso is not None:
+                compromiso = get_object_or_404(_compromisos_evidencias(request).select_for_update(), pk=compromiso.pk)
+                if not compromiso.editable:
+                    raise PermissionDenied
                 delegacion = compromiso.territorio
             evidencia = Evidencia.objects.create(
-                titulo=form.cleaned_data['titulo'],
+                titulo=f'COMP-{compromiso.pk}' if compromiso else form.cleaned_data['titulo'],
                 responsable=nombre_de_usuario(request.user),
                 subido_por=request.user,
                 delegacion=delegacion,
                 origen=Evidencia.ORIGEN_ESCRITORIO,
                 compromiso=compromiso,
-                item_meta=form.cleaned_data.get('item_meta'),
-                imagen=f'evidencias/pendientes/{nombre_archivo}',
+                item_meta=None if compromiso else form.cleaned_data.get('item_meta'),
+                imagen=_guardar_archivo_evidencia(imagen),
                 estado=Evidencia.ESTADO_PENDIENTE,
             )
             registrar_evento('Evidencia cargada', request=request, identificador_objetivo=str(evidencia.pk))
@@ -280,7 +426,10 @@ def editar_evidencia(request, evidencia_id):
         aplicar_filtro_delegacion(request, Evidencia.objects.all(), 'delegacion'),
         pk=evidencia_id,
     )
+    if evidencia.compromiso_id:
+        raise PermissionDenied
     form = EvidenciaEditForm(request.POST or None, instance=evidencia)
+    form.fields['compromiso'].queryset = Compromiso.objects.none()
     if request.method == 'POST' and form.is_valid():
         form.save()
         registrar_evento(
@@ -314,6 +463,8 @@ def validar_evidencia(request, evidencia_id):
         aplicar_filtro_delegacion(request, Evidencia.objects.all(), 'delegacion'),
         pk=evidencia_id,
     )
+    if evidencia.compromiso_id and not evidencia.compromiso.revision_por_actividad:
+        raise PermissionDenied
     nuevo = request.POST.get('estado')
     estado_anterior = evidencia.estado
     observacion = (request.POST.get('observacion') or '').strip()
@@ -342,6 +493,8 @@ def eliminar_evidencia(request, evidencia_id):
         aplicar_filtro_delegacion(request, Evidencia.objects.all(), 'delegacion'),
         pk=evidencia_id,
     )
+    if evidencia.compromiso_id:
+        raise PermissionDenied
     titulo = evidencia.titulo
     evidencia.delete(user=request.user)
     registrar_evento('Evidencia eliminada (recuperable)', request=request, identificador_objetivo=str(evidencia_id))

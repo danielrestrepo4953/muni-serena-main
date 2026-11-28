@@ -53,15 +53,12 @@
             if (!parsedRow) throw new Error('Respuesta de fila inválida');
             row.replaceWith(parsedRow);
             mostrarMensaje(result.data.message, false);
-            if (window.sgrNotificar && !result.data.activity_id) {
+            if (window.sgrNotificar) {
                 window.sgrNotificar(
                     'Compromiso actualizado',
                     result.data.message || 'Estado actualizado.',
                     'success',
                 );
-            }
-            if (window.sgrNotificarActividadCompromiso) {
-                window.sgrNotificarActividadCompromiso(result.data);
             }
         }).catch(function () {
             if (select.isConnected) {
