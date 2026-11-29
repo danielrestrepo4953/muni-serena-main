@@ -224,6 +224,15 @@ class CompromisoForm(SgrModelForm):
         if self.instance.pk:
             origen = self.instance.caso_social
             vecino_id = origen.vecino_id if origen else self.instance.vecino_padron_id
+            if not vecino_id and not origen:
+                telefono = re.sub(r'\D', '', self.instance.telefono or '').removeprefix('56')
+                candidatos = self.fields['vecino_registrado'].queryset.filter(
+                    territorio_id=self.instance.territorio_id, nombre__iexact=self.instance.vecino,
+                )
+                ids = [v.pk for v in candidatos if telefono and
+                       re.sub(r'\D', '', v.telefono or '').removeprefix('56') == telefono]
+                if len(ids) == 1:
+                    vecino_id = ids[0]
             self.initial['vecino_registrado'] = vecino_id
         else:
             caso_inicial = self.initial.get('caso_social')
@@ -243,15 +252,6 @@ class CompromisoForm(SgrModelForm):
             raise forms.ValidationError('Ingrese el nombre completo del vecino (mínimo 3 caracteres).')
         validar_nombre(vecino)
         return vecino
-
-    def clean_telefono(self):
-        telefono = (self.cleaned_data.get('telefono') or '').strip()
-        if not telefono:
-            return telefono
-        telefono = re.sub(r'[\s().-]', '', telefono)
-        if not re.fullmatch(r'(\+569\d{8}|9\d{8})', telefono):
-            raise forms.ValidationError('Ingrese un número móvil chileno válido (ej. +56912345678 o 912345678).')
-        return telefono
 
     def clean_descripcion(self):
         descripcion = self.cleaned_data.get('descripcion', '')

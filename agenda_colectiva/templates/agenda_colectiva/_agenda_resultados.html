@@ -1,0 +1,14 @@
+<div id="agenda-resultados">
+    <div id="{% if vista == 'tabla' %}tabla{% else %}kanban{% endif %}-feedback" class="alert d-none" role="status" aria-live="polite"></div>
+    {% include 'agenda_colectiva/_filtros_rapidos.html' %}
+    {% if vista == 'tabla' %}
+    {% include 'agenda_colectiva/_compromisos_vencimiento.html' %}
+    <div id="agenda-tabla-live" data-live-url="{{ url_fragmento_kanban }}" data-live-interval="12000">
+        {% include 'agenda_colectiva/_tabla_resultados.html' %}
+    </div>
+    {% else %}
+    <div id="kanban-live" data-live-url="{{ url_fragmento_kanban }}" data-live-interval="12000">
+        {% include 'agenda_colectiva/_kanban_estado.html' %}
+    </div>
+    {% endif %}
+</div>

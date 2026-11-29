@@ -788,46 +788,14 @@ hasta verificar el envío real. No abras el puerto SMTP 25 en la EC2.
 
 El proyecto incluye `procesar_periodos_programados`; programa su ejecución
 diaria para activar períodos cuya fecha de inicio llegó y cerrar los vencidos.
-El proceso usa la zona horaria `America/Santiago`; el timer corre a las 06:00
-UTC para quedar después de medianoche en Chile durante el horario estándar y de
-verano.
+El proceso se ejecuta a medianoche en `America/Santiago`. El temporizador
+recupera las ejecuciones omitidas y vuelve a comprobar las transiciones al arrancar EC2.
 
-Como `sgr`, instala una unidad y timer systemd:
+Instala las unidades versionadas desde la raíz del proyecto:
 
 ```bash
-sudo tee /etc/systemd/system/sgr-periodos.service >/dev/null <<'EOF'
-[Unit]
-Description=Procesar períodos programados de SGR
-After=network-online.target mariadb.service
-Requires=mariadb.service
-
-[Service]
-Type=oneshot
-User=sgr
-Group=sgr
-WorkingDirectory=/var/www/muni-serena
-ExecStart=/var/www/muni-serena/venv/bin/python manage.py procesar_periodos_programados
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ProtectHome=true
-ReadWritePaths=/var/www/muni-serena/logs
-UMask=0027
-EOF
-
-sudo tee /etc/systemd/system/sgr-periodos.timer >/dev/null <<'EOF'
-[Unit]
-Description=Ejecución diaria de períodos programados SGR
-
-[Timer]
-OnCalendar=*-*-* 06:00:00 UTC
-Persistent=true
-RandomizedDelaySec=15m
-
-[Install]
-WantedBy=timers.target
-EOF
-
+sudo install -m 0644 deploy/systemd/sgr-periodos.service /etc/systemd/system/sgr-periodos.service
+sudo install -m 0644 deploy/systemd/sgr-periodos.timer /etc/systemd/system/sgr-periodos.timer
 sudo systemctl daemon-reload
 sudo systemctl enable --now sgr-periodos.timer
 sudo systemctl list-timers sgr-periodos.timer

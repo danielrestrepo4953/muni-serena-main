@@ -45,7 +45,6 @@ class VecinoDelegacionSelect(forms.Select):
 
 
 class VecinoForm(SgrModelForm):
-    telefonos = ('telefono',)
     direcciones = ('direccion',)
 
     class Meta:
@@ -74,6 +73,14 @@ class VecinoForm(SgrModelForm):
         else:
             self.fields['territorio'].queryset = Delegacion.objects.none()
             self.fields['territorio'].help_text = 'Tu cuenta no tiene una delegación activa asignada.'
+
+    def clean_telefono(self):
+        import re
+
+        telefono = re.sub(r'[\s().-]', '', self.cleaned_data['telefono'])
+        if not re.fullmatch(r'(?:\+?56)?9[0-9]{8}', telefono):
+            raise forms.ValidationError('Ingresa un móvil chileno válido (por ejemplo, +56912345678).')
+        return telefono
 
     def clean_territorio(self):
         territorio = self.cleaned_data.get('territorio')

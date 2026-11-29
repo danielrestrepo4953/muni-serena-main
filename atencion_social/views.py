@@ -52,6 +52,9 @@ def _casos_filtrados(request, consulta):
             filtro |= Q(pk__in=CasoSocialRutPrefijo.objects.filter(
                 longitud=longitud, huella=huella,
             ).values('caso_id'))
+        folio = consulta.lower().removeprefix('caso').strip().removeprefix('#').strip()
+        if folio.isascii() and folio.isdigit() and len(folio) <= 18:
+            filtro |= Q(pk=int(folio))
         casos = casos.filter(filtro)
     return casos
 

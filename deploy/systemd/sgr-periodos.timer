@@ -1,0 +1,12 @@
+[Unit]
+Description=Iniciar y cerrar períodos de SGR al cambiar el día en Chile
+
+[Timer]
+OnCalendar=*-*-* 00:00:00 America/Santiago
+OnBootSec=1min
+Persistent=true
+AccuracySec=1s
+Unit=sgr-periodos.service
+
+[Install]
+WantedBy=timers.target

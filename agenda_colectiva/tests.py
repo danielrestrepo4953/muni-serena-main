@@ -77,10 +77,10 @@ class CompromisoFormValidationTests(TestCase):
         self.assertFalse(form.is_valid())
         self.assertIn('vecino', form.errors)
 
-    def test_rechaza_telefono_invalido(self):
+    def test_acepta_telefono_de_contacto_sin_formato_movil(self):
         form = CompromisoForm(data=self._datos(telefono='12345678'))
-        self.assertFalse(form.is_valid())
-        self.assertIn('telefono', form.errors)
+        self.assertTrue(form.is_valid())
+        self.assertNotIn('telefono', form.errors)
 
     def test_rechaza_fecha_con_menos_de_tres_dias(self):
         form = CompromisoForm(data=self._datos(
@@ -509,6 +509,20 @@ class CompromisosVencimientoTests(TestCase):
         self.assertEqual(respuesta.status_code, 200)
         self.assertEqual([c.pk for c in respuesta.context['compromisos']], [objetivo.pk])
 
+    def test_fragmento_agenda_filtra_sin_renderizar_la_pagina_completa(self):
+        objetivo = self._crear('Compromiso del fragmento', self.hoy + timedelta(days=5))
+        self._crear('Otro compromiso', self.hoy + timedelta(days=6))
+
+        for vista in ('kanban', 'tabla'):
+            with self.subTest(vista=vista):
+                respuesta = self.client.get(reverse('tubo_tablero'), {
+                    'vista': vista, 'q': f'COMP-{objetivo.pk}', 'agenda_fragmento': '1',
+                }, secure=True)
+                self.assertContains(respuesta, 'id="agenda-resultados"')
+                self.assertNotContains(respuesta, 'id="sgr-contenido"')
+                self.assertContains(respuesta, 'Compromiso del fragmento')
+                self.assertNotContains(respuesta, 'Otro compromiso')
+
     def test_filtro_vence_vencidos_muestra_solo_vencidos(self):
         vencido = self._crear('Vencido', self.hoy - timedelta(days=1))
         self._crear('Futuro', self.hoy + timedelta(days=5))
@@ -649,7 +663,7 @@ class RevisionCompromisoTests(TestCase):
         self.assertEqual(respuesta.status_code, 200)
         self.assertContains(respuesta, compromiso_sin_actividad.vecino)
         self.assertContains(respuesta, compromiso_sin_evidencia.vecino)
-        self.assertContains(respuesta, 'Evidencias: 0')
+        self.assertContains(respuesta, '>0</span>')
         self.assertNotContains(respuesta, 'Ver evidencias ACT-')
 
     def test_tarjeta_muestra_un_acceso_por_actividad_con_evidencias(self):
@@ -673,7 +687,7 @@ class RevisionCompromisoTests(TestCase):
         contenido = respuesta.content.decode()
 
         self.assertEqual(respuesta.status_code, 200)
-        self.assertContains(respuesta, 'Evidencias: 3')
+        self.assertContains(respuesta, f'data-total-adjuntos="{compromiso.pk}">3</span>')
         self.assertContains(respuesta, 'Evidencia directa deprecada')
         for actividad in actividades:
             self.assertContains(respuesta, f'Ver evidencias ACT-{actividad.pk} (1)')
@@ -807,6 +821,24 @@ class RevisionCompromisoTests(TestCase):
             estado=ProgramacionPeriodo.ESTADO_CERRADO,
         )
         self.assertEqual(self.client.post(editar, datos, **ajax).status_code, 403)
+
+    def test_adjunto_se_envia_a_papelera_solo_mientras_es_editable(self):
+        compromiso, _ = self._compromiso_en_revision()
+        evidencia = Evidencia.objects.create(
+            titulo='Evidencia de prueba', responsable='Rosa Realizado',
+            delegacion=self.delegacion, compromiso=compromiso, imagen='prueba.jpg',
+        )
+        url = reverse('evidencias_compromiso', args=[compromiso.pk])
+        compromiso.estado = Compromiso.ESTADO_REALIZADO
+        compromiso.save()
+        self.assertEqual(self.client.post(url, {'eliminar': evidencia.pk}, secure=True).status_code, 403)
+        compromiso.revision = Compromiso.REVISION_CORRECCION
+        compromiso.save()
+        respuesta = self.client.post(url, {'eliminar': evidencia.pk}, secure=True)
+        self.assertContains(respuesta, 'Evidencia enviada a la papelera.')
+        self.assertContains(respuesta, 'data-directas="0"')
+        self.assertFalse(Evidencia.objects.filter(pk=evidencia.pk).exists())
+        self.assertTrue(Evidencia.all_objects.filter(pk=evidencia.pk).exists())
 
     def test_tanda_guarda_validos_y_mantiene_formulario_abierto(self):
         from django.core.files.uploadedfile import SimpleUploadedFile

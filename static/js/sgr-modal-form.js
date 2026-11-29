@@ -43,7 +43,8 @@
             modalEl.classList.toggle('modal-compromiso', esCompromiso);
         }
         if (modalDialog) {
-            modalDialog.classList.toggle('modal-fullscreen', esCompromiso);
+            modalDialog.classList.toggle('modal-xl', esCompromiso);
+            modalDialog.classList.toggle('modal-lg', !esCompromiso);
         }
         document.dispatchEvent(new CustomEvent('sgr:modal-cargado', { detail: { container: body } }));
         var primero = body.querySelector('.text-danger, .is-invalid, input:not([type=hidden]), select, textarea');
@@ -181,13 +182,34 @@
         }
     });
 
+    document.addEventListener('sgr:modal-cargado', function (evento) {
+        var adjuntos = evento.detail.container.querySelector('[data-adjuntos-compromiso]');
+        if (!adjuntos) return;
+        var directas = Number(adjuntos.dataset.directas);
+        document.querySelectorAll('[data-total-adjuntos="' + adjuntos.dataset.adjuntosCompromiso + '"]').forEach(function (total) {
+            total.textContent = total.hasAttribute('data-solo-directas')
+                ? directas : directas + Number(adjuntos.dataset.actividades);
+        });
+    });
+    document.addEventListener('change', function (evento) {
+        var campo = evento.target.closest('#archivos-compromiso');
+        if (campo && campo.files.length) campo.form.requestSubmit();
+    });
+
     document.addEventListener('submit', function (ev) {
         var form = ev.target;
         if (!form.hasAttribute('data-modal-form') || !form.closest('#sgrModalFormBody')) {
             return;
         }
         ev.preventDefault();
+        if (form.matches('[data-eliminar-adjunto]') && !window.confirm('¿Enviar esta evidencia a la papelera?')) return;
         var datos = new FormData(form, ev.submitter || undefined);
+        var adjuntos = form.querySelector('#archivos-compromiso');
+        if (adjuntos) {
+            if (adjuntos.disabled) return;
+            adjuntos.disabled = true;
+            form.querySelector('[data-cargando-adjuntos]').hidden = false;
+        }
         var submitBtn = ev.submitter || form.querySelector('[type=submit]');
         if (submitBtn) {
             submitBtn.disabled = true;
@@ -282,6 +304,10 @@
                 }
             })
             .catch(function () {
+                if (adjuntos) {
+                    adjuntos.disabled = false;
+                    form.querySelector('[data-cargando-adjuntos]').hidden = true;
+                }
                 if (submitBtn) {
                     submitBtn.disabled = false;
                 }

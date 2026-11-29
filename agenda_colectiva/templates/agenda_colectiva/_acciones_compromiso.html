@@ -1,8 +1,8 @@
 {% if task.puede_gestionar or 'create' in nav_actions.evidencias or 'view' in nav_actions.evidencias or 'view' in nav_actions.actividades %}
-<div class="d-flex justify-content-between align-items-start mt-3 pt-2 border-top">
+<div class="d-flex flex-column gap-2 mt-3 pt-2 border-top text-start">
     {% if task.puede_gestionar %}
         {% if task.estados_disponibles and task.puede_gestionar %}
-        <form action="{% url 'cambiar_estado' task.id %}" method="POST" class="w-100 me-2"{% if vista == 'tabla' %} data-tabla-estado{% endif %}>
+        <form action="{% url 'cambiar_estado' task.id %}" method="POST" class="w-100"{% if vista == 'tabla' %} data-tabla-estado{% endif %}>
             {% csrf_token %}
             {% if vista == 'tabla' %}<input type="hidden" name="vista" value="tabla">{% endif %}
             <div class="input-group input-group-sm">
@@ -27,7 +27,7 @@
     {% else %}
     <span class="small text-muted">Solo lectura</span>
     {% endif %}
-    <div class="d-flex align-items-center gap-2">
+    <div class="d-flex flex-wrap align-items-center gap-2">
         {% if task.puede_gestionar and task.revision == 'Corrección solicitada' %}
         <form action="{% url 'reenviar_compromiso' task.pk %}" method="post">
             {% csrf_token %}

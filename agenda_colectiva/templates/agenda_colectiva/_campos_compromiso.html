@@ -24,10 +24,19 @@
             <option value="{{ vecino.pk }}" data-nombre="{{ vecino.nombre }}" data-telefono="{{ vecino.telefono }}" data-rut="{{ vecino.rut }}" data-territorio="{{ vecino.territorio_id }}"{% if form.vecino_registrado.value|stringformat:'s' == vecino.pk|stringformat:'s' %} selected{% endif %}>{{ vecino.nombre }} · {{ vecino.rut }}</option>
             {% endfor %}
         </select>
-        <button type="button" class="btn btn-outline-primary" data-modal-url="{% url 'crear_vecino' %}" data-modal-title="Registrar nuevo vecino" title="Registrar nuevo vecino">
-            <i class="bi bi-person-plus" aria-hidden="true"></i>
-            <span class="d-none d-sm-inline">Nuevo</span>
-        </button>
+        {% if 'create' in nav_actions.vecinos %}
+        <button type="button" class="btn btn-outline-primary" data-alta-agenda-abrir>Nuevo vecino</button>
+        <fieldset hidden data-alta-agenda-panel data-url="{% url 'crear_vecino_rapido' %}" class="border rounded p-3 mt-2">
+            <legend class="fs-6">Registrar nuevo vecino</legend>
+            <label>Nombre completo <input class="form-control" data-alta-campo="nombre"></label>
+            <label>RUT <input class="form-control" data-alta-campo="rut"></label>
+            <label>Dirección <input class="form-control" data-alta-campo="direccion"></label>
+            <label>Teléfono móvil <input type="tel" class="form-control" data-alta-campo="telefono"></label>
+            <div class="text-danger small" role="alert" data-alta-agenda-error></div>
+            <button type="button" class="btn btn-primary btn-sm mt-2" data-alta-agenda-guardar>Guardar y seleccionar</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm mt-2" data-alta-agenda-cancelar>Cancelar</button>
+        </fieldset>
+        {% endif %}
     </div>
     <label for="{{ form.vecino_registrado.id_for_label }}-rut" class="form-label mt-2">RUT del vecino</label>
     <input type="text" id="{{ form.vecino_registrado.id_for_label }}-rut" data-vecino-rut class="form-control form-control-sm mt-1" readonly
@@ -56,10 +65,15 @@
         {% endfor %}
     </select>
     {% elif field.name == 'caso_social' %}
-    <select name="{{ field.html_name }}" id="{{ field.id_for_label }}" class="form-select">
+    <input type="search" class="form-control" aria-label="Buscar caso social por RUT o folio" autocomplete="off"
+           placeholder="Buscar por RUT o folio" data-caso-agenda-url="{% url 'sugerir_casos_compromiso' %}">
+    <div class="list-group" data-caso-agenda-resultados></div>
+    <select hidden name="{{ field.html_name }}" id="{{ field.id_for_label }}" class="form-select">
         <option value="">---------</option>
         {% for caso in form.fields.caso_social.queryset %}
+        {% if field.value|stringformat:'s' == caso.pk|stringformat:'s' %}
         <option value="{{ caso.pk }}" {% if field.value|stringformat:"s" == caso.pk|stringformat:"s" %}data-source-rut="{{ caso.rut_vecino }}"{% endif %} data-source-vecino="{{ caso.vecino_id|default_if_none:"" }}" data-source-name="{{ caso.nombre_vecino }}" data-source-phone="{{ caso.telefono }}" data-source-territory="{{ caso.delegacion_id }}"{% if field.value|stringformat:'s' == caso.pk|stringformat:'s' %} selected{% endif %}>Caso #{{ caso.pk }} · {{ caso.nombre_vecino }} · {{ caso.creado_en|date:"d/m/Y" }} · {{ caso.delegacion.nombre }}</option>
+        {% endif %}
         {% endfor %}
     </select>
     {% elif field.name == 'actividad_origen' %}

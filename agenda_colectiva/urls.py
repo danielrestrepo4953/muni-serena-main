@@ -2,6 +2,7 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path('kanban/casos/sugerencias/', views.sugerir_casos_compromiso, name='sugerir_casos_compromiso'),
     path('kanban/', views.vista_tubo_tablero, name='tubo_tablero'),
     path('kanban/crear/', views.vista_crear_compromiso, name='crear_compromiso'),
     path('kanban/editar/<int:compromiso_id>/', views.vista_editar_compromiso, name='editar_compromiso'),

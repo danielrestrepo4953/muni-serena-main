@@ -1,6 +1,7 @@
 from datetime import date
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 
 from gestorPeriodosApp.services import procesar_programaciones
 
@@ -9,6 +10,7 @@ class Command(BaseCommand):
 	help = 'Activa programaciones cuya fecha llegó y cierra las que vencieron.'
 
 	def add_arguments(self, parser):
+		parser.add_argument('--simular', action='store_true', help='Ensaya los cambios y revierte la transacción.')
 		parser.add_argument(
 			'--fecha',
 			help='Fecha de proceso ISO (AAAA-MM-DD); por defecto, hoy.',
@@ -21,7 +23,13 @@ class Command(BaseCommand):
 				fecha = date.fromisoformat(fecha)
 			except ValueError as error:
 				raise CommandError('La fecha debe tener formato AAAA-MM-DD.') from error
-		resultado = procesar_programaciones(hoy=fecha)
+		if options['simular']:
+			with transaction.atomic():
+				resultado = procesar_programaciones(hoy=fecha)
+				transaction.set_rollback(True)
+			self.stdout.write('Simulación: los cambios fueron revertidos.')
+		else:
+			resultado = procesar_programaciones(hoy=fecha)
 		if resultado['conflictos']:
 			raise CommandError(
 				'No se procesaron programaciones: se detectaron conflictos en '

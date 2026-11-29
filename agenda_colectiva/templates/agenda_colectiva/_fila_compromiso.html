@@ -23,7 +23,7 @@
     </td>
     <td class="text-danger fw-semibold">{{ task.fecha_compromiso }}</td>
     <td>
-        <span class="badge bg-light text-dark border">{{ task.evidencias.all|length }}</span>
+        <span class="badge bg-light text-dark border" data-total-adjuntos="{{ task.pk }}" data-solo-directas>{{ task.evidencias.all|length }}</span>
 
     </td>
     <td>{% include 'agenda_colectiva/_avances.html' with avances=task.avances.all %}</td>

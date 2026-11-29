@@ -24,16 +24,7 @@
     </div>
 </div>
 
-<div id="agenda-resultados">
-<div id="tabla-feedback" class="alert d-none" role="status" aria-live="polite"></div>
-{% include 'agenda_colectiva/_filtros_rapidos.html' %}
-{% include 'agenda_colectiva/_compromisos_vencimiento.html' %}
-
-<div id="agenda-tabla-live" data-live-url="{{ url_fragmento_kanban }}" data-live-interval="12000">
-    {% include 'agenda_colectiva/_tabla_resultados.html' %}
-</div>
-
-</div>
+{% include 'agenda_colectiva/_agenda_resultados.html' %}
 {% endblock %}
 
 {% block modales %}
@@ -46,7 +37,7 @@
         <h5 class="modal-title" id="modalCrearLabel">Registrar Nuevo Compromiso</h5>
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
       </div>
-      <form action="{% url 'crear_compromiso' %}" method="POST" novalidate>
+      <form action="{% url 'crear_compromiso' %}" method="POST" novalidate data-live-form>
           {% csrf_token %}
           <div class="modal-body">
               <div class="compromiso-form-grid">
@@ -67,7 +58,7 @@
 {% block extra_js %}
 <script src="{% static 'agenda_colectiva/tabla.js' %}?v=20261128"></script>
 <script src="{% static 'agenda_colectiva/actividades-compromiso.js' %}?v=20261123-3"></script>
-<script src="{% static 'agenda_colectiva/editar-compromiso.js' %}?v=4"></script>
+<script src="{% static 'agenda_colectiva/editar-compromiso.js' %}?v=5"></script>
 <script nonce="{{ request.csp_nonce }}">
     (function () {
         var modalEl = document.getElementById('modalCrear');

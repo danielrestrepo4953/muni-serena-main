@@ -30,16 +30,7 @@
     </div>
 </div>
 
-<div id="agenda-resultados">
-<div id="kanban-feedback" class="alert d-none" role="status" aria-live="polite"></div>
-{% include 'agenda_colectiva/_filtros_rapidos.html' %}
-<div id="kanban-live"
-     data-live-url="{{ url_fragmento_kanban }}"
-     data-live-interval="12000">
-    {% include 'agenda_colectiva/_kanban_estado.html' %}
-</div>
-
-</div>
+{% include 'agenda_colectiva/_agenda_resultados.html' %}
 {% endblock %}
 
 {% block modales %}
@@ -73,7 +64,7 @@
 <script src="{% static 'vendor/sortablejs/Sortable.min.js' %}"></script>
 <script src="{% static 'agenda_colectiva/kanban.js' %}?v=20261128"></script>
 <script src="{% static 'agenda_colectiva/actividades-compromiso.js' %}?v=20261123-3"></script>
-<script src="{% static 'agenda_colectiva/editar-compromiso.js' %}?v=4"></script>
+<script src="{% static 'agenda_colectiva/editar-compromiso.js' %}?v=5"></script>
 <script nonce="{{ request.csp_nonce }}">
     (function () {
         {% if modal_abierto %}

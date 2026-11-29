@@ -158,10 +158,23 @@
         if (oculto) oculto.textContent = mensaje || '';
     }
 
-    function cargarResultados(form) {
+    function cargarResultados(form, destinoURL, historial) {
         var input = form.querySelector('input[name="q"]');
         if (!input) return;
-        var url = urlDeFormulario(form);
+        var agenda = form.dataset.smartTarget === '#agenda-resultados';
+        var url = destinoURL || urlDeFormulario(form);
+        if (agenda && !destinoURL) {
+            var actualURL = new URL(location.href);
+            ['estado', 'vence'].forEach(function (clave) {
+                actualURL.searchParams.getAll(clave).forEach(function (valor) {
+                    var nuevoURL = new URL(url);
+                    nuevoURL.searchParams.append(clave, valor);
+                    url = nuevoURL.href;
+                });
+            });
+        }
+        var peticionURL = new URL(url, location.origin);
+        if (agenda) peticionURL.searchParams.set('agenda_fragmento', '1');
         var anterior = solicitudes.get(form);
         if (anterior) anterior.abort();
         var controlador = new AbortController();
@@ -170,7 +183,7 @@
         estadoBusqueda(form, 'Buscando…');
         if (window.sgrEsqueleto) window.sgrEsqueleto.mostrar();
 
-        fetch(url, {
+        fetch(peticionURL, {
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
             credentials: 'same-origin',
             signal: controlador.signal,
@@ -182,10 +195,11 @@
                 return respuesta.text();
             })
             .then(function (html) {
+                if (controlador.signal.aborted) return;
                 var nuevo = new DOMParser().parseFromString(html, 'text/html');
                 var nuevoContenedor = nuevo.getElementById(CONTENEDOR);
                 var actual = contenedor();
-                if (!nuevoContenedor || !actual) {
+                if (!agenda && (!nuevoContenedor || !actual)) {
                     window.location.assign(url);
                     return;
                 }
@@ -197,7 +211,8 @@
                 } else if (!reemplazarResultados(form, nuevoContenedor)) {
                     actual.innerHTML = nuevoContenedor.innerHTML;
                 }
-                history.replaceState({ sgrContenido: true }, '', url);
+                if (historial === 'push') history.pushState({sgrContenido: true}, '', url);
+                else if (historial !== 'none') history.replaceState({sgrContenido: true}, '', url);
                 document.dispatchEvent(new CustomEvent('sgr:contenido-cargado'));
                 devolverFoco(input.id);
                 estadoBusqueda(form, '');
@@ -207,6 +222,7 @@
                 estadoBusqueda(form, 'No se pudo completar la búsqueda. Intenta nuevamente.');
             })
             .finally(function () {
+                if (solicitudes.get(form) !== controlador) return;
                 form.removeAttribute('aria-busy');
                 if (window.sgrEsqueleto) window.sgrEsqueleto.ocultar();
             });
@@ -253,6 +269,11 @@
         var select = evento.target;
         if (!select || !select.matches || !select.matches('#sgr-contenido select[name="per_page"]')) return;
         if (!select.form) return;
+        var agenda = document.querySelector('form[data-smart-target="#agenda-resultados"]');
+        if (agenda && select.closest('#agenda-resultados')) {
+            cargarResultados(agenda, urlDeFormulario(select.form), 'push');
+            return;
+        }
         // El paginador envía con form.submit(), que no dispara el evento submit.
         cargar(urlDeFormulario(select.form), null);
     });
@@ -260,6 +281,16 @@
     document.addEventListener('click', function (evento) {
         var objetivo = evento.target;
         if (!objetivo || !objetivo.closest) return;
+        var filtroAgenda = objetivo.closest('#agenda-resultados nav[aria-label="Filtros rápidos de compromisos"] a, #agenda-resultados a.sgr-chip, #agenda-resultados nav.sgr-paginador a');
+        var agenda = document.querySelector('form[data-smart-target="#agenda-resultados"]');
+        if (agenda && filtroAgenda && !filtroAgenda.target && !evento.ctrlKey && !evento.metaKey) {
+            var destino = new URL(filtroAgenda.href);
+            var consulta = agenda.querySelector('[name=q]').value.trim();
+            if (consulta) destino.searchParams.set('q', consulta);
+            evento.preventDefault();
+            cargarResultados(agenda, destino.href, 'push');
+            return;
+        }
         var enlace = objetivo.closest('#sgr-contenido a.sgr-chip, #sgr-contenido nav.sgr-paginador a');
         if (!enlace || enlace.target) return;
         var href = enlace.getAttribute('href');
@@ -276,7 +307,11 @@
     });
 
     window.addEventListener('popstate', function () {
-        if (contenedor()) cargar(window.location.href, null, false);
+        var agenda = document.querySelector('form[data-smart-target="#agenda-resultados"]');
+        if (agenda && window.location.pathname === '/agenda/kanban/') {
+            agenda.querySelector('[name=q]').value = new URL(location.href).searchParams.get('q') || '';
+            cargarResultados(agenda, location.href, 'none');
+        } else if (contenedor()) cargar(window.location.href, null, false);
     });
 
     // Filtro local en el cliente, sin recargar la página.

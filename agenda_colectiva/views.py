@@ -34,7 +34,7 @@ from .models import Compromiso, CompromisoAvance
 from .services import (ajustar_puntaje_compromiso, delegaciones_gestion_compromiso,
                        items_compromiso, puede_gestionar_compromiso,
                        programaciones_vigentes_compromisos, validar_envio_compromiso)
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 User = get_user_model()
 
@@ -360,11 +360,18 @@ def _contexto_tubo(request, form=None):
 def vista_tubo_tablero(request):
     context = _contexto_tubo(request)
     context['url_fragmento_kanban'] = url_fragmento(request)
+    if request.GET.get('agenda_fragmento') == '1':
+        parametros = request.GET.copy()
+        parametros.pop('agenda_fragmento', None)
+        parametros['fragmento'] = '1'
+        context['url_fragmento_kanban'] = request.path + '?' + parametros.urlencode()
     if context['vista'] == 'tabla':
         context['page_obj'], context['total'] = paginar(request, context['compromisos'])
         context['compromisos'] = context['page_obj']
     if request.GET.get('caso'):
         context['modal_abierto'] = True
+    if request.GET.get('agenda_fragmento') == '1':
+        return render(request, 'agenda_colectiva/_agenda_resultados.html', context)
     if request.GET.get('fragmento') == '1':
         fragmento = '_tabla_resultados.html' if context['vista'] == 'tabla' else '_kanban_estado.html'
         return render(request, f'agenda_colectiva/{fragmento}', context)
@@ -432,6 +439,29 @@ def vista_actividades_compromiso(request, compromiso_id):
     })
 
 
+@role_permission_required('social.view')
+@require_GET
+def sugerir_casos_compromiso(request):
+    from atencion_social.views import _casos_filtrados
+
+    consulta = request.GET.get('q', '').strip()
+    territorio = request.GET.get('territorio', '')
+    if len(consulta) < 1 or not territorio.isascii() or not territorio.isdigit() or len(territorio) > 18:
+        return JsonResponse({'resultados': []})
+    if not (
+        user_has_role_permission(request.user, 'agenda.create')
+        or any(user_has_role_permission(request.user, f'agenda.manage_{alcance}')
+               for alcance in ('own', 'delegation', 'all'))
+    ):
+        raise PermissionDenied
+    casos = _casos_filtrados(request, consulta).filter(delegacion_id=territorio).select_related('delegacion', 'vecino')
+    return JsonResponse({'resultados': [{
+        'id': caso.pk, 'nombre': caso.nombre_vecino, 'telefono': caso.telefono,
+        'vecino': caso.vecino_id, 'territorio': caso.delegacion_id,
+        'etiqueta': f'Caso #{caso.pk} · {caso.nombre_vecino} · {caso.creado_en:%d/%m/%Y} · {caso.delegacion.nombre}',
+    } for caso in casos[:15]]})
+
+
 @role_permission_required('agenda.create')
 def vista_crear_compromiso(request):
     if request.method == 'POST':
@@ -445,8 +475,9 @@ def vista_crear_compromiso(request):
             if compromiso.item_id:
                 compromiso.programacion_id = compromiso.item.programacion_id
             compromiso.save()
-            messages.success(request, 'Nuevo compromiso insertado exitosamente en la Agenda Colectiva.')
-            return guardado_ok(request, reverse('tubo_tablero'))
+            if es_peticion_ajax(request):
+                return JsonResponse({'ok': True, 'mensaje': 'Compromiso creado correctamente.'})
+            return redirect('tubo_tablero')
 
         context = _contexto_tubo(request, form=form)
         context['modal_abierto'] = True

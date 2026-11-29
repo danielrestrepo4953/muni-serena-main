@@ -18,11 +18,7 @@
                     {% endif %}
                     <button type="button" class="btn btn-sm btn-outline-secondary"
                             data-modal-url="{% url 'evidencias_compromiso' compromiso.pk %}" data-modal-title="Evidencias de COMP-{{ compromiso.pk }}">Ver evidencias</button>
-                    {% if compromiso.revision_por_actividad %}
-                    {% for actividad in compromiso.actividades_app.all %}
-                    <a class="btn btn-sm btn-outline-secondary" href="{% url 'ver_evidencias_actividad' actividad.pk %}">Actividad ACT-{{ actividad.pk }}</a>
-                    {% endfor %}
-                    {% elif compromiso.es_historico %}
+                    {% if compromiso.es_historico %}
                     <span class="text-muted small">Período cerrado</span>
                     {% elif not compromiso.programacion_id %}
                     <span class="text-muted small">Sin período asignado</span>

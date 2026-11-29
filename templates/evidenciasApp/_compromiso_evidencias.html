@@ -1,14 +1,23 @@
+<div data-adjuntos-compromiso="{{ compromiso.pk }}" data-directas="{{ total_directas }}" data-actividades="{{ total_actividades }}">
 <p><strong>COMP-{{ compromiso.pk }}</strong> · {{ compromiso.descripcion }}</p>
 <ul class="list-group mb-3">
     {% for evidencia in compromiso.evidencias.all %}
-    <li class="list-group-item">
+    <li class="list-group-item d-flex flex-wrap align-items-center gap-2">
         <a href="{{ evidencia.imagen_url }}" target="_blank" rel="noopener">{{ evidencia.titulo }} · Evidencia {{ forloop.counter }}</a>
         <small class="text-muted">{{ evidencia.subido_en|date:"d/m/Y H:i" }}</small>
+        {% if puede_eliminar %}
+        <form method="post" action="{% url 'evidencias_compromiso' compromiso.pk %}" data-modal-form data-eliminar-adjunto class="ms-auto">
+            {% csrf_token %}
+            <input type="hidden" name="eliminar" value="{{ evidencia.pk }}">
+            <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Enviar evidencia {{ forloop.counter }} a la papelera">×</button>
+        </form>
+        {% endif %}
     </li>
     {% empty %}
     <li class="list-group-item text-muted">Este compromiso todavía no tiene evidencias.</li>
     {% endfor %}
 </ul>
+{% if eliminada %}<p class="alert alert-success" role="status">Evidencia enviada a la papelera.</p>{% endif %}
 {% if guardadas %}<p class="alert alert-success" role="status">Archivos adjuntados: {{ guardadas }}.</p>{% endif %}
 {% if errores %}<ul class="alert alert-danger" role="alert">{% for error in errores %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
 {% if puede_subir %}
@@ -18,6 +27,7 @@
     <input type="file" class="form-control" id="archivos-compromiso" name="imagen" multiple required
            accept=".jpg,.jpeg,.png,.webp,.gif,.bmp,.tiff,.pdf,.doc,.docx">
     <div class="form-text">Hasta 10 archivos por tanda, de hasta 10 MB cada uno. Imágenes, PDF y Word.</div>
-    <button class="btn btn-primary mt-3" type="submit">Subir evidencia</button>
+    <span data-cargando-adjuntos role="status" hidden>Adjuntando archivos…</span>
 </form>
 {% endif %}
+</div>

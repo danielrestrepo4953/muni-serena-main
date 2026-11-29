@@ -8,7 +8,7 @@
                 {% include 'agenda_colectiva/_estado_revision.html' %}
                 {% if task.esta_vencido %}<span class="badge bg-danger">Vencido</span>{% endif %}
             </div>
-            <span class="badge bg-light text-dark border">Evidencias: {{ task.total_evidencias_actividad|default:0 }}</span>
+            <span class="badge bg-light text-dark border">Evidencias: <span data-total-adjuntos="{{ task.pk }}">{{ task.total_evidencias_actividad|default:0 }}</span></span>
         </div>
         <h6 class="card-title fw-bold mb-1">{{ task.vecino }}</h6>
         <p class="card-text text-muted small mb-1" title="{{ task.descripcion }}">{{ task.descripcion|truncatechars:120 }}</p>

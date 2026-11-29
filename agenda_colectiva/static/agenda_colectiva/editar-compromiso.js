@@ -30,6 +30,119 @@
             responsableSelect.addEventListener('change', filtrarItems);
             filtrarItems();
         }
+        var buscarCaso = form.querySelector('[data-caso-agenda-url]');
+        if (buscarCaso && casoSelect && territorioSelect) {
+            var resultados = form.querySelector('[data-caso-agenda-resultados]');
+            var espera;
+            var solicitud;
+            var mostrarCaso = function () {
+                buscarCaso.value = casoSelect.value ? casoSelect.selectedOptions[0].textContent.trim() : '';
+                resultados.replaceChildren();
+            };
+            casoSelect.addEventListener('change', mostrarCaso);
+            [vecinoSelect, actividadSelect, territorioSelect].forEach(function (campo) {
+                if (campo) campo.addEventListener('change', function () { queueMicrotask(mostrarCaso); });
+            });
+            mostrarCaso();
+            territorioSelect.addEventListener('change', function () {
+                if (solicitud) solicitud.abort();
+                clearTimeout(espera);
+                mostrarCaso();
+            });
+            buscarCaso.addEventListener('input', function () {
+                if (solicitud) solicitud.abort();
+                clearTimeout(espera);
+                resultados.replaceChildren();
+                var consulta = buscarCaso.value.trim();
+                var territorio = territorioSelect.value;
+                casoSelect.value = '';
+                if (!consulta || !territorio) return;
+                espera = setTimeout(async function () {
+                    solicitud = new AbortController();
+                    var control = solicitud;
+                    var url = new URL(buscarCaso.dataset.casoAgendaUrl, location.origin);
+                    url.searchParams.set('q', consulta);
+                    url.searchParams.set('territorio', territorio);
+                    try {
+                        var respuesta = await fetch(url, {signal: control.signal});
+                        if (!respuesta.ok) throw new Error();
+                        var datos = await respuesta.json();
+                        if (control.signal.aborted) return;
+                        resultados.textContent = datos.resultados.length ? '' : 'No se encontraron casos.';
+                        datos.resultados.forEach(function (caso) {
+                            var opcion = document.createElement('button');
+                            opcion.type = 'button';
+                            opcion.className = 'list-group-item list-group-item-action';
+                            opcion.textContent = caso.etiqueta;
+                            opcion.addEventListener('click', function () {
+                                var seleccion = new Option(caso.etiqueta, caso.id, true, true);
+                                Object.assign(seleccion.dataset, {
+                                    sourceVecino: caso.vecino || '', sourceName: caso.nombre,
+                                    sourcePhone: caso.telefono, sourceTerritory: caso.territorio
+                                });
+                                casoSelect.options.length = 1;
+                                casoSelect.add(seleccion);
+                                casoSelect.dispatchEvent(new Event('change', {bubbles: true}));
+                            });
+                            resultados.append(opcion);
+                        });
+                    } catch (error) {
+                        if (!control.signal.aborted) resultados.textContent = 'No se pudo buscar el caso.';
+                    }
+                }, 250);
+            });
+        }
+        var alta = form.querySelector('[data-alta-agenda-panel]');
+        if (alta && territorioSelect) {
+            var abrir = form.querySelector('[data-alta-agenda-abrir]');
+            var guardar = alta.querySelector('[data-alta-agenda-guardar]');
+            var aviso = alta.querySelector('[data-alta-agenda-error]');
+            var campos = Array.from(alta.querySelectorAll('[data-alta-campo]'));
+            var cerrar = function () {
+                alta.hidden = true;
+                campos.forEach(function (campo) { campo.value = ''; });
+                aviso.textContent = '';
+                abrir.focus();
+            };
+            abrir.addEventListener('click', function () { alta.hidden = false; campos[0].focus(); });
+            alta.querySelector('[data-alta-agenda-cancelar]').addEventListener('click', cerrar);
+            guardar.addEventListener('click', async function () {
+                if (!territorioSelect.value) {
+                    aviso.textContent = 'Selecciona primero la delegación del compromiso.';
+                    territorioSelect.focus();
+                    return;
+                }
+                var datos = new FormData();
+                campos.forEach(function (campo) { datos.append(campo.dataset.altaCampo, campo.value); });
+                datos.append('territorio', territorioSelect.value);
+                datos.append('estado', 'True');
+                datos.append('csrfmiddlewaretoken', form.querySelector('[name=csrfmiddlewaretoken]').value);
+                guardar.disabled = true;
+                try {
+                    var respuesta = await fetch(alta.dataset.url, {method: 'POST', body: datos, headers: {'X-Requested-With': 'XMLHttpRequest'}});
+                    var resultado = await respuesta.json();
+                    if (!respuesta.ok || !resultado.ok) throw new Error(resultado.mensaje || 'No se pudo registrar al vecino.');
+                    var vecino = resultado.vecino;
+                    if (String(vecino.territorio) !== territorioSelect.value) {
+                        throw new Error('El vecino quedó registrado en la delegación original.');
+                    }
+                    var opcion = new Option(vecino.label, vecino.value, true, true);
+                    Object.assign(opcion.dataset, {
+                        nombre: vecino.nombre, telefono: vecino.telefono, rut: datos.get('rut'),
+                        territorio: vecino.territorio
+                    });
+                    vecinoSelect.add(opcion);
+                    vecinoSelect.value = String(vecino.value);
+                    vecinoSelect.dispatchEvent(new Event('change', {bubbles: true}));
+                    if (buscarCaso) mostrarCaso();
+                    cerrar();
+                } catch (error) {
+                    aviso.textContent = error.message || 'No se pudo registrar al vecino.';
+                } finally {
+                    guardar.disabled = false;
+                }
+            });
+        }
         if (!form.hasAttribute('data-compromiso-edit-form')) return;
         if (!vecinoSelect || !hiddenVecino || !telefonoInput || !casoSelect || !actividadSelect) return;
 
@@ -124,6 +237,7 @@
         if (casoSelect.value) sincronizarOrigen('caso');
         else if (actividadSelect.value) sincronizarOrigen('actividad');
         else if (vecinoSelect.value && rutInput) rutInput.value = vecinoSelect.selectedOptions[0].dataset.rut || '';
+        sincronizarSelectorVecino();
     }
 
     document.querySelectorAll('form[data-compromiso-edit-form], #modalCrear form').forEach(inicializar);

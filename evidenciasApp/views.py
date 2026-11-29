@@ -189,14 +189,11 @@ def dashboard_evidencias(request):
     grupos_compromisos = []
     for clave, titulo, filtro in (
         ('pendientes', 'Pendientes', Q(revision=Compromiso.REVISION_PENDIENTE)),
-        ('aceptados', 'Aceptados', Q(revision=Compromiso.REVISION_ACEPTADA)),
-        ('rechazados', 'Rechazados', Q(revision=Compromiso.REVISION_RECHAZADA)),
+        ('aceptados', 'Aprobadas', Q(revision=Compromiso.REVISION_ACEPTADA)),
+        ('rechazados', 'Rechazadas', Q(revision=Compromiso.REVISION_RECHAZADA)),
         ('correccion', 'Correcciones solicitadas', Q(revision=Compromiso.REVISION_CORRECCION)),
-        ('historicos', 'Revisión por actividad', Q(revision_por_actividad=True)),
     ):
-        filas = compromisos.filter(filtro)
-        if clave != 'historicos':
-            filas = filas.filter(revision_por_actividad=False)
+        filas = compromisos.filter(filtro, revision_por_actividad=False)
         pagina, cantidad = paginar(request, filas, parametro=f'page_compromisos_{clave}')
         grupos_compromisos.append({'titulo': titulo, 'clave': clave, 'pagina': pagina, 'total': cantidad})
 
@@ -267,7 +264,8 @@ def _compromisos_evidencias(request):
 @require_http_methods(("GET", "POST"))
 def evidencias_compromiso(request, compromiso_id):
     puede_subir = user_has_role_permission(request.user, 'evidencias.create')
-    if not (puede_subir or user_has_role_permission(request.user, 'evidencias.view')):
+    puede_eliminar = user_has_role_permission(request.user, 'evidencias.delete')
+    if not (puede_subir or puede_eliminar or user_has_role_permission(request.user, 'evidencias.view')):
         raise PermissionDenied
 
     with transaction.atomic():
@@ -275,10 +273,25 @@ def evidencias_compromiso(request, compromiso_id):
         if request.method == 'POST':
             consulta = consulta.select_for_update()
         compromiso = get_object_or_404(consulta, pk=compromiso_id)
-        puede_subir = puede_subir and puede_gestionar_compromiso(request, compromiso) and compromiso.editable
+        editable = puede_gestionar_compromiso(request, compromiso) and compromiso.editable
+        puede_subir = puede_subir and editable
+        puede_eliminar = puede_eliminar and editable
+        eliminada = False
         errores = []
         guardadas = 0
-        if request.method == 'POST':
+        if request.method == 'POST' and 'eliminar' in request.POST:
+            if not puede_eliminar:
+                raise PermissionDenied
+            folio = request.POST['eliminar']
+            if not folio.isascii() or not folio.isdigit() or len(folio) > 18:
+                from django.http import Http404
+
+                raise Http404
+            evidencia = get_object_or_404(compromiso.evidencias, pk=folio)
+            evidencia.delete(user=request.user)
+            registrar_evento('Evidencia eliminada (recuperable)', request=request, identificador_objetivo=str(evidencia.pk))
+            eliminada = True
+        elif request.method == 'POST':
             if not puede_subir:
                 raise PermissionDenied
             archivos = request.FILES.getlist('imagen')
@@ -300,6 +313,9 @@ def evidencias_compromiso(request, compromiso_id):
                     guardadas += 1
         return render(request, 'evidenciasApp/_compromiso_evidencias.html', {
             'compromiso': compromiso, 'puede_subir': puede_subir, 'errores': errores, 'guardadas': guardadas,
+            'puede_eliminar': puede_eliminar, 'eliminada': eliminada,
+            'total_directas': compromiso.evidencias.count(),
+            'total_actividades': sum(actividad.evidencias.count() for actividad in compromiso.actividades_app.all()),
         }, status=400 if errores else 200)
 
 
