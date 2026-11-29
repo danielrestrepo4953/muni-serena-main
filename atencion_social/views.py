@@ -1,7 +1,3 @@
-import os
-import uuid
-
-from django.core.files.storage import default_storage
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -15,14 +11,12 @@ from django.views.decorators.http import require_GET, require_POST
 
 from agenda_colectiva.models import Compromiso
 from auditoriaApp.services import registrar_evento
-from evidenciasApp.models import Evidencia
 from loginApp.security import aplicar_filtro_delegacion, delegacion_activa_de, delegacion_de
 from rolCRUDApp.decorators import role_permission_required, user_has_role_permission
 from sgr_project.busqueda import filtro_rut, prefijo_rut
 from sgr_project.crypto import huella_rut, normalizar_rut
 from sgr_project.modal import eliminado_ok, es_peticion_ajax, guardado_ok, respuesta_formulario
 from sgr_project.paginacion import paginar
-from sgr_project.utils import nombre_de_usuario
 from vecinosApp.forms import VecinoForm
 from vecinosApp.models import JuntaVecinal, Vecino, VecinoRutPrefijo
 from .forms import AtencionSecuencialForm, CasoSocialForm, organizaciones_presididas_por
@@ -226,12 +220,15 @@ def vista_lista_casos(request):
     page_obj, total = paginar(request, _casos_filtrados(request, consulta))
     delegacion = delegacion_activa_de(request) or delegacion_de(request.user)
 
-    return render(request, 'atencion_social/lista_casos.html', {
+    parcial = es_peticion_ajax(request) and request.GET.get('social_fragmento') == '1'
+    plantilla = 'atencion_social/_resultados_casos.html' if parcial else 'atencion_social/lista_casos.html'
+    return render(request, plantilla, {
         'casos': page_obj.object_list,
         'page_obj': page_obj,
         'total': total,
         'form': CasoSocialForm(delegacion=delegacion),
         'q': consulta,
+        'paginacion_en_contenido': True,
     })
 
 
@@ -262,25 +259,6 @@ def vista_crear_caso(request):
     return redirect('lista_casos')
 
 
-def _guardar_adjuntos_etapa(request, etapa, form):
-    rutas = []
-    try:
-        for archivo in form.cleaned_data['evidencia_archivo']:
-            extension = os.path.splitext(archivo.name)[1].lower()
-            ruta = default_storage.save(f'evidencias/pendientes/{uuid.uuid4().hex}{extension}', archivo)
-            rutas.append(ruta)
-            etapa.evidencias.add(Evidencia.objects.create(
-                titulo=f'Atención social — {etapa.caso.nombre_vecino}',
-                responsable=nombre_de_usuario(request.user),
-                subido_por=request.user, delegacion=etapa.caso.delegacion,
-                imagen=ruta, estado=Evidencia.ESTADO_PENDIENTE,
-            ))
-    except Exception:
-        for ruta in rutas:
-            default_storage.delete(ruta)
-        raise
-
-
 @role_permission_required('social.view')
 def vista_detalle_caso(request, caso_id):
     caso = get_object_or_404(_casos_visibles(request), pk=caso_id)
@@ -294,7 +272,6 @@ def vista_detalle_caso(request, caso_id):
         and user_has_role_permission(request.user, 'agenda.create')
     )
     for etapa in etapas:
-        etapa.adjuntos = evidencias_de_etapa(etapa)
         etapa.puede_editar = puede_editar_etapa(request.user, etapa)
 
     context = {
@@ -305,6 +282,29 @@ def vista_detalle_caso(request, caso_id):
         'compromiso': Compromiso.objects.filter(caso_social=caso, etapa_social__isnull=True).first(),
     }
     return render(request, 'atencion_social/detalle_caso.html', context)
+
+
+@role_permission_required('social.view')
+@role_permission_required('evidencias.view')
+@require_GET
+def vista_evidencias_etapa(request, caso_id, etapa_id):
+    from ActividadesApp.views import actividades_visibles
+
+    caso = get_object_or_404(_casos_visibles(request), pk=caso_id)
+    etapa = get_object_or_404(caso.atenciones.all(), pk=etapa_id)
+    compromisos = aplicar_filtro_delegacion(request, etapa.compromisos.all(), 'territorio').prefetch_related(
+        'evidencias',
+    ).order_by('pk')
+    actividades = actividades_visibles(request, prefetch_evidencias=False).filter(
+        compromiso__in=compromisos, evidencias__isnull=False,
+    ).distinct().prefetch_related('evidencias')
+    por_compromiso = {}
+    for actividad in actividades:
+        por_compromiso.setdefault(actividad.compromiso_id, []).append(actividad)
+    grupos = [(compromiso, por_compromiso.get(compromiso.pk, [])) for compromiso in compromisos]
+    return render(request, 'atencion_social/_evidencias_etapa.html', {
+        'etapa': etapa, 'historicas': evidencias_de_etapa(etapa), 'grupos': grupos,
+    })
 
 
 @role_permission_required('social.edit')
@@ -354,7 +354,7 @@ def vista_agregar_atencion(request, caso_id):
     if request.method == 'POST':
         casos = casos.select_for_update()
     caso = get_object_or_404(casos, pk=caso_id)
-    form = AtencionSecuencialForm(request.POST or None, request.FILES or None)
+    form = AtencionSecuencialForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
         abrir_agenda = form.cleaned_data['ingresa_tubo']
         if abrir_agenda:
@@ -369,14 +369,12 @@ def vista_agregar_atencion(request, caso_id):
             etapa.registrado_por = request.user
             etapa.ingresa_tubo = False
             etapa.save()
-            _guardar_adjuntos_etapa(request, etapa, form)
             messages.success(request, 'Gestión social guardada en el historial.')
             return _destino_etapa(request, etapa, abrir_agenda)
 
     if es_peticion_ajax(request):
         return respuesta_formulario(request, 'partials/modal_form_body.html', {
             'form': form, 'form_action': request.path, 'button_label': 'Guardar gestión',
-            'form_enctype': 'multipart/form-data',
         })
     if request.method == 'POST':
         messages.error(request, 'Error de validación al agregar atención.')
@@ -395,7 +393,7 @@ def vista_editar_etapa(request, caso_id, etapa_id):
         raise PermissionDenied
     vinculada = etapa.compromisos.exists()
     form = AtencionSecuencialForm(
-        request.POST or None, request.FILES or None, instance=etapa, vinculada=vinculada,
+        request.POST or None, instance=etapa, vinculada=vinculada,
     )
     if request.method == 'POST' and form.is_valid():
         abrir_agenda = form.cleaned_data.get('crear_compromiso', False) if vinculada else form.cleaned_data['ingresa_tubo']
@@ -405,10 +403,13 @@ def vista_editar_etapa(request, caso_id, etapa_id):
             etapa = form.save(commit=False)
             etapa.ingresa_tubo = vinculada
             etapa.save()
-            _guardar_adjuntos_etapa(request, etapa, form)
             registrar_evento('Etapa de atención social editada', request=request, identificador_objetivo=str(etapa.pk))
             return _destino_etapa(request, etapa, abrir_agenda)
 
+    if es_peticion_ajax(request):
+        return respuesta_formulario(request, 'partials/modal_form_body.html', {
+            'form': form, 'form_action': request.path, 'button_label': 'Guardar cambios',
+        }, ok=request.method == 'GET')
     return render(request, 'atencion_social/editar_etapa.html', {
         'form': form, 'caso': caso, 'etapa': etapa,
     })

@@ -17,7 +17,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from auditoriaApp.services import registrar_evento
 from agenda_colectiva.models import Compromiso, CompromisoAvance
-from agenda_colectiva.services import ajustar_puntaje_compromiso, puede_gestionar_compromiso, validar_envio_compromiso
+from agenda_colectiva.services import ajustar_puntaje_compromiso, puede_gestionar_compromiso, tiene_evidencia_anterior, validar_envio_compromiso
 from gestorPeriodosApp.models import ProgramacionPeriodo
 from loginApp.security import aplicar_filtro_delegacion, delegacion_filtro
 from ActividadesApp.views import actividades_visibles
@@ -27,6 +27,7 @@ from rolCRUDApp.decorators import (
     user_has_capability,
     user_has_role_permission,
 )
+from sgr_project.versioning import version_coincide
 from sgr_project.modal import (
     eliminado_ok, es_peticion_ajax, guardado_ok, respuesta_formulario, url_fragmento,
 )
@@ -124,7 +125,7 @@ def dashboard_evidencias(request):
     consulta = request.GET.get('q', '').strip()
     actividades = actividades_visibles(request, prefetch_evidencias=False).prefetch_related(
         Prefetch('evidencias', queryset=EvidenciaActividad.objects.order_by('subido_en')),
-    )
+    ).filter(compromiso_revision_directa__isnull=True)
     if consulta:
         actividades = actividades.filter(
             Q(descripcion__icontains=consulta)
@@ -291,9 +292,13 @@ def evidencias_compromiso(request, compromiso_id):
 
                 raise Http404
             evidencia = get_object_or_404(compromiso.evidencias, pk=folio)
-            evidencia.delete(user=request.user)
-            registrar_evento('Evidencia eliminada (recuperable)', request=request, identificador_objetivo=str(evidencia.pk))
-            eliminada = True
+            if (compromiso.estado == Compromiso.ESTADO_REALIZADO
+                    and compromiso.evidencias.count() == 1 and not tiene_evidencia_anterior(compromiso)):
+                errores.append('Un compromiso realizado debe conservar al menos una evidencia.')
+            else:
+                evidencia.delete(user=request.user)
+                registrar_evento('Evidencia eliminada (recuperable)', request=request, identificador_objetivo=str(evidencia.pk))
+                eliminada = True
         elif request.method == 'POST':
             if not puede_subir:
                 raise PermissionDenied
@@ -314,16 +319,21 @@ def evidencias_compromiso(request, compromiso_id):
                     )
                     registrar_evento('Evidencia cargada', request=request, identificador_objetivo=str(evidencia.pk))
                     guardadas += 1
+        if eliminada or guardadas:
+            Compromiso.objects.filter(pk=compromiso.pk).update(version=F('version') + 1)
         actividades = []
         if user_has_role_permission(request.user, 'evidencias.view'):
             actividades = list(actividades_visibles(request, prefetch_evidencias=False).filter(
                 compromiso=compromiso, evidencias__isnull=False,
             ).distinct().prefetch_related('evidencias'))
+        total_directas = compromiso.evidencias.count()
+        protege_ultima = (compromiso.estado == Compromiso.ESTADO_REALIZADO
+                          and total_directas == 1 and not tiene_evidencia_anterior(compromiso))
         return render(request, 'evidenciasApp/_compromiso_evidencias.html', {
             'actividades_con_adjuntos': actividades,
             'compromiso': compromiso, 'puede_subir': puede_subir, 'errores': errores, 'guardadas': guardadas,
-            'puede_eliminar': puede_eliminar, 'eliminada': eliminada,
-            'total_directas': compromiso.evidencias.count(),
+            'puede_eliminar': puede_eliminar and not protege_ultima, 'eliminada': eliminada,
+            'protege_ultima': puede_eliminar and protege_ultima, 'total_directas': total_directas,
             'total_actividades': sum(actividad.evidencias.count() for actividad in compromiso.actividades_app.all()),
         }, status=400 if errores else 200)
 
@@ -348,12 +358,13 @@ def verificar_compromiso(request, compromiso_id):
         raise PermissionDenied
 
     class RevisionForm(forms.Form):
+        version = forms.IntegerField(required=False, widget=forms.HiddenInput)
         estado = forms.ChoiceField(label='Decisión', choices=Compromiso.DECISIONES_REVISION,
                                    widget=forms.Select(attrs={'class': 'form-select'}))
         comentario = forms.CharField(label='Comentario', required=False, max_length=2000,
                                      widget=forms.Textarea(attrs={'class': 'form-control', 'rows': 4}))
 
-    form = RevisionForm(request.POST if request.method == 'POST' else None)
+    form = RevisionForm(request.POST if request.method == 'POST' else None, initial={'version': compromiso.version})
     if request.method == 'GET' and compromiso.item_id is None:
         form.fields['estado'].choices = [
             opcion for opcion in Compromiso.DECISIONES_REVISION if opcion[0] != Compromiso.REVISION_ACEPTADA
@@ -363,7 +374,9 @@ def verificar_compromiso(request, compromiso_id):
         estado = form.cleaned_data['estado']
         comentario = form.cleaned_data['comentario']
         hoy = timezone.localdate()
-        if (
+        if not version_coincide(compromiso, form.cleaned_data['version']):
+            form.add_error(None, 'El compromiso o sus evidencias cambiaron. Vuelve a abrir la revisión.')
+        elif (
             programacion is None or compromiso.programacion_id != programacion.pk
             or programacion.estado != ProgramacionPeriodo.ESTADO_ACTIVO
             or programacion.inicio_real is None
@@ -378,11 +391,13 @@ def verificar_compromiso(request, compromiso_id):
             except ValidationError as exc:
                 form.add_error(None, exc)
         if not form.errors:
-            ajustar_puntaje_compromiso(
-                compromiso, int(estado == Compromiso.REVISION_ACEPTADA) - int(compromiso.revision == Compromiso.REVISION_ACEPTADA),
-            )
+            avance_anterior = bool(compromiso.actividad_revision_anterior_id and
+                                    compromiso.actividad_revision_anterior.avance_aplicado)
+            aplicar_avance = estado == Compromiso.REVISION_ACEPTADA and not avance_anterior
+            ajustar_puntaje_compromiso(compromiso, int(aplicar_avance) - int(compromiso.avance_por_revision_directa))
             Compromiso.objects.filter(pk=compromiso.pk).update(
                 revision=estado, comentario_revision=comentario, verificador=request.user,
+                avance_revision_convertida=bool(compromiso.actividad_revision_anterior_id and aplicar_avance),
                 verificado_en=timezone.now(), version=F('version') + 1,
             )
             CompromisoAvance.objects.create(
@@ -427,6 +442,8 @@ def subir_evidencia(request):
                 imagen=_guardar_archivo_evidencia(imagen),
                 estado=Evidencia.ESTADO_PENDIENTE,
             )
+            if compromiso:
+                Compromiso.objects.filter(pk=compromiso.pk).update(version=F('version') + 1)
             registrar_evento('Evidencia cargada', request=request, identificador_objetivo=str(evidencia.pk))
             messages.success(request, f'Evidencia "{evidencia.titulo}" cargada correctamente.')
             if volver == 'agenda':

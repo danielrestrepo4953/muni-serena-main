@@ -4,7 +4,6 @@ from django.forms import HiddenInput
 from django.urls import reverse
 
 from catalogosApp.models import SubAtencion, TipoAtencion
-from evidenciasApp.forms import validar_adjunto_compromiso
 from sgr_project.crypto import indice_ciego, normalizar_rut
 from sgr_project.forms import SgrModelForm
 from sgr_project.validators import validar_nombre
@@ -242,29 +241,6 @@ class SubtipoAtencionField(forms.ModelChoiceField):
         return f'{obj.tipo_atencion.nombre} — {obj.nombre}'
 
 
-class SelectorEvidencias(forms.ClearableFileInput):
-    allow_multiple_selected = True
-
-
-class EvidenciasGestionField(forms.FileField):
-    def __init__(self):
-        super().__init__(
-            label='Adjuntar evidencias', required=False,
-            widget=SelectorEvidencias(attrs={'class': 'form-control', 'accept': 'image/*,.pdf,.doc,.docx'}),
-            help_text='Hasta 10 imágenes o archivos PDF, DOC o DOCX de 10 MB cada uno.',
-        )
-
-    def clean(self, data, initial=None):
-        archivos = data if isinstance(data, list) else [data] if data else []
-        if len(archivos) > 10:
-            raise forms.ValidationError('Puedes adjuntar hasta 10 archivos por tanda.')
-        limpiar_archivo = super().clean
-        archivos = [limpiar_archivo(archivo, initial) for archivo in archivos]
-        for archivo in archivos:
-            validar_adjunto_compromiso(archivo)
-        return archivos
-
-
 class AtencionSecuencialForm(SgrModelForm):
     textos_coherentes = ('servicio',)
     crear_compromiso = forms.BooleanField(label='Crear otro compromiso', required=False,
@@ -276,8 +252,6 @@ class AtencionSecuencialForm(SgrModelForm):
         required=False,
         widget=SubtipoAtencionSelect(attrs={'class': 'form-select'}),
     )
-    evidencia_archivo = EvidenciasGestionField()
-
     class Meta:
         model = AtencionCaso
         fields = [

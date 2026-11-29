@@ -22,7 +22,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from agenda_colectiva.models import Compromiso
-from agenda_colectiva.services import puede_gestionar_compromiso
+from agenda_colectiva.services import filtrar_revision_vigente, puede_gestionar_compromiso
 from atencion_social.models import CasoSocial
 from auditoriaApp.services import registrar_evento
 from evidenciasApp.forms import EvidenciaUploadForm
@@ -418,7 +418,7 @@ def api_tubo(request):
         .select_related('responsable', 'territorio', 'trimestre')
         .prefetch_related('evidencias', 'actividades_app__evidencias')
     )
-    queryset = aplicar_filtro_delegacion(request, queryset, 'territorio')
+    queryset = filtrar_revision_vigente(aplicar_filtro_delegacion(request, queryset, 'territorio'))
 
     estado = request.GET.get('estado', '').strip()
     if estado in dict(Compromiso.ESTADOS):

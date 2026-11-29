@@ -89,12 +89,25 @@ def programaciones_vigentes_compromisos():
     )
 
 
+def filtrar_revision_vigente(queryset):
+    from django.db.models import Q
+
+    return queryset.filter(
+        Q(revision_por_actividad=False) | Q(programacion__in=programaciones_vigentes_compromisos()),
+    )
+
+
 def items_compromiso():
     from ficha_desempeno.models import ItemDesempeno
 
     return ItemDesempeno.objects.filter(
         estado=True, programacion__in=programaciones_vigentes_compromisos(),
     ).select_related('funcionario', 'programacion')
+
+
+def tiene_evidencia_anterior(compromiso):
+    return bool(compromiso.actividad_revision_anterior_id and
+                compromiso.actividad_revision_anterior.evidencias.exists())
 
 
 def validar_envio_compromiso(compromiso):
@@ -108,7 +121,7 @@ def validar_envio_compromiso(compromiso):
         raise ValidationError('Asigna un ítem vigente a la ficha del responsable en la delegación del compromiso.')
     if compromiso.programacion_id and compromiso.item.programacion_id != compromiso.programacion_id:
         raise ValidationError('El ítem debe corresponder al período del compromiso.')
-    if not compromiso.evidencias.exists():
+    if not compromiso.evidencias.exists() and not tiene_evidencia_anterior(compromiso):
         raise ValidationError('Adjunta al menos una evidencia antes de enviar el compromiso a revisión.')
 
 
@@ -181,6 +194,8 @@ def ajustar_puntaje_compromiso(compromiso, cantidad):
     from django.db.models import F
     from ficha_desempeno.models import Funcionario, ItemDesempeno
 
+    if compromiso.actividad_revision_anterior_id and compromiso.actividad_revision_anterior.avance_aplicado:
+        return
     if compromiso.item_id is not None and cantidad:
         items = ItemDesempeno.objects.filter(pk=compromiso.item_id)
         funcionarios = Funcionario.objects.filter(pk=compromiso.item.funcionario_id)

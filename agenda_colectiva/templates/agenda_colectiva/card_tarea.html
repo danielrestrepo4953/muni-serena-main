@@ -26,7 +26,28 @@
                 <div><strong>Ítem:</strong> {{ task.item.nombre|default:'Sin asignar' }}</div>
                 {% if task.comentario_revision %}<div><strong>Comentario del verificador:</strong> {{ task.comentario_revision|linebreaksbr }}</div>{% endif %}
                 {% if task.area_apoyo %}<div><strong>Área de apoyo:</strong> {{ task.area_apoyo.nombre }}</div>{% endif %}
-                {% if task.caso_social %}<div><strong>Origen:</strong> Caso social #{{ task.caso_social.pk }} — {{ task.caso_social.nombre_vecino }}</div>{% endif %}
+                {% if task.actividad_origen or task.actividades_app.all %}
+                <div><strong>Actividad:</strong>
+                    {% if task.actividad_origen %}
+                        {% if 'view' in nav_actions.evidencias %}<a href="{% url 'ver_evidencias_actividad' task.actividad_origen_id %}">ACT-{{ task.actividad_origen_id }}</a>{% else %}ACT-{{ task.actividad_origen_id }}{% endif %}
+                    {% endif %}
+                    {% for actividad in task.actividades_app.all %}
+                        {% if actividad.pk != task.actividad_origen_id %}
+                            {% if 'view' in nav_actions.evidencias %}<a href="{% url 'ver_evidencias_actividad' actividad.pk %}">ACT-{{ actividad.pk }}</a>{% else %}ACT-{{ actividad.pk }}{% endif %}
+                        {% endif %}
+                    {% endfor %}
+                </div>
+                {% endif %}
+                {% if task.caso_social %}
+                <div><strong>Caso social:</strong>
+                    {% if 'view' in nav_actions.social %}<a href="{% url 'detalle_caso' task.caso_social_id %}">Caso #{{ task.caso_social_id }}</a>{% else %}Caso #{{ task.caso_social_id }}{% endif %}
+                </div>
+                {% endif %}
+                {% if task.etapa_social %}
+                <div><strong>Gestión social:</strong>
+                    {% if 'view' in nav_actions.social and task.caso_social_id %}<a href="{% url 'detalle_caso' task.caso_social_id %}#gestion-{{ task.etapa_social_id }}">Etapa {{ task.etapa_social.etapa }}</a>{% else %}Etapa {{ task.etapa_social.etapa }}{% endif %}
+                </div>
+                {% endif %}
                 <div class="text-danger"><strong>Límite:</strong> {{ task.fecha_compromiso }}</div>
                 {% include 'agenda_colectiva/_avances.html' with avances=task.avances.all %}
                 {% if 'view' in nav_actions.evidencias or 'create' in nav_actions.evidencias %}

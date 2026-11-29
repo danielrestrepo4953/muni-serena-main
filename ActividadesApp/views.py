@@ -1,3 +1,4 @@
+from django.core.exceptions import PermissionDenied
 from django import forms
 from django.contrib import messages
 from django.db import transaction
@@ -227,9 +228,15 @@ def crear_actividad(request):
     return render(request, 'ActividadesApp/crear.html', {'form': form})
 
 
+def _exigir_actividad_independiente(actividad):
+    if hasattr(actividad, 'compromiso_revision_directa'):
+        raise PermissionDenied('La revisión de esta actividad se gestiona desde su compromiso.')
+
+
 @role_permission_required('actividades.edit')
 def editar_actividad(request, actividad_id):
     actividad = get_object_or_404(actividades_visibles(request), pk=actividad_id)
+    _exigir_actividad_independiente(actividad)
     redireccion = redirigir_a_modal(
         request, 'actividades_app_lista', f'Editar actividad ACT-{actividad.pk}',
     )
@@ -266,6 +273,7 @@ def verificar_actividad(request, actividad_id):
         actividades_visibles(request).select_related('item__programacion'),
         pk=actividad_id,
     )
+    _exigir_actividad_independiente(actividad)
 
     if request.method == 'POST':
         form = VerificacionActividadForm(request.POST)
@@ -276,6 +284,7 @@ def verificar_actividad(request, actividad_id):
                 actividad = Actividad.objects.select_for_update().select_related(
                     'funcionario__delegacion', 'item__programacion', 'item__item_meta__periodo',
                 ).get(pk=actividad.pk)
+                _exigir_actividad_independiente(actividad)
                 if actividad.item_id is not None and actividad.item.programacion_id:
                     from gestorPeriodosApp.models import ProgramacionPeriodo
 
@@ -398,6 +407,7 @@ def verificar_actividad(request, actividad_id):
 def cerrar_actividad(request, actividad_id):
     """Cierra una actividad sin aplicar avance; se usa desde la agenda de compromisos."""
     actividad = get_object_or_404(actividades_visibles(request), pk=actividad_id)
+    _exigir_actividad_independiente(actividad)
     es_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
     if actividad.estado == Actividad.ESTADO_CERRADA:
         mensaje = f'La actividad ACT-{actividad.pk} ya estaba cerrada.'
@@ -436,6 +446,7 @@ def cerrar_actividad(request, actividad_id):
 @require_POST
 def eliminar_actividad(request, actividad_id):
     actividad = get_object_or_404(_actividades_visibles(request), pk=actividad_id)
+    _exigir_actividad_independiente(actividad)
     if actividad.estado == Actividad.ESTADO_APROBADA and not es_vision_global(request.user):
         messages.error(request, 'Solo un administrador puede eliminar una actividad aprobada.')
         return redirect('actividades_app_lista')

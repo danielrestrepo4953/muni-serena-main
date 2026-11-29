@@ -6,7 +6,7 @@
     <span class="text-muted small">Total de resultados: {{ total|default:page_obj.paginator.count }}</span>
     <form method="get" class="d-flex align-items-center gap-2 mb-0" role="search">
         {% for clave, valores in request.GET.lists %}
-            {% if clave != parametro and clave != parametro_por_pagina %}
+            {% if clave != parametro and clave != parametro_por_pagina and clave != 'social_fragmento' %}
                 {% for valor in valores %}<input type="hidden" name="{{ clave }}" value="{{ valor }}">{% endfor %}
             {% endif %}
         {% endfor %}

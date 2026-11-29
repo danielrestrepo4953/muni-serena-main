@@ -162,6 +162,8 @@
         var input = form.querySelector('input[name="q"]');
         if (!input) return;
         var agenda = form.dataset.smartTarget === '#agenda-resultados';
+        var social = form.dataset.smartTarget === '#social-resultados';
+        var parcial = agenda || social;
         var url = destinoURL || urlDeFormulario(form);
         if (agenda && !destinoURL) {
             var actualURL = new URL(location.href);
@@ -175,13 +177,14 @@
         }
         var peticionURL = new URL(url, location.origin);
         if (agenda) peticionURL.searchParams.set('agenda_fragmento', '1');
+        if (social) peticionURL.searchParams.set('social_fragmento', '1');
         var anterior = solicitudes.get(form);
         if (anterior) anterior.abort();
         var controlador = new AbortController();
         solicitudes.set(form, controlador);
         form.setAttribute('aria-busy', 'true');
         estadoBusqueda(form, 'Buscando…');
-        if (!agenda && window.sgrEsqueleto) window.sgrEsqueleto.mostrar();
+        if (!parcial && window.sgrEsqueleto) window.sgrEsqueleto.mostrar();
 
         fetch(peticionURL, {
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
@@ -199,14 +202,14 @@
                 var nuevo = new DOMParser().parseFromString(html, 'text/html');
                 var nuevoContenedor = nuevo.getElementById(CONTENEDOR);
                 var actual = contenedor();
-                if (!agenda && (!nuevoContenedor || !actual)) {
+                if (!parcial && (!nuevoContenedor || !actual)) {
                     window.location.assign(url);
                     return;
                 }
                 if (form.dataset.smartTarget) {
                     var destino = document.querySelector(form.dataset.smartTarget);
                     var origen = nuevo.querySelector(form.dataset.smartTarget);
-                    if (!destino || !origen) throw new Error('No se pudo actualizar la agenda.');
+                    if (!destino || !origen) throw new Error('No se pudieron actualizar los resultados.');
                     destino.innerHTML = origen.innerHTML;
                 } else if (!reemplazarResultados(form, nuevoContenedor)) {
                     actual.innerHTML = nuevoContenedor.innerHTML;
@@ -214,7 +217,7 @@
                 if (historial === 'push') history.pushState({sgrContenido: true}, '', url);
                 else if (historial !== 'none') history.replaceState({sgrContenido: true}, '', url);
                 document.dispatchEvent(new CustomEvent('sgr:contenido-cargado'));
-                if (!agenda) devolverFoco(input.id);
+                if (!parcial) devolverFoco(input.id);
                 estadoBusqueda(form, '');
             })
             .catch(function (error) {
@@ -224,7 +227,7 @@
             .finally(function () {
                 if (solicitudes.get(form) !== controlador) return;
                 form.removeAttribute('aria-busy');
-                if (!agenda && window.sgrEsqueleto) window.sgrEsqueleto.ocultar();
+                if (!parcial && window.sgrEsqueleto) window.sgrEsqueleto.ocultar();
             });
     }
 
@@ -289,6 +292,16 @@
             cargarResultados(agenda, urlDeFormulario(select.form), 'push');
             return;
         }
+        var social = document.querySelector('form[data-smart-target="#social-resultados"]');
+        if (social && select.closest('#social-resultados')) {
+            var urlSocial = new URL(urlDeFormulario(select.form));
+            var consultaSocial = social.querySelector('[name=q]').value.trim();
+            if (consultaSocial) urlSocial.searchParams.set('q', consultaSocial);
+            else urlSocial.searchParams.delete('q');
+            window.clearTimeout(temporizadores.get(social));
+            cargarResultados(social, urlSocial.href, 'push');
+            return;
+        }
         // El paginador envía con form.submit(), que no dispara el evento submit.
         cargar(urlDeFormulario(select.form), null);
     });
@@ -308,6 +321,19 @@
             window.clearTimeout(temporizadores.get(agenda));
             evento.preventDefault();
             cargarResultados(agenda, destino.href, 'push');
+            return;
+        }
+        var paginacionSocial = objetivo.closest('#social-resultados nav.sgr-paginador a');
+        var social = document.querySelector('form[data-smart-target="#social-resultados"]');
+        if (social && paginacionSocial && !paginacionSocial.target && !evento.ctrlKey && !evento.metaKey) {
+            evento.preventDefault();
+            var destinoSocial = new URL(paginacionSocial.href);
+            destinoSocial.searchParams.delete('social_fragmento');
+            var consultaSocial = social.querySelector('[name=q]').value.trim();
+            if (consultaSocial) destinoSocial.searchParams.set('q', consultaSocial);
+            else destinoSocial.searchParams.delete('q');
+            window.clearTimeout(temporizadores.get(social));
+            cargarResultados(social, destinoSocial.href, 'push');
             return;
         }
         var enlace = objetivo.closest('#sgr-contenido a.sgr-chip, #sgr-contenido nav.sgr-paginador a');
@@ -330,6 +356,12 @@
         if (agenda && window.location.pathname === '/agenda/kanban/') {
             agenda.querySelector('[name=q]').value = new URL(location.href).searchParams.get('q') || '';
             cargarResultados(agenda, location.href, 'none');
+            return;
+        }
+        var social = document.querySelector('form[data-smart-target="#social-resultados"]');
+        if (social && new URL(social.action).pathname === location.pathname) {
+            social.querySelector('[name=q]').value = new URL(location.href).searchParams.get('q') || '';
+            cargarResultados(social, location.href, 'none');
         } else if (contenedor()) cargar(window.location.href, null, false);
     });
 

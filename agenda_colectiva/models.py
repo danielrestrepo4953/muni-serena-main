@@ -137,6 +137,11 @@ class Compromiso(VersionedModel, SoftDeleteModel):
                                    null=True, blank=True, related_name='compromisos_verificados')
     verificado_en = models.DateTimeField(null=True, blank=True)
     revision_por_actividad = models.BooleanField(default=False)
+    avance_revision_convertida = models.BooleanField(default=False, editable=False)
+    actividad_revision_anterior = models.OneToOneField(
+        'ActividadesApp.Actividad', on_delete=models.PROTECT, null=True, blank=True,
+        editable=False, related_name='compromiso_revision_directa',
+    )
     creado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -195,9 +200,7 @@ class Compromiso(VersionedModel, SoftDeleteModel):
     @property
     def editable(self):
         return not self.es_historico and (
-            self.revision == self.REVISION_CORRECCION or (
-                self.revision == self.REVISION_PENDIENTE and self.estado != self.ESTADO_REALIZADO
-            )
+            self.revision in (self.REVISION_PENDIENTE, self.REVISION_CORRECCION)
         )
 
     @property
@@ -205,6 +208,12 @@ class Compromiso(VersionedModel, SoftDeleteModel):
         return self.estado == self.ESTADO_REALIZADO and self.revision == self.REVISION_PENDIENTE and (
             self.item_id is None and not self.es_historico and not self.revision_por_actividad
         )
+
+    @property
+    def avance_por_revision_directa(self):
+        if self.actividad_revision_anterior_id:
+            return self.avance_revision_convertida
+        return self.revision == self.REVISION_ACEPTADA
 
     @property
     def estados_disponibles(self):

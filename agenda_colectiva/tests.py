@@ -733,6 +733,50 @@ class RevisionCompromisoTests(TestCase):
         )
         return compromiso, item
 
+    def test_conversion_de_revision_por_actividad_preserva_avance_y_decision(self):
+        from importlib import import_module
+        from types import SimpleNamespace
+        from django.apps import apps
+        from django.db import connection
+
+        compromiso, item = self._compromiso_en_revision()
+        compromiso.revision_por_actividad = True
+        compromiso.estado = Compromiso.ESTADO_REALIZADO
+        compromiso.save()
+        actividad = self._crear_actividad_compromiso(compromiso, f'Compromiso {compromiso.pk}: Gestión')
+        Actividad.objects.filter(pk=actividad.pk).update(
+            item=item, estado=Actividad.ESTADO_APROBADA, avance_aplicado=True,
+            observacion_verificacion='Validación original', verificador=self.usuario,
+        )
+        ItemDesempeno.objects.filter(pk=item.pk).update(avance=1)
+        self._agregar_evidencia(actividad, 'archivo-historico.pdf')
+        migracion = import_module('agenda_colectiva.migrations.0021_revision_directa_vigente')
+        migracion.convertir_revision_vigente(apps, SimpleNamespace(connection=connection))
+        compromiso.refresh_from_db()
+        self.assertFalse(compromiso.revision_por_actividad)
+        self.assertEqual(compromiso.revision, Compromiso.REVISION_ACEPTADA)
+        self.assertEqual(compromiso.comentario_revision, 'Validación original')
+        self.assertEqual(compromiso.item, item)
+        self.assertEqual(compromiso.actividad_revision_anterior, actividad)
+        verificacion = reverse('verificar_compromiso', args=[compromiso.pk])
+        respuesta = self.client.post(verificacion, {'estado': Compromiso.REVISION_ACEPTADA},
+                                     secure=True, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(respuesta.status_code, 200)
+        item.refresh_from_db()
+        self.assertEqual(item.avance, 1)
+
+    def test_tablero_oculta_revision_por_actividad_sin_periodo_vigente(self):
+        vigente, _ = self._compromiso_en_revision()
+        Compromiso.objects.filter(pk=vigente.pk).update(revision_por_actividad=True)
+        fuera = Compromiso.objects.create(
+            descripcion='Registro anterior que no debe aparecer', territorio=self.delegacion,
+            vecino='Vecino anterior', fecha_compromiso=timezone.localdate(), revision_por_actividad=True,
+        )
+        Compromiso.objects.filter(pk=fuera.pk).update(programacion=None)
+        respuesta = self.client.get(reverse('tubo_tablero'), secure=True)
+        self.assertContains(respuesta, vigente.descripcion)
+        self.assertNotContains(respuesta, fuera.descripcion)
+
     def test_realizado_exige_item_y_evidencia_y_no_crea_actividad(self):
         compromiso, item = self._compromiso_en_revision()
         cambio = reverse('cambiar_estado', args=[compromiso.pk])
@@ -842,14 +886,17 @@ class RevisionCompromisoTests(TestCase):
         url = reverse('evidencias_compromiso', args=[compromiso.pk])
         compromiso.estado = Compromiso.ESTADO_REALIZADO
         compromiso.save()
-        self.assertEqual(self.client.post(url, {'eliminar': evidencia.pk}, secure=True).status_code, 403)
-        compromiso.revision = Compromiso.REVISION_CORRECCION
-        compromiso.save()
+        self.assertContains(self.client.post(url, {'eliminar': evidencia.pk}, secure=True),
+                            'debe conservar al menos una evidencia', status_code=400)
+        Evidencia.objects.create(titulo='Respaldo', delegacion=self.delegacion, compromiso=compromiso)
         respuesta = self.client.post(url, {'eliminar': evidencia.pk}, secure=True)
         self.assertContains(respuesta, 'Evidencia enviada a la papelera.')
-        self.assertContains(respuesta, 'data-directas="0"')
+        self.assertContains(respuesta, 'data-directas="1"')
         self.assertFalse(Evidencia.objects.filter(pk=evidencia.pk).exists())
         self.assertTrue(Evidencia.all_objects.filter(pk=evidencia.pk).exists())
+        compromiso.revision = Compromiso.REVISION_ACEPTADA
+        compromiso.save()
+        self.assertEqual(self.client.post(url, {'eliminar': compromiso.evidencias.get().pk}, secure=True).status_code, 403)
 
     def test_tanda_guarda_validos_y_mantiene_formulario_abierto(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
@@ -912,12 +959,16 @@ class RevisionCompromisoTests(TestCase):
             nombre='Informe diferente', funcionario=self.funcionario, programacion=nuevo,
         )
         respuesta = self.client.post(reverse('editar_compromiso', args=[pendiente.pk]), {
-            'item': nuevo_item.pk, 'descripcion': 'Cambio no permitido',
+            'item': nuevo_item.pk, 'descripcion': 'Descripción actualizada',
+            'responsable': pendiente.responsable_id, 'territorio': pendiente.territorio_id,
+            'vecino': pendiente.vecino, 'telefono': pendiente.telefono,
+            'fecha_compromiso': pendiente.fecha_compromiso.isoformat(),
+            'version': pendiente.version,
         }, **ajax)
         self.assertEqual(respuesta.status_code, 200)
         pendiente.refresh_from_db()
         self.assertEqual(pendiente.item, nuevo_item)
-        self.assertEqual(pendiente.descripcion, compromiso.descripcion)
+        self.assertEqual(pendiente.descripcion, 'Descripción actualizada')
         self.assertEqual(self.client.post(verificar, {'estado': Compromiso.REVISION_ACEPTADA}, **ajax).status_code, 200)
         nuevo_item.refresh_from_db()
         self.assertEqual(nuevo_item.avance, 1)

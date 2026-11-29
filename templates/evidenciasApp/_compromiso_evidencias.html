@@ -26,6 +26,7 @@
     {% endfor %}
 </ul>
 {% endif %}
+{% if protege_ultima %}<p class="form-text">Un compromiso realizado debe conservar al menos una evidencia.</p>{% endif %}
 {% if eliminada %}<p class="alert alert-success" role="status">Evidencia enviada a la papelera.</p>{% endif %}
 {% if guardadas %}<p class="alert alert-success" role="status">Archivos adjuntados: {{ guardadas }}.</p>{% endif %}
 {% if errores %}<ul class="alert alert-danger" role="alert">{% for error in errores %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}

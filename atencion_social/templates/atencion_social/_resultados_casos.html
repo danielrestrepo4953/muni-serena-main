@@ -1,0 +1,49 @@
+<div id="social-resultados">
+{% if page_obj %}{% include 'partials/paginacion.html' with paginador_ubicacion='inicio' %}{% endif %}
+<div class="row">
+    <div class="col-12">
+        <div class="table-responsive">
+            <table class="table table-striped table-hover">
+                <thead class="table-dark">
+                    <tr>
+                        <th>Folio</th>
+                        <th>RUT</th>
+                        <th>Nombre Beneficiario</th>
+                        <th>Dirección de Contacto</th>
+                        <th>Atenciones Registradas</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for caso in casos %}
+                    <tr data-row>
+                        <td>#{{ caso.pk }}</td>
+                        <td><strong>{{ caso.rut_vecino }}</strong></td>
+                        <td>{{ caso.nombre_vecino }}</td>
+                        <td>{{ caso.direccion }}</td>
+                        <td>
+                            <span class="badge {% if caso.total_atenciones == 3 %}bg-danger{% else %}bg-info{% endif %}">
+                                {{ caso.total_atenciones }} / 3 Etapas
+                            </span>
+                        </td>
+                        <td>
+                            <a href="{% url 'detalle_caso' caso.id %}" class="btn btn-sm btn-outline-dark" title="Ver historial" aria-label="Ver historial"><i class="bi bi-eye" aria-hidden="true"></i></a>
+                            {% if 'edit' in nav_actions.social %}<button type="button" data-modal-url="{% url 'editar_caso' caso.id %}" data-modal-title="Editar caso social" class="btn btn-sm btn-outline-primary" title="Editar" aria-label="Editar"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>{% endif %}
+                            {% if 'delete' in nav_actions.social %}<form action="{% url 'eliminar_caso' caso.id %}" method="post" class="d-inline" data-confirm="¿Desea eliminar el historial de este beneficiario?" data-ajax-delete>
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-danger" title="Eliminar" aria-label="Eliminar"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                            </form>{% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="6" class="text-center text-muted py-4">No hay casos sociales registrados.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% if page_obj %}{% include 'partials/paginacion.html' with paginador_ubicacion='fin' %}{% endif %}
+</div>

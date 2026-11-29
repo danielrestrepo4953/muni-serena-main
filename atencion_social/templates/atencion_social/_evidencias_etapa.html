@@ -1,0 +1,33 @@
+{% if historicas %}
+<section class="mb-3">
+    <h3 class="h6">Adjuntos históricos de la gestión</h3>
+    <ul>
+        {% for evidencia in historicas %}
+        <li><a href="{{ evidencia.imagen_url }}" target="_blank" rel="noopener">{{ evidencia.titulo }}</a></li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
+{% for compromiso, actividades in grupos %}
+<section class="card mb-3">
+    <div class="card-body">
+        <h3 class="h6">COMP-{{ compromiso.pk }} · {{ compromiso.descripcion }}</h3>
+        {% if compromiso.evidencias.all or actividades %}
+        <ul class="mb-0">
+            {% for evidencia in compromiso.evidencias.all %}
+            <li><a href="{{ evidencia.imagen_url }}" target="_blank" rel="noopener">{{ evidencia.titulo }} · Evidencia {{ forloop.counter }}</a></li>
+            {% endfor %}
+            {% for actividad in actividades %}
+                {% for evidencia in actividad.evidencias.all %}
+                <li><a href="{{ evidencia.archivo.url }}" target="_blank" rel="noopener">ACT-{{ actividad.pk }} · Evidencia {{ forloop.counter }}</a></li>
+                {% endfor %}
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-muted mb-0">Este compromiso todavía no tiene evidencias.</p>
+        {% endif %}
+    </div>
+</section>
+{% empty %}
+<p class="text-muted">No hay compromisos asociados disponibles.</p>
+{% endfor %}

@@ -27,12 +27,12 @@ from loginApp.security import (
 )
 from rolCRUDApp.decorators import capability_required, role_permission_required, user_has_role_permission
 from sgr_project.modal import (
-    eliminado_ok, es_peticion_ajax, guardado_ok, respuesta_formulario,
+    eliminado_ok, es_peticion_ajax, respuesta_formulario,
 )
 from sgr_project.paginacion import paginar
 from .forms import CompromisoForm, etiqueta_gestion
 from .models import Compromiso, CompromisoAvance
-from .services import (ajustar_puntaje_compromiso, delegaciones_gestion_compromiso,
+from .services import (ajustar_puntaje_compromiso, delegaciones_gestion_compromiso, filtrar_revision_vigente,
                        items_compromiso, puede_gestionar_compromiso,
                        programaciones_vigentes_compromisos, validar_envio_compromiso)
 from django.views.decorators.http import require_GET, require_POST
@@ -46,13 +46,17 @@ DIAS_PROXIMO_VENCIMIENTO = 7
 def _compromisos_visibles(request):
     """Delegado: solo los compromisos de su delegación activa. Alcalde/admin: todos."""
     queryset = Compromiso.objects.select_related(
-        'responsable', 'territorio', 'area_apoyo', 'caso_social', 'unidad', 'item', 'programacion', 'vecino_padron',
+        'responsable', 'territorio', 'area_apoyo', 'caso_social', 'unidad', 'item', 'programacion', 'vecino_padron', 'actividad_origen', 'etapa_social',
     ).prefetch_related('avances__usuario', 'evidencias', 'actividades_app__evidencias')
     if user_has_role_permission(request.user, 'agenda.manage_all'):
         return queryset
     if user_has_role_permission(request.user, 'agenda.manage_delegation'):
         return queryset.filter(territorio_id__in=delegaciones_gestion_compromiso(request))
     return aplicar_filtro_delegacion(request, queryset, 'territorio')
+
+
+def _compromisos_del_tablero(request):
+    return filtrar_revision_vigente(_compromisos_visibles(request))
 
 
 def _consulta_folio(consulta):
@@ -209,7 +213,7 @@ def _contexto_tubo(request, form=None, caso_origen=None, etapa_origen=None):
     consulta = request.GET.get('q', '').strip()
     vision_global = es_vision_global(request.user) or user_has_role_permission(request.user, 'agenda.manage_all')
     delegacion = None if vision_global else delegacion_filtro(request)
-    compromisos = list(_compromisos_visibles(request))
+    compromisos = list(_compromisos_del_tablero(request))
     for compromiso in compromisos:
         compromiso.puede_gestionar = puede_gestionar_compromiso(request, compromiso)
         compromiso.total_evidencias_actividad = (
@@ -433,7 +437,7 @@ def vista_calendario_agenda(request):
         anio, mes = hoy.year, hoy.month
 
     compromisos = list(
-        _compromisos_visibles(request).filter(
+        _compromisos_del_tablero(request).filter(
             fecha_compromiso__year=anio,
             fecha_compromiso__month=mes,
         ).order_by('fecha_compromiso', 'pk')
@@ -537,8 +541,6 @@ def vista_editar_compromiso(request, compromiso_id):
     )
     if not puede_gestionar_compromiso(request, compromiso):
         raise PermissionDenied
-    if compromiso.requiere_item_traspasado:
-        return asignar_item_traspasado(request, compromiso)
     vision_global = es_vision_global(request.user) or user_has_role_permission(request.user, 'agenda.manage_all')
     delegacion = None if vision_global else compromiso.territorio
     if request.method == 'POST':
@@ -565,8 +567,9 @@ def vista_editar_compromiso(request, compromiso_id):
                         delegacion_id=compromiso.territorio_id,
                     ).values_list('pk', flat=True).first()
                 if cambia_atribucion and anterior.revision in (Compromiso.REVISION_ACEPTADA, Compromiso.REVISION_RECHAZADA):
-                    if anterior.revision == Compromiso.REVISION_ACEPTADA:
+                    if anterior.avance_por_revision_directa:
                         ajustar_puntaje_compromiso(anterior, -1)
+                    compromiso.avance_revision_convertida = False
                     compromiso.revision = Compromiso.REVISION_PENDIENTE
                     compromiso.verificado_en = None
                     compromiso.verificador_id = None
@@ -593,37 +596,6 @@ def vista_editar_compromiso(request, compromiso_id):
     return render(request, 'agenda_colectiva/editar_compromiso.html', {
         'form': form, 'compromiso': compromiso, 'form_action': request.path,
     })
-
-
-def asignar_item_traspasado(request, compromiso):
-    from django import forms
-
-    items = items_compromiso().filter(
-        funcionario__cuenta_id=compromiso.responsable_id,
-        funcionario__delegacion_id=compromiso.territorio_id,
-        programacion__delegacion_id=compromiso.territorio_id,
-    )
-    if compromiso.programacion_id:
-        items = items.filter(programacion_id=compromiso.programacion_id)
-    campo = forms.ModelChoiceField(
-        queryset=items,
-        label='Ítem de medición',
-        widget=forms.Select(attrs={'class': 'form-select'}),
-    )
-    form = forms.Form(request.POST if request.method == 'POST' else None)
-    form.fields['item'] = campo
-    if request.method == 'POST' and form.is_valid():
-        Compromiso.objects.filter(pk=compromiso.pk).update(
-            item=form.cleaned_data['item'], programacion_id=form.cleaned_data['item'].programacion_id,
-            version=F('version') + 1,
-        )
-        registrar_evento('Ítem de compromiso asignado', request=request, identificador_objetivo=str(compromiso.pk))
-        return guardado_ok(request, reverse('tubo_tablero'))
-    contexto = {'form': form, 'form_action': request.path, 'button_label': 'Asignar ítem',
-                'title': 'Asignar ítem al compromiso'}
-    if es_peticion_ajax(request):
-        return respuesta_formulario(request, 'partials/modal_form_body.html', contexto)
-    return render(request, 'loginApp/security_form.html', contexto)
 
 
 @login_required
@@ -773,7 +745,7 @@ def vista_reasignar_compromiso(request, compromiso_id):
 
 @role_permission_required('agenda.view')
 def vista_resumen_colectivo(request):
-    compromisos = list(_compromisos_visibles(request))
+    compromisos = list(_compromisos_del_tablero(request))
     total = len(compromisos)
     realizados = sum(1 for c in compromisos if c.estado == Compromiso.ESTADO_REALIZADO)
     pendientes = total - realizados

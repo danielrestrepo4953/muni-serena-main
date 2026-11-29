@@ -10,6 +10,6 @@ def querystring_sin_pagina(context, parametro='page', parametro_por_pagina='per_
     if request is None:
         return ''
     params = request.GET.copy()
-    for clave in (parametro, parametro_por_pagina):
+    for clave in (parametro, parametro_por_pagina, 'social_fragmento'):
         params.pop(clave, None)
     return params.urlencode()

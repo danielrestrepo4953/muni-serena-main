@@ -501,11 +501,8 @@ class GestionSocialConTuboYEvidenciaTests(TestCase):
         self.assertRedirects(respuesta, f'{url_agenda}?etapa={etapa.pk}')
         self.assertFalse(etapa.ingresa_tubo)
         self.assertFalse(Compromiso.objects.exists())
-        self.assertEqual(etapa.evidencias.count(), 2)
-        evidencia = etapa.evidencias.order_by('pk').first()
-        self.assertEqual(evidencia.estado, Evidencia.ESTADO_PENDIENTE)
+        self.assertFalse(etapa.evidencias.exists())
         detalle = reverse('detalle_caso', args=[self.caso.pk])
-        self.assertContains(self.client.get(detalle), evidencia.imagen_url)
         agenda = self.client.get(f'{url_agenda}?etapa={etapa.pk}')
         self.assertTrue(agenda.context['modal_abierto'])
         self.assertIn('Canasta de alimentos', agenda.context['form'].initial['descripcion'])
@@ -517,8 +514,6 @@ class GestionSocialConTuboYEvidenciaTests(TestCase):
         self.assertEqual(publicado.status_code, 302, publicado.context and publicado.context['form'].errors)
         compromiso = Compromiso.objects.get(etapa_social=etapa)
         etapa.refresh_from_db()
-        evidencia.refresh_from_db()
-        self.assertIsNone(evidencia.compromiso_id)
         self.assertContains(self.client.get(detalle), f'?compromiso={compromiso.pk}')
         self.assertContains(self.client.get(detalle), 'Crear compromiso desde este caso')
 
@@ -617,14 +612,57 @@ class GestionSocialConTuboYEvidenciaTests(TestCase):
         self.assertEqual(AtencionCaso.objects.count(), 1)
         self.assertIsNone(AtencionCaso.objects.get().subtipo_atencion)
 
+    def test_editar_gestion_responde_con_modal_y_errores_en_el_formulario(self):
+        self._post()
+        etapa = self.caso.atenciones.get()
+        url = reverse('editar_etapa_social', args=[self.caso.pk, etapa.pk])
+        ajax = {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+        respuesta = self.client.get(url, **ajax)
+        self.assertContains(respuesta, 'data-modal-form')
+        self.assertNotContains(respuesta, 'evidencia_archivo')
+        respuesta = self.client.post(url, {'servicio': ''}, **ajax)
+        self.assertContains(respuesta, 'data-modal-form', status_code=400)
+
+    def test_evidencias_de_gestion_se_agrupan_por_compromiso_y_conservan_historicas(self):
+        self._post()
+        etapa = self.caso.atenciones.get()
+        for _ in range(2):
+            self._publicar_compromiso(etapa=etapa.pk)
+        for compromiso in etapa.compromisos.all():
+            Evidencia.objects.create(
+                titulo=f'Adjunto {compromiso.pk}', imagen=f'prueba-{compromiso.pk}.pdf',
+                delegacion=self.delegacion, compromiso=compromiso,
+            )
+        etapa.evidencias.add(Evidencia.objects.create(
+            titulo='Adjunto histórico', imagen='historico.pdf', delegacion=self.delegacion,
+        ))
+        url = reverse('evidencias_etapa_social', args=[self.caso.pk, etapa.pk])
+        self.assertEqual(self.client.get(url).status_code, 403)
+        rol.objects.get(nombre='Gestor tubo').permisos.add(permiso.objects.get(codigo='evidencias.view'))
+        contenido = self.client.get(url)
+        self.assertContains(contenido, 'Adjunto histórico')
+        for compromiso in etapa.compromisos.all():
+            self.assertContains(contenido, f'COMP-{compromiso.pk}')
+            self.assertContains(contenido, f'Adjunto {compromiso.pk}')
+
+    def test_busqueda_social_devuelve_solo_resultados_y_paginacion(self):
+        respuesta = self.client.get(reverse('lista_casos'), {
+            'q': 'Caso #' + str(self.caso.pk), 'social_fragmento': '1',
+        }, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertContains(respuesta, 'id="social-resultados"')
+        self.assertContains(respuesta, 'Vecina Tubo')
+        self.assertContains(respuesta, 'Total de resultados: 1')
+        self.assertNotContains(respuesta, 'data-smart-search')
+        self.assertNotContains(respuesta, 'social_fragmento')
+
     def test_modal_incluye_los_campos_nuevos(self):
         respuesta = self.client.get(
             reverse('agregar_atencion', args=[self.caso.pk]),
             HTTP_X_REQUESTED_WITH='XMLHttpRequest',
         )
         self.assertEqual(respuesta.status_code, 200)
-        self.assertContains(respuesta, 'multipart/form-data')
-        for etiqueta in ['Tipo de atención', 'Subtipo de atención', 'Requiere visita', 'tubo de trabajo', 'Adjuntar evidencia']:
+        self.assertNotContains(respuesta, 'evidencia_archivo')
+        for etiqueta in ['Tipo de atención', 'Subtipo de atención', 'Requiere visita', 'tubo de trabajo']:
             self.assertContains(respuesta, etiqueta)
         self.assertContains(respuesta, f'data-tipo="{self.tipo.pk}"')
         self.assertContains(respuesta, f'data-tipo="{self.otro_tipo.pk}"')
