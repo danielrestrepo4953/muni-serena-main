@@ -59,14 +59,14 @@
     <select name="{{ field.html_name }}" id="{{ field.id_for_label }}" class="form-select">
         <option value="">---------</option>
         {% for caso in form.fields.caso_social.queryset %}
-        <option value="{{ caso.pk }}" {% if field.value|stringformat:"s" == caso.pk|stringformat:"s" %}data-source-rut="{{ caso.rut_vecino }}"{% endif %} data-source-vecino="{{ caso.vecino_id|default_if_none:"" }}" data-source-name="{{ caso.nombre_vecino }}" data-source-phone="{{ caso.telefono }}" data-source-territory="{{ caso.delegacion_id }}"{% if field.value|stringformat:'s' == caso.pk|stringformat:'s' %} selected{% endif %}>{{ caso.nombre_vecino }}</option>
+        <option value="{{ caso.pk }}" {% if field.value|stringformat:"s" == caso.pk|stringformat:"s" %}data-source-rut="{{ caso.rut_vecino }}"{% endif %} data-source-vecino="{{ caso.vecino_id|default_if_none:"" }}" data-source-name="{{ caso.nombre_vecino }}" data-source-phone="{{ caso.telefono }}" data-source-territory="{{ caso.delegacion_id }}"{% if field.value|stringformat:'s' == caso.pk|stringformat:'s' %} selected{% endif %}>Caso #{{ caso.pk }} · {{ caso.nombre_vecino }} · {{ caso.creado_en|date:"d/m/Y" }} · {{ caso.delegacion.nombre }}</option>
         {% endfor %}
     </select>
     {% elif field.name == 'actividad_origen' %}
     <select name="{{ field.html_name }}" id="{{ field.id_for_label }}" class="form-select">
         <option value="">---------</option>
         {% for actividad in form.fields.actividad_origen.queryset %}
-        <option value="{{ actividad.pk }}" data-source-name="{{ actividad.contacto }}" data-source-phone="{{ actividad.telefono }}" data-source-territory="{{ actividad.funcionario.delegacion_id }}" data-source-responsable="{{ actividad.cuenta_id }}"{% if field.value|stringformat:'s' == actividad.pk|stringformat:'s' %} selected{% endif %}>ACT-{{ actividad.pk }} · {{ actividad.descripcion|truncatechars:80 }}</option>
+        <option value="{{ actividad.pk }}" data-source-name="{{ actividad.contacto }}" data-source-phone="{{ actividad.telefono }}" data-source-territory="{{ actividad.funcionario.delegacion_id }}" data-source-responsable="{{ actividad.cuenta_id }}" data-source-vecino="{% firstof actividad.compromiso.vecino_padron_id actividad.compromiso.caso_social.vecino_id %}"{% if field.value|stringformat:'s' == actividad.pk|stringformat:'s' %} selected{% endif %}>ACT-{{ actividad.pk }} · {{ actividad.descripcion|truncatechars:80 }}</option>
         {% endfor %}
     </select>
     {% else %}

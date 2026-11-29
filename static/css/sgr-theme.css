@@ -826,8 +826,8 @@ tr.sgr-compromiso-destacado {
 }
 
 .modal-compromiso .modal-content {
-    height: 100vh;
-    height: 100dvh;
+    max-height: 88vh;
+    max-height: 88dvh;
 }
 
 .modal-compromiso .modal-body {
@@ -1240,4 +1240,8 @@ tr.sgr-compromiso-destacado {
     .sgr-tour-activo {
         animation: none;
     }
+}
+
+body:has(#modalCrear.show) #sgrModalForm.show {
+    background-color: rgba(0, 0, 0, 0.38);
 }

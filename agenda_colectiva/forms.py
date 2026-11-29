@@ -88,7 +88,7 @@ class CompromisoForm(SgrModelForm):
                 'maxlength': '500',
                 'placeholder': 'Explique claramente el compromiso...',
             }),
-            'fecha_compromiso': forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
+            'fecha_compromiso': forms.DateInput(format='%Y-%m-%d', attrs={'class': 'form-control', 'type': 'date'}),
             'responsable': forms.Select(attrs={'class': 'form-select'}),
             'area_apoyo': forms.Select(attrs={'class': 'form-select'}),
             'caso_social': forms.Select(attrs={'class': 'form-select'}),
@@ -146,6 +146,12 @@ class CompromisoForm(SgrModelForm):
                     estado=True,
                 ).order_by('nombre')
 
+        if user is not None and not puede_reasignar:
+            responsable_fijo = self.instance.responsable if self.instance.pk else user
+            self.fields['responsable'].disabled = True
+            self.initial['responsable'] = responsable_fijo.pk if responsable_fijo else None
+            self.fields['responsable'].queryset = User.objects.filter(pk=self.initial['responsable'])
+        self.fields['responsable'].required = True
         items = items_compromiso().filter(
             programacion__delegacion__in=self.fields['territorio'].queryset,
             funcionario__cuenta__in=self.fields['responsable'].queryset,
@@ -178,7 +184,7 @@ class CompromisoForm(SgrModelForm):
         self.fields['area_apoyo'].queryset = areas_apoyo
         self.fields['unidad'].queryset = Unidad.objects.filter(estado=True).order_by('nombre')
         actividades = Actividad.objects.select_related(
-            'funcionario', 'funcionario__delegacion', 'cuenta', 'compromiso',
+            'funcionario', 'funcionario__delegacion', 'cuenta', 'compromiso', 'compromiso__caso_social',
         ).order_by('-fecha', '-id')
         territorio_id = delegacion_fija.pk if restringir and delegacion_fija is not None else None
         if self.is_bound:
@@ -203,7 +209,7 @@ class CompromisoForm(SgrModelForm):
             elif restringir:
                 actividades = actividades.none()
         self.fields['actividad_origen'].queryset = actividades
-        casos_sociales = CasoSocial.objects.all()
+        casos_sociales = CasoSocial.objects.select_related('delegacion').all()
         if restringir and delegacion_fija is not None:
             casos_sociales = casos_sociales.filter(delegacion=delegacion_fija)
         elif restringir:
@@ -215,10 +221,14 @@ class CompromisoForm(SgrModelForm):
                 casos_sociales = casos_sociales.none()
         self.fields['caso_social'].queryset = casos_sociales
 
-        if getattr(self.instance, 'pk', None) and getattr(self.instance, 'vecino', None):
-            vecino_actual = Vecino.objects.filter(nombre=self.instance.vecino, territorio=self.instance.territorio, estado=True).first()
-            if vecino_actual is not None:
-                self.fields['vecino_registrado'].initial = vecino_actual.pk
+        if self.instance.pk:
+            origen = self.instance.caso_social
+            vecino_id = origen.vecino_id if origen else self.instance.vecino_padron_id
+            self.initial['vecino_registrado'] = vecino_id
+        else:
+            caso_inicial = self.initial.get('caso_social')
+            if isinstance(caso_inicial, CasoSocial):
+                self.initial['vecino_registrado'] = caso_inicial.vecino_id
         if not self.is_bound and getattr(self.instance, 'pk', None):
             if self.instance.caso_social_id:
                 self.fields['caso_social'].initial = self.instance.caso_social_id
@@ -282,14 +292,24 @@ class CompromisoForm(SgrModelForm):
             self.add_error('caso_social', 'No se puede asociar un caso social y una actividad de origen al mismo tiempo.')
             self.add_error('actividad_origen', 'Selecciona solo una fuente de origen: caso social o actividad.')
         elif caso_social:
+            self.instance.vecino_padron_id = caso_social.vecino_id
             datos['vecino'] = caso_social.nombre_vecino
             datos['telefono'] = caso_social.telefono
         elif actividad_origen:
+            compromiso_origen = actividad_origen.compromiso
+            self.instance.vecino_padron_id = (
+                compromiso_origen.vecino_padron_id or (
+                    compromiso_origen.caso_social.vecino_id if compromiso_origen.caso_social_id else None
+                ) if compromiso_origen else None
+            )
             datos['vecino'] = actividad_origen.contacto
             datos['telefono'] = actividad_origen.telefono
         else:
             registrado = datos.get('vecino_registrado')
-            if registrado is not None:
+            if registrado is not None and territorio and registrado.territorio_id != territorio.pk:
+                self.add_error('vecino_registrado', 'El vecino debe pertenecer a la delegación del compromiso.')
+            elif registrado is not None:
+                self.instance.vecino_padron = registrado
                 datos['vecino'] = registrado.nombre
                 datos['telefono'] = registrado.telefono
         if not datos.get('vecino') and 'vecino' not in self.errors:

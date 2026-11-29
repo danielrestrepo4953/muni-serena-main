@@ -17,8 +17,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from auditoriaApp.services import registrar_evento
 from agenda_colectiva.models import Compromiso, CompromisoAvance
-from agenda_colectiva.services import validar_envio_compromiso
-from ficha_desempeno.models import Funcionario, ItemDesempeno
+from agenda_colectiva.services import ajustar_puntaje_compromiso, puede_gestionar_compromiso, validar_envio_compromiso
 from gestorPeriodosApp.models import ProgramacionPeriodo
 from loginApp.security import aplicar_filtro_delegacion, delegacion_filtro
 from ActividadesApp.views import actividades_visibles
@@ -40,7 +39,7 @@ from ActividadesApp.models import (
     periodo_de_actividad,
     programacion_de_actividad,
 )
-from .forms import EvidenciaEditForm, EvidenciaUploadForm
+from .forms import EvidenciaEditForm, EvidenciaUploadForm, validar_adjunto_compromiso
 from .models import Evidencia
 
 
@@ -178,24 +177,37 @@ def dashboard_evidencias(request):
             'actividades': page_obj_grupo.object_list,
         })
     compromisos = aplicar_filtro_delegacion(
-        request, Compromiso.objects.filter(estado=Compromiso.ESTADO_REALIZADO, revision_por_actividad=False),
+        request, Compromiso.objects.filter(estado=Compromiso.ESTADO_REALIZADO),
         'territorio',
-    ).select_related('territorio', 'responsable', 'item', 'programacion').order_by('-pk')
+    ).select_related('territorio', 'responsable', 'item', 'programacion').prefetch_related('actividades_app').order_by('-pk')
     if consulta:
         filtro_compromisos = Q(descripcion__icontains=consulta) | Q(vecino__icontains=consulta)
         codigo = consulta.upper().removeprefix('COMP-')
         if codigo.isascii() and codigo.isdigit() and len(codigo) <= 18:
             filtro_compromisos |= Q(pk=int(codigo))
         compromisos = compromisos.filter(filtro_compromisos)
-    pagina_compromisos, _ = paginar(request, compromisos, parametro='page_compromisos')
+    grupos_compromisos = []
+    for clave, titulo, filtro in (
+        ('pendientes', 'Pendientes', Q(revision=Compromiso.REVISION_PENDIENTE)),
+        ('aceptados', 'Aceptados', Q(revision=Compromiso.REVISION_ACEPTADA)),
+        ('rechazados', 'Rechazados', Q(revision=Compromiso.REVISION_RECHAZADA)),
+        ('correccion', 'Correcciones solicitadas', Q(revision=Compromiso.REVISION_CORRECCION)),
+        ('historicos', 'Revisión por actividad', Q(revision_por_actividad=True)),
+    ):
+        filas = compromisos.filter(filtro)
+        if clave != 'historicos':
+            filas = filas.filter(revision_por_actividad=False)
+        pagina, cantidad = paginar(request, filas, parametro=f'page_compromisos_{clave}')
+        grupos_compromisos.append({'titulo': titulo, 'clave': clave, 'pagina': pagina, 'total': cantidad})
+
     total = actividades.count()
     contexto = {
         'grupos': grupos,
         'total': total,
         'q': consulta,
         'pendientes_total': conteos[Actividad.ESTADO_PENDIENTE]
-        + compromisos.filter(revision=Compromiso.REVISION_PENDIENTE).count(),
-        'pagina_compromisos': pagina_compromisos,
+        + grupos_compromisos[0]['total'],
+        'grupos_compromisos': grupos_compromisos,
         'puede_revisar_compromisos': (
             user_has_capability(request.user, 'valida_evidencias')
             and user_has_role_permission(request.user, 'evidencias.edit')
@@ -254,8 +266,6 @@ def _compromisos_evidencias(request):
 @login_required
 @require_http_methods(("GET", "POST"))
 def evidencias_compromiso(request, compromiso_id):
-    from django import forms
-
     puede_subir = user_has_role_permission(request.user, 'evidencias.create')
     if not (puede_subir or user_has_role_permission(request.user, 'evidencias.view')):
         raise PermissionDenied
@@ -265,26 +275,32 @@ def evidencias_compromiso(request, compromiso_id):
         if request.method == 'POST':
             consulta = consulta.select_for_update()
         compromiso = get_object_or_404(consulta, pk=compromiso_id)
-        puede_subir = puede_subir and compromiso.editable
-        form = EvidenciaUploadForm(request.POST if request.method == 'POST' else None, request.FILES)
-        for campo in ('titulo', 'compromiso', 'item_meta'):
-            del form.fields[campo]
-        form.fields['imagen'].widget = forms.ClearableFileInput(attrs={
-            'class': 'form-control', 'accept': '.jpg,.jpeg,.png,.webp,.gif,.bmp,.tiff',
-        })
+        puede_subir = puede_subir and puede_gestionar_compromiso(request, compromiso) and compromiso.editable
+        errores = []
+        guardadas = 0
         if request.method == 'POST':
             if not puede_subir:
                 raise PermissionDenied
-            if form.is_valid():
-                evidencia = Evidencia.objects.create(
-                    titulo=f'COMP-{compromiso.pk}', compromiso=compromiso,
-                    delegacion=compromiso.territorio, responsable=nombre_de_usuario(request.user),
-                    subido_por=request.user, imagen=_guardar_archivo_evidencia(form.cleaned_data['imagen']),
-                )
-                registrar_evento('Evidencia cargada', request=request, identificador_objetivo=str(evidencia.pk))
-                return JsonResponse({'ok': True, 'recargar': True, 'mensaje': 'Evidencia adjuntada al compromiso.'})
-        contexto = {'compromiso': compromiso, 'form': form, 'puede_subir': puede_subir}
-        return respuesta_formulario(request, 'evidenciasApp/_compromiso_evidencias.html', contexto)
+            archivos = request.FILES.getlist('imagen')
+            if not 1 <= len(archivos) <= 10:
+                errores.append('Selecciona entre uno y diez archivos por tanda.')
+            else:
+                for archivo in archivos:
+                    try:
+                        validar_adjunto_compromiso(archivo)
+                    except ValidationError as exc:
+                        errores.append(f'{archivo.name}: {exc.messages[0]}')
+                        continue
+                    evidencia = Evidencia.objects.create(
+                        titulo=f'COMP-{compromiso.pk}', compromiso=compromiso,
+                        delegacion=compromiso.territorio, responsable=nombre_de_usuario(request.user),
+                        subido_por=request.user, imagen=_guardar_archivo_evidencia(archivo),
+                    )
+                    registrar_evento('Evidencia cargada', request=request, identificador_objetivo=str(evidencia.pk))
+                    guardadas += 1
+        return render(request, 'evidenciasApp/_compromiso_evidencias.html', {
+            'compromiso': compromiso, 'puede_subir': puede_subir, 'errores': errores, 'guardadas': guardadas,
+        }, status=400 if errores else 200)
 
 
 @capability_required('valida_evidencias')
@@ -301,7 +317,7 @@ def verificar_compromiso(request, compromiso_id):
     compromiso = get_object_or_404(_compromisos_evidencias(request).select_for_update(), pk=compromiso_id)
     if (
         compromiso.estado != Compromiso.ESTADO_REALIZADO
-        or compromiso.revision != Compromiso.REVISION_PENDIENTE
+        or compromiso.es_historico
         or compromiso.revision_por_actividad
     ):
         raise PermissionDenied
@@ -337,9 +353,9 @@ def verificar_compromiso(request, compromiso_id):
             except ValidationError as exc:
                 form.add_error(None, exc)
         if not form.errors:
-            if estado == Compromiso.REVISION_ACEPTADA:
-                ItemDesempeno.objects.filter(pk=compromiso.item_id).update(avance=F('avance') + 1)
-                Funcionario.objects.filter(pk=compromiso.item.funcionario_id).update(avance_actual=F('avance_actual') + 1)
+            ajustar_puntaje_compromiso(
+                compromiso, int(estado == Compromiso.REVISION_ACEPTADA) - int(compromiso.revision == Compromiso.REVISION_ACEPTADA),
+            )
             Compromiso.objects.filter(pk=compromiso.pk).update(
                 revision=estado, comentario_revision=comentario, verificador=request.user,
                 verificado_en=timezone.now(), version=F('version') + 1,
@@ -372,7 +388,7 @@ def subir_evidencia(request):
             compromiso = form.cleaned_data['compromiso']
             if compromiso is not None:
                 compromiso = get_object_or_404(_compromisos_evidencias(request).select_for_update(), pk=compromiso.pk)
-                if not compromiso.editable:
+                if not puede_gestionar_compromiso(request, compromiso) or not compromiso.editable:
                     raise PermissionDenied
                 delegacion = compromiso.territorio
             evidencia = Evidencia.objects.create(

@@ -30,6 +30,10 @@ class Compromiso(VersionedModel, SoftDeleteModel):
     )]
 
     vecino = models.CharField('Vecino solicitante', max_length=120, validators=[validar_nombre])
+    vecino_padron = models.ForeignKey(
+        'vecinosApp.Vecino', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='compromisos_agenda',
+    )
     telefono = EncryptedCharField('Teléfono de contacto', max_length=255)
     fecha_solicitud = models.DateField('Fecha de solicitud', null=True, blank=True)
     tipo_tubo = models.CharField(
@@ -178,15 +182,24 @@ class Compromiso(VersionedModel, SoftDeleteModel):
             return -1
 
     @property
+    def es_historico(self):
+        return bool(self.programacion_id and (
+            self.programacion.estado in ('Cerrado', 'Cancelado')
+            or self.programacion.fecha_fin < timezone.localdate()
+        ))
+
+    @property
     def editable(self):
-        return self.revision == self.REVISION_CORRECCION or (
-            self.revision == self.REVISION_PENDIENTE and self.estado != self.ESTADO_REALIZADO
+        return not self.es_historico and (
+            self.revision == self.REVISION_CORRECCION or (
+                self.revision == self.REVISION_PENDIENTE and self.estado != self.ESTADO_REALIZADO
+            )
         )
 
     @property
     def requiere_item_traspasado(self):
         return self.estado == self.ESTADO_REALIZADO and self.revision == self.REVISION_PENDIENTE and (
-            self.item_id is None and self.programacion_id is not None and not self.revision_por_actividad
+            self.item_id is None and not self.es_historico and not self.revision_por_actividad
         )
 
     @property

@@ -22,6 +22,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from agenda_colectiva.models import Compromiso
+from agenda_colectiva.services import puede_gestionar_compromiso
 from atencion_social.models import CasoSocial
 from auditoriaApp.services import registrar_evento
 from evidenciasApp.forms import EvidenciaUploadForm
@@ -483,7 +484,7 @@ def api_subir_evidencia(request):
         compromiso = aplicar_filtro_delegacion(request, Compromiso.objects.select_for_update(), 'territorio').filter(
             pk=compromiso.pk,
         ).first()
-        if compromiso is None or not compromiso.editable:
+        if compromiso is None or not puede_gestionar_compromiso(request, compromiso) or not compromiso.editable:
             return JsonResponse({'ok': False, 'error': 'compromiso_bloqueado'}, status=403)
         delegacion = compromiso.territorio
 

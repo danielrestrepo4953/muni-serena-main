@@ -299,9 +299,19 @@ def verificar_actividad(request, actividad_id):
                     return redirect('dashboard_evidencias')
                 if nuevo_estado == Actividad.ESTADO_APROBADA:
                     if actividad.item_id is None:
+                        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                            form.add_error(None, 'La actividad aún no tiene un ítem asignado; no se puede aprobar.')
+                            return respuesta_formulario(request, 'partials/modal_form_body.html', {
+                                'form': form, 'form_action': request.path, 'button_label': 'Guardar verificación',
+                            })
                         messages.error(request, 'La actividad aún no tiene un ítem asignado; no se puede aprobar.')
                         return redirect('dashboard_evidencias')
                     if not actividad.evidencias.exists():
+                        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                            form.add_error(None, 'La actividad no tiene evidencias cargadas; no se puede aprobar.')
+                            return respuesta_formulario(request, 'partials/modal_form_body.html', {
+                                'form': form, 'form_action': request.path, 'button_label': 'Guardar verificación',
+                            })
                         messages.error(request, 'La actividad no tiene evidencias cargadas; no se puede aprobar.')
                         return redirect('dashboard_evidencias')
                 actividad.estado = nuevo_estado

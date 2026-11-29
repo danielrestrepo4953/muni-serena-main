@@ -2,7 +2,7 @@
 {% load static %}
 {% block titulo %}Tubo de Trabajo Kanban - SGR{% endblock %}
 {% block contenido %}
-{% include 'partials/barra_acciones.html' with agregar_url='crear_compromiso' entidad='compromisos' preservar_vista=True vista_actual='kanban' search_placeholder='Buscar por folio (ej. COMP-012), vecino, RUT o teléfono' %}
+{% include 'partials/barra_acciones.html' with agregar_url='crear_compromiso' entidad='compromisos' search_target='#agenda-resultados' preservar_vista=True vista_actual='kanban' search_placeholder='Buscar por folio (ej. COMP-012), vecino, RUT o teléfono' %}
 
 <div class="row mb-3 align-items-center">
     <div class="col-md-8">
@@ -22,12 +22,15 @@
             <i class="bi bi-calendar3"></i> Calendario
         </a>
         <a href="{% url 'tubo_tablero' %}?vista=tabla" class="btn btn-outline-secondary">Vista Tabla</a>
+        {% if 'create' in nav_actions.agenda %}
         <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modalCrear">
             Crear Compromiso Vecinal
         </button>
+        {% endif %}
     </div>
 </div>
 
+<div id="agenda-resultados">
 <div id="kanban-feedback" class="alert d-none" role="status" aria-live="polite"></div>
 {% include 'agenda_colectiva/_filtros_rapidos.html' %}
 <div id="kanban-live"
@@ -36,11 +39,13 @@
     {% include 'agenda_colectiva/_kanban_estado.html' %}
 </div>
 
+</div>
 {% endblock %}
 
 {% block modales %}
+{% if 'create' in nav_actions.agenda %}
 <div class="modal fade modal-compromiso" id="modalCrear" tabindex="-1" aria-labelledby="modalCrearLabel" aria-hidden="true">
-  <div class="modal-dialog modal-fullscreen">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header bg-dark text-white">
         <h5 class="modal-title" id="modalCrearLabel">Registrar Nuevo Compromiso</h5>
@@ -61,13 +66,14 @@
     </div>
   </div>
 </div>
+{% endif %}
 {% endblock %}
 
 {% block extra_js %}
 <script src="{% static 'vendor/sortablejs/Sortable.min.js' %}"></script>
 <script src="{% static 'agenda_colectiva/kanban.js' %}?v=20261128"></script>
 <script src="{% static 'agenda_colectiva/actividades-compromiso.js' %}?v=20261123-3"></script>
-<script src="{% static 'agenda_colectiva/editar-compromiso.js' %}?v=3"></script>
+<script src="{% static 'agenda_colectiva/editar-compromiso.js' %}?v=4"></script>
 <script nonce="{{ request.csp_nonce }}">
     (function () {
         {% if modal_abierto %}
@@ -86,6 +92,12 @@
         var actividadField = document.getElementById('actividad-origen-field');
         var territorioSelect = document.getElementById('{{ form.territorio.id_for_label|escapejs }}');
         var responsableSelect = document.getElementById('{{ form.responsable.id_for_label|escapejs }}');
+        function sincronizarSelectorVecino() {
+            var buscador = vecinoSelect.closest('[data-vecino-sugerencias]').querySelector('[data-vecino-consulta]');
+            var vecino = vecinoSelect.selectedOptions[0];
+            buscador.value = vecino && vecino.value ? vecino.dataset.nombre : '';
+        }
+
         function completarContacto(opcion) {
             if (!opcion || !opcion.value) return;
             var nombre = opcion.getAttribute('data-source-name') || opcion.getAttribute('data-nombre');
@@ -155,12 +167,15 @@
                 var casoOpcion = casoSelect.options[casoSelect.selectedIndex];
                 vecinoSelect.value = casoOpcion.getAttribute('data-source-vecino') || '';
                 completarContacto(vecinoSelect.value ? vecinoSelect.selectedOptions[0] : casoOpcion);
+                sincronizarSelectorVecino();
             } else if (origen === 'actividad' && actividadSeleccionada) {
                 casoSelect.value = '';
                 casoSelect.disabled = true;
                 casoSelect.closest('.mb-3').classList.add('d-none');
-                vecinoSelect.value = '';
-                completarContacto(actividadSelect.options[actividadSelect.selectedIndex]);
+                var actividadOpcion = actividadSelect.selectedOptions[0];
+                vecinoSelect.value = actividadOpcion.dataset.sourceVecino || '';
+                completarContacto(vecinoSelect.selectedOptions[0]?.value ? vecinoSelect.selectedOptions[0] : actividadOpcion);
+                sincronizarSelectorVecino();
             } else if (!casoSeleccionado && !actividadSeleccionada) {
                 casoSelect.disabled = false;
                 actividadSelect.disabled = false;

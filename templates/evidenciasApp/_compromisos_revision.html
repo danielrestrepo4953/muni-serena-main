@@ -1,8 +1,10 @@
-{% if pagina_compromisos.object_list %}
-<section class="mb-4" aria-labelledby="evidencias-compromisos">
-    <h2 class="h4" id="evidencias-compromisos">Compromisos</h2>
+<details open class="mb-4" id="bandeja-compromisos">
+    <summary class="h4">Compromisos</summary>
+    {% for grupo in grupos_compromisos %}
+    <details class="border rounded p-3 mb-2" id="compromisos-{{ grupo.clave }}" {% if grupo.clave == 'pendientes' or grupo.pagina.number > 1 %}open{% endif %}>
+    <summary class="fw-semibold mb-2">{{ grupo.titulo }} ({{ grupo.total }})</summary>
     <div class="row g-3">
-        {% for compromiso in pagina_compromisos %}
+        {% for compromiso in grupo.pagina %}
         <article class="col-md-6 col-xl-4">
             <div class="card evidencia-card h-100">
                 <div class="card-body">
@@ -16,15 +18,24 @@
                     {% endif %}
                     <button type="button" class="btn btn-sm btn-outline-secondary"
                             data-modal-url="{% url 'evidencias_compromiso' compromiso.pk %}" data-modal-title="Evidencias de COMP-{{ compromiso.pk }}">Ver evidencias</button>
-                    {% if puede_revisar_compromisos and compromiso.revision == 'Pendiente' %}
+                    {% if compromiso.revision_por_actividad %}
+                    {% for actividad in compromiso.actividades_app.all %}
+                    <a class="btn btn-sm btn-outline-secondary" href="{% url 'ver_evidencias_actividad' actividad.pk %}">Actividad ACT-{{ actividad.pk }}</a>
+                    {% endfor %}
+                    {% elif compromiso.es_historico %}
+                    <span class="text-muted small">Período cerrado</span>
+                    {% elif not compromiso.programacion_id %}
+                    <span class="text-muted small">Sin período asignado</span>
+                    {% elif puede_revisar_compromisos %}
                     <button type="button" class="btn btn-sm btn-primary"
                             data-modal-url="{% url 'verificar_compromiso' compromiso.pk %}" data-modal-title="Verificar COMP-{{ compromiso.pk }}">Verificar</button>
                     {% endif %}
                 </div>
             </div>
         </article>
-        {% endfor %}
+        {% empty %}<p class="text-muted">Sin compromisos en este estado.</p>{% endfor %}
     </div>
-    {% include 'partials/paginacion.html' with page_obj=pagina_compromisos paginador_grupo="compromisos" %}
-</section>
-{% endif %}
+    {% if grupo.total %}{% include 'partials/paginacion.html' with page_obj=grupo.pagina paginador_grupo=grupo.pagina.parametro_pagina %}{% endif %}
+    </details>
+    {% endfor %}
+</details>

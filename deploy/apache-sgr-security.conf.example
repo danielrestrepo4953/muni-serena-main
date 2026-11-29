@@ -39,3 +39,8 @@ ServerSignature Off
 
 # 5) El MEDIA se sirve por Django (/media/<path>) para validar sesión y
 #    delegación. No agregar un Alias /media/ público que lo omita.
+
+# Hasta diez archivos de 10 MiB más el margen del formulario multipart.
+<LocationMatch "^/evidencias/compromiso/[0-9]+/$">
+    LimitRequestBody 105906176
+</LocationMatch>

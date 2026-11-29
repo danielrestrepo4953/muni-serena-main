@@ -101,3 +101,30 @@ class EvidenciaEditForm(SgrModelForm):
             raise forms.ValidationError('Ingrese un título de al menos 3 caracteres.')
         validar_texto_coherente(titulo)
         return titulo
+
+
+def validar_adjunto_compromiso(archivo):
+    from zipfile import BadZipFile, ZipFile
+
+    extension = archivo.name.rsplit('.', 1)[-1].lower()
+    if archivo.size > 10 * 1024 * 1024:
+        raise forms.ValidationError('El archivo supera los 10 MB.')
+    try:
+        if extension in FORMATOS_IMAGEN:
+            with Image.open(archivo) as imagen:
+                imagen.verify()
+            return
+        if extension == 'pdf' and archivo.read(5) == b'%PDF-':
+            return
+        if extension == 'doc' and archivo.read(8) == bytes.fromhex('D0CF11E0A1B11AE1'):
+            if 'WordDocument'.encode('utf-16-le') in archivo.read():
+                return
+        if extension == 'docx':
+            with ZipFile(archivo) as documento:
+                if {'[Content_Types].xml', 'word/document.xml'}.issubset(documento.namelist()):
+                    return
+    except (BadZipFile, UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        pass
+    finally:
+        archivo.seek(0)
+    raise forms.ValidationError('Selecciona una imagen válida, PDF, DOC o DOCX.')

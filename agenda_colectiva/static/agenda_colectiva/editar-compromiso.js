@@ -33,6 +33,12 @@
         if (!form.hasAttribute('data-compromiso-edit-form')) return;
         if (!vecinoSelect || !hiddenVecino || !telefonoInput || !casoSelect || !actividadSelect) return;
 
+        function sincronizarSelectorVecino() {
+            var buscador = vecinoSelect.closest('[data-vecino-sugerencias]').querySelector('[data-vecino-consulta]');
+            var vecino = vecinoSelect.selectedOptions[0];
+            buscador.value = vecino && vecino.value ? vecino.dataset.nombre : '';
+        }
+
         function completarContacto(opcion) {
             if (!opcion || !opcion.value) return;
             var nombre = opcion.getAttribute('data-source-name') || opcion.getAttribute('data-nombre');
@@ -64,12 +70,15 @@
                 var casoOpcion = casoSelect.selectedOptions[0];
                 vecinoSelect.value = casoOpcion.dataset.sourceVecino || '';
                 completarContacto(vecinoSelect.value ? vecinoSelect.selectedOptions[0] : casoOpcion);
+                sincronizarSelectorVecino();
             } else if (origen === 'actividad' && actividadSeleccionada) {
                 casoSelect.value = '';
                 casoSelect.disabled = true;
                 casoSelect.closest('.mb-3').classList.add('d-none');
-                vecinoSelect.value = '';
-                completarContacto(actividadSelect.options[actividadSelect.selectedIndex]);
+                var actividadOpcion = actividadSelect.selectedOptions[0];
+                vecinoSelect.value = actividadOpcion.dataset.sourceVecino || '';
+                completarContacto(vecinoSelect.selectedOptions[0]?.value ? vecinoSelect.selectedOptions[0] : actividadOpcion);
+                sincronizarSelectorVecino();
             } else if (!casoSeleccionado && !actividadSeleccionada) {
                 casoSelect.disabled = false;
                 actividadSelect.disabled = false;

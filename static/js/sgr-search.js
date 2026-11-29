@@ -189,7 +189,12 @@
                     window.location.assign(url);
                     return;
                 }
-                if (!reemplazarResultados(form, nuevoContenedor)) {
+                if (form.dataset.smartTarget) {
+                    var destino = document.querySelector(form.dataset.smartTarget);
+                    var origen = nuevo.querySelector(form.dataset.smartTarget);
+                    if (!destino || !origen) throw new Error('No se pudo actualizar la agenda.');
+                    destino.innerHTML = origen.innerHTML;
+                } else if (!reemplazarResultados(form, nuevoContenedor)) {
                     actual.innerHTML = nuevoContenedor.innerHTML;
                 }
                 history.replaceState({ sgrContenido: true }, '', url);

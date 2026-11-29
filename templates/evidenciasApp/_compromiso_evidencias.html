@@ -9,13 +9,15 @@
     <li class="list-group-item text-muted">Este compromiso todavía no tiene evidencias.</li>
     {% endfor %}
 </ul>
+{% if guardadas %}<p class="alert alert-success" role="status">Archivos adjuntados: {{ guardadas }}.</p>{% endif %}
+{% if errores %}<ul class="alert alert-danger" role="alert">{% for error in errores %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
 {% if puede_subir %}
 <form method="post" action="{% url 'evidencias_compromiso' compromiso.pk %}" enctype="multipart/form-data" data-modal-form>
     {% csrf_token %}
-    <label class="form-label" for="{{ form.imagen.id_for_label }}">Adjuntar fotografía a COMP-{{ compromiso.pk }}</label>
-    {{ form.imagen }}
-    <div class="form-text">Solo imágenes, hasta 1,5 MB.</div>
-    {% for error in form.imagen.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+    <label class="form-label" for="archivos-compromiso">Adjuntar archivos a COMP-{{ compromiso.pk }}</label>
+    <input type="file" class="form-control" id="archivos-compromiso" name="imagen" multiple required
+           accept=".jpg,.jpeg,.png,.webp,.gif,.bmp,.tiff,.pdf,.doc,.docx">
+    <div class="form-text">Hasta 10 archivos por tanda, de hasta 10 MB cada uno. Imágenes, PDF y Word.</div>
     <button class="btn btn-primary mt-3" type="submit">Subir evidencia</button>
 </form>
 {% endif %}

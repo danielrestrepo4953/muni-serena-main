@@ -95,7 +95,7 @@
     }
 
     document.addEventListener('click', function (event) {
-        var button = event.target.closest('#periodo-trimestral');
+        var button = event.target.closest('#periodo-trimestral, [data-periodo-trimestral]');
         if (!button) return;
 
         var form = button.closest('form') || document;

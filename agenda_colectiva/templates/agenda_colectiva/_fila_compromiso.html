@@ -6,11 +6,11 @@
         {% if task.comentario_revision %}<details><summary>Comentario del verificador</summary>{{ task.comentario_revision|linebreaksbr }}</details>{% endif %}
     </td>
     <td class="sgr-minw-220">
-        {% if 'reasigna_compromisos' in nav_caps and task.estados_disponibles %}
+        {% if 'reasigna_compromisos' in nav_caps and task.puede_gestionar and task.estados_disponibles %}
         <form action="{% url 'reasignar_compromiso' task.id %}" method="post" class="d-flex gap-1 align-items-center">
             {% csrf_token %}
             <select name="responsable_id" class="form-select form-select-sm">
-                <option value="">Sin responsable</option>
+                <option value="" disabled{% if not task.responsable_id %} selected{% endif %}>Selecciona un responsable</option>
                 {% for usuario in usuarios_responsables %}
                 <option value="{{ usuario.id }}" {% if task.responsable_id == usuario.id %}selected{% endif %}>{{ usuario.get_full_name|default:usuario.username }}</option>
                 {% endfor %}

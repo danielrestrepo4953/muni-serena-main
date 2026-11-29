@@ -95,9 +95,10 @@ class EvidenciaUploadTests(TestCase):
 
         compromiso = Compromiso.objects.create(
             vecino='Vecino Evidencia', telefono='+56911112222',
-            territorio=self.delegacion, descripcion='Compromiso con evidencia directa',
+            territorio=self.delegacion, responsable=self.user, descripcion='Compromiso con evidencia directa',
             fecha_compromiso=timezone.localdate(),
         )
+        UserRole.objects.get(user=self.user).rol.permisos.add(permiso.objects.get(codigo='agenda.manage_own'))
         archivo = SimpleUploadedFile('foto.png', PNG, content_type='image/png')
         respuesta = self.client.post(
             reverse('subir_evidencia'),

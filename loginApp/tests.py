@@ -625,7 +625,7 @@ class SecurityFlowTests(TestCase):
         self.profile.delegacion = delegation
         self.profile.save(update_fields=['delegacion'])
         role = rol.objects.create(nombre='Agenda etapas', descripcion='Edita agenda')
-        role.permisos.add(permiso.objects.get(codigo='agenda.edit'))
+        role.permisos.add(*permiso.objects.filter(codigo__in=['agenda.edit', 'agenda.manage_own']))
         UserRole.objects.create(user=self.user, rol=role)
         Funcionario.objects.create(
             nombre='Funcionario etapas', cargo='Profesional',

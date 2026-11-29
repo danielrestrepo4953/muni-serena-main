@@ -30,7 +30,7 @@ ROLES = {
             'delegaciones.view', 'desempeno.view', 'desempeno.create', 'desempeno.edit',
             'desempeno.adjust',
             'actividades.verify_closed_period',
-            'agenda.view', 'agenda.create', 'agenda.edit', 'agenda.delete',
+            'agenda.manage_all', 'agenda.view', 'agenda.create', 'agenda.edit', 'agenda.delete',
             'social.view', 'social.create', 'social.edit', 'social.delete',
             'evidencias.view', 'evidencias.create', 'evidencias.edit',
             'metas.view', 'metas.create', 'metas.edit', 'resumen.view',
@@ -55,7 +55,7 @@ ROLES = {
         'permisos': [
             'delegaciones.view', 'desempeno.view', 'desempeno.create', 'desempeno.edit',
             'desempeno.adjust',
-            'agenda.view', 'agenda.create', 'agenda.edit', 'agenda.delete',
+            'agenda.manage_delegation', 'agenda.view', 'agenda.create', 'agenda.edit', 'agenda.delete',
             'social.view', 'social.create', 'social.edit', 'social.delete',
             'catalogos.view', 'atenciones.view', 'atenciones.create', 'atenciones.edit',
             'vecinos.view', 'vecinos.create', 'vecinos.edit', 'reportes.view',
@@ -75,7 +75,7 @@ ROLES = {
         'tipo_rol': 'user',
         'permisos': [
             'desempeno.view', 'desempeno.create', 'desempeno.edit',
-            'agenda.view', 'agenda.create', 'agenda.edit',
+            'agenda.manage_own', 'agenda.view', 'agenda.create', 'agenda.edit',
             'social.view', 'social.create', 'social.edit',
             'catalogos.view', 'atenciones.view', 'atenciones.create',
             'vecinos.view', 'vecinos.create', 'reportes.view',

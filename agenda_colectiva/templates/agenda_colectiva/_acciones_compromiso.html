@@ -1,7 +1,7 @@
-{% if 'edit' in nav_actions.agenda or 'create' in nav_actions.evidencias or 'view' in nav_actions.evidencias or 'view' in nav_actions.actividades %}
+{% if task.puede_gestionar or 'create' in nav_actions.evidencias or 'view' in nav_actions.evidencias or 'view' in nav_actions.actividades %}
 <div class="d-flex justify-content-between align-items-start mt-3 pt-2 border-top">
-    {% if 'edit' in nav_actions.agenda %}
-        {% if task.estados_disponibles %}
+    {% if task.puede_gestionar %}
+        {% if task.estados_disponibles and task.puede_gestionar %}
         <form action="{% url 'cambiar_estado' task.id %}" method="POST" class="w-100 me-2"{% if vista == 'tabla' %} data-tabla-estado{% endif %}>
             {% csrf_token %}
             {% if vista == 'tabla' %}<input type="hidden" name="vista" value="tabla">{% endif %}
@@ -28,7 +28,7 @@
     <span class="small text-muted">Solo lectura</span>
     {% endif %}
     <div class="d-flex align-items-center gap-2">
-        {% if 'edit' in nav_actions.agenda and task.revision == 'Corrección solicitada' %}
+        {% if task.puede_gestionar and task.revision == 'Corrección solicitada' %}
         <form action="{% url 'reenviar_compromiso' task.pk %}" method="post">
             {% csrf_token %}
             <button type="submit" class="btn btn-sm btn-primary">Reenviar a revisión</button>
@@ -48,11 +48,11 @@
             <span class="badge text-bg-light border">{{ task.actividades_app.all|length }}</span>
         </button>
         {% endif %}
-        {% if 'edit' in nav_actions.agenda and task.editable or 'edit' in nav_actions.agenda and task.requiere_item_traspasado %}
+        {% if task.puede_gestionar %}
         <button type="button" class="btn btn-link btn-sm p-0 text-primary text-decoration-none" title="Editar" aria-label="Editar"
                 data-modal-url="{% url 'editar_compromiso' task.id %}" data-modal-title="Editar compromiso"><i class="bi bi-pencil-square" aria-hidden="true"></i>{% if task.requiere_item_traspasado %} Asignar ítem{% endif %}</button>
         {% endif %}
-        {% if 'delete' in nav_actions.agenda and task.estados_disponibles %}
+        {% if 'delete' in nav_actions.agenda and task.puede_gestionar and task.estados_disponibles %}
         <form action="{% url 'eliminar_compromiso' task.id %}" method="post" class="d-inline" data-confirm="¿Desea eliminar este compromiso?" data-ajax-delete>
             {% csrf_token %}
             <button type="submit" class="btn btn-link btn-sm p-0 text-danger text-decoration-none" title="Eliminar" aria-label="Eliminar"><i class="bi bi-trash" aria-hidden="true"></i></button>

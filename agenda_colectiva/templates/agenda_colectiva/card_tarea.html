@@ -53,13 +53,13 @@
 
 
 
-            {% if 'reasigna_compromisos' in nav_caps and task.estados_disponibles %}
+            {% if 'reasigna_compromisos' in nav_caps and task.puede_gestionar and task.estados_disponibles %}
             <div class="border-top pt-2 mt-2">
                 <form action="{% url 'reasignar_compromiso' task.id %}" method="post" class="d-flex flex-wrap gap-1 align-items-center">
                     {% csrf_token %}
                     <label class="form-label mb-0" for="responsable-{{ task.id }}">Reasignar:</label>
                     <select name="responsable_id" id="responsable-{{ task.id }}" class="form-select form-select-sm sgr-width-auto">
-                        <option value="">Sin responsable</option>
+                        <option value="" disabled{% if not task.responsable_id %} selected{% endif %}>Selecciona un responsable</option>
                         {% for usuario in usuarios_responsables %}
                         <option value="{{ usuario.id }}" {% if task.responsable_id == usuario.id %}selected{% endif %}>{{ usuario.get_full_name|default:usuario.username }}</option>
                         {% endfor %}

@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
+from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
@@ -23,14 +24,16 @@ from loginApp.security import (
     es_vision_global,
     obtener_perfil,
 )
-from rolCRUDApp.decorators import capability_required, role_permission_required
+from rolCRUDApp.decorators import capability_required, role_permission_required, user_has_role_permission
 from sgr_project.modal import (
     eliminado_ok, es_peticion_ajax, guardado_ok, respuesta_formulario, url_fragmento,
 )
 from sgr_project.paginacion import paginar
 from .forms import CompromisoForm
 from .models import Compromiso, CompromisoAvance
-from .services import items_compromiso, programaciones_vigentes_compromisos, validar_envio_compromiso
+from .services import (ajustar_puntaje_compromiso, delegaciones_gestion_compromiso,
+                       items_compromiso, puede_gestionar_compromiso,
+                       programaciones_vigentes_compromisos, validar_envio_compromiso)
 from django.views.decorators.http import require_POST
 
 User = get_user_model()
@@ -42,8 +45,12 @@ DIAS_PROXIMO_VENCIMIENTO = 7
 def _compromisos_visibles(request):
     """Delegado: solo los compromisos de su delegación activa. Alcalde/admin: todos."""
     queryset = Compromiso.objects.select_related(
-        'responsable', 'territorio', 'area_apoyo', 'caso_social', 'unidad', 'item',
+        'responsable', 'territorio', 'area_apoyo', 'caso_social', 'unidad', 'item', 'programacion', 'vecino_padron',
     ).prefetch_related('avances__usuario', 'evidencias', 'actividades_app__evidencias')
+    if user_has_role_permission(request.user, 'agenda.manage_all'):
+        return queryset
+    if user_has_role_permission(request.user, 'agenda.manage_delegation'):
+        return queryset.filter(territorio_id__in=delegaciones_gestion_compromiso(request))
     return aplicar_filtro_delegacion(request, queryset, 'territorio')
 
 
@@ -101,14 +108,21 @@ def _asociar_vecino_registrado(compromisos):
     vecinos = Vecino.objects.filter(territorio_id__in=territorios).values(
         'pk', 'nombre', 'rut', 'territorio_id',
     )
-    indice = {
-        (_normalizar_nombre(vecino['nombre']), vecino['territorio_id']): vecino
-        for vecino in vecinos
-    }
+    indice = {}
+    for vecino in vecinos:
+        clave = (_normalizar_nombre(vecino['nombre']), vecino['territorio_id'])
+        indice[clave] = vecino if clave not in indice else None
     for compromiso in compromisos:
+        caso = compromiso.caso_social
+        vinculado = compromiso.vecino_padron
         vecino = indice.get((_normalizar_nombre(compromiso.vecino), compromiso.territorio_id))
-        compromiso.vecino_rut = vecino['rut'] if vecino else ''
-        compromiso.vecino_asociado_id = vecino['pk'] if vecino else None
+        compromiso.vecino_rut = (
+            _texto_seguro(caso, 'rut_vecino') if caso else
+            _texto_seguro(vinculado, 'rut') if vinculado else (vecino['rut'] if vecino else '')
+        )
+        compromiso.vecino_asociado_id = (
+            caso.vecino_id if caso else vinculado.pk if vinculado else (vecino['pk'] if vecino else None)
+        )
 
 
 def _es_proximo(compromiso, hoy, limite):
@@ -139,10 +153,11 @@ def _usuarios_reasignables(request, delegacion, vision_global):
 
 def _contexto_tubo(request, form=None):
     consulta = request.GET.get('q', '').strip()
-    vision_global = es_vision_global(request.user)
-    delegacion = delegacion_filtro(request)
+    vision_global = es_vision_global(request.user) or user_has_role_permission(request.user, 'agenda.manage_all')
+    delegacion = None if vision_global else delegacion_filtro(request)
     compromisos = list(_compromisos_visibles(request))
     for compromiso in compromisos:
+        compromiso.puede_gestionar = puede_gestionar_compromiso(request, compromiso)
         compromiso.total_evidencias_actividad = (
             sum(
                 len(actividad.evidencias.all())
@@ -150,7 +165,9 @@ def _contexto_tubo(request, form=None):
             )
             + len(compromiso.evidencias.all())
         )
+    _asociar_vecino_registrado(compromisos)
     if consulta:
+        originales = compromisos
         objetivo = consulta.lower()
         tipo, numero = _consulta_folio(objetivo)
         if tipo == 'codigo' and not numero:
@@ -174,7 +191,13 @@ def _contexto_tubo(request, form=None):
             compromisos = []
         else:
             compromisos = [c for c in compromisos if _coincide_busqueda(c, objetivo)]
-    _asociar_vecino_registrado(compromisos)
+        rut = re.sub(r'[.\s-]', '', consulta).upper()
+        if tipo != 'codigo' and re.fullmatch(r'[0-9]{3,9}K?', rut):
+            coincidencias = [
+                c for c in originales if c.vecino_rut
+                and re.sub(r'[^0-9K]', '', c.vecino_rut.upper()).startswith(rut)
+            ]
+            compromisos = list({c.pk: c for c in [*compromisos, *coincidencias]}.values())
 
     destacado = (request.GET.get('compromiso') or '').strip()
     compromiso_destacado_id = int(destacado) if destacado.isdigit() else None
@@ -342,8 +365,9 @@ def vista_tubo_tablero(request):
         context['compromisos'] = context['page_obj']
     if request.GET.get('caso'):
         context['modal_abierto'] = True
-    if request.GET.get('fragmento') == '1' and context['vista'] != 'tabla':
-        return render(request, 'agenda_colectiva/_kanban_estado.html', context)
+    if request.GET.get('fragmento') == '1':
+        fragmento = '_tabla_resultados.html' if context['vista'] == 'tabla' else '_kanban_estado.html'
+        return render(request, f'agenda_colectiva/{fragmento}', context)
     plantilla = 'agenda_colectiva/tubo_tabla.html' if context['vista'] == 'tabla' else 'agenda_colectiva/tubo_tablero.html'
     return render(request, plantilla, context)
 
@@ -411,8 +435,8 @@ def vista_actividades_compromiso(request, compromiso_id):
 @role_permission_required('agenda.create')
 def vista_crear_compromiso(request):
     if request.method == 'POST':
-        vision_global = es_vision_global(request.user)
-        delegacion = delegacion_filtro(request)
+        vision_global = es_vision_global(request.user) or user_has_role_permission(request.user, 'agenda.manage_all')
+        delegacion = None if vision_global else delegacion_filtro(request)
         form = CompromisoForm(request.POST, delegacion_fija=delegacion, restringir=not vision_global, user=request.user)
         if form.is_valid():
             compromiso = form.save(commit=False)
@@ -431,37 +455,53 @@ def vista_crear_compromiso(request):
     return redirect('tubo_tablero')
 
 
-@role_permission_required('agenda.edit')
+@login_required
 @transaction.atomic
 def vista_editar_compromiso(request, compromiso_id):
     compromiso = get_object_or_404(
         Compromiso.objects.select_for_update().filter(pk__in=_compromisos_visibles(request).values('pk')),
         pk=compromiso_id,
     )
+    if not puede_gestionar_compromiso(request, compromiso):
+        raise PermissionDenied
     if compromiso.requiere_item_traspasado:
         return asignar_item_traspasado(request, compromiso)
-    if not compromiso.editable:
-        raise PermissionDenied
-    vision_global = es_vision_global(request.user)
-    delegacion = delegacion_filtro(request)
+    vision_global = es_vision_global(request.user) or user_has_role_permission(request.user, 'agenda.manage_all')
+    delegacion = None if vision_global else compromiso.territorio
     if request.method == 'POST':
-        territorio_anterior = compromiso.territorio_id
+        anterior = Compromiso.objects.get(pk=compromiso.pk)
+        territorio_anterior = anterior.territorio_id
         form = CompromisoForm(
             request.POST, instance=compromiso,
             delegacion_fija=delegacion, restringir=not vision_global, user=request.user,
         )
         if form.is_valid():
             compromiso = form.save(commit=False)
-            if compromiso.item_id:
-                compromiso.programacion_id = compromiso.item.programacion_id
-            elif compromiso.territorio_id != territorio_anterior:
-                compromiso.programacion_id = programaciones_vigentes_compromisos().filter(
-                    delegacion_id=compromiso.territorio_id,
-                ).values_list('pk', flat=True).first()
-            compromiso.save()
-            registrar_evento('Compromiso editado', request=request, identificador_objetivo=str(compromiso_id))
-            messages.success(request, f'Compromiso {compromiso_id} actualizado correctamente.')
-            return guardado_ok(request, reverse('tubo_tablero'))
+            cambia_atribucion = (
+                compromiso.responsable_id, compromiso.item_id, compromiso.territorio_id
+            ) != (anterior.responsable_id, anterior.item_id, anterior.territorio_id)
+            if cambia_atribucion and anterior.revision_por_actividad:
+                form.add_error('item', 'La atribución histórica se conserva en la actividad asociada.')
+            elif cambia_atribucion and compromiso.estado == Compromiso.ESTADO_REALIZADO and not compromiso.item_id:
+                form.add_error('item', 'Asigna un ítem vigente al nuevo responsable antes de guardar.')
+            else:
+                if compromiso.item_id:
+                    compromiso.programacion_id = compromiso.item.programacion_id
+                elif compromiso.territorio_id != territorio_anterior:
+                    compromiso.programacion_id = programaciones_vigentes_compromisos().filter(
+                        delegacion_id=compromiso.territorio_id,
+                    ).values_list('pk', flat=True).first()
+                if cambia_atribucion and anterior.revision in (Compromiso.REVISION_ACEPTADA, Compromiso.REVISION_RECHAZADA):
+                    if anterior.revision == Compromiso.REVISION_ACEPTADA:
+                        ajustar_puntaje_compromiso(anterior, -1)
+                    compromiso.revision = Compromiso.REVISION_PENDIENTE
+                    compromiso.verificado_en = None
+                    compromiso.verificador_id = None
+                compromiso.save()
+                registrar_evento('Compromiso editado', request=request, identificador_objetivo=str(compromiso_id))
+                if es_peticion_ajax(request):
+                    return JsonResponse({'ok': True, 'recargar': True, 'mensaje': 'Compromiso actualizado correctamente.'})
+                return redirect('tubo_tablero')
         if es_peticion_ajax(request):
             return respuesta_formulario(request, 'agenda_colectiva/_editar_compromiso_form.html', {
                 'form': form, 'form_action': request.path, 'modal': True,
@@ -485,12 +525,15 @@ def vista_editar_compromiso(request, compromiso_id):
 def asignar_item_traspasado(request, compromiso):
     from django import forms
 
+    items = items_compromiso().filter(
+        funcionario__cuenta_id=compromiso.responsable_id,
+        funcionario__delegacion_id=compromiso.territorio_id,
+        programacion__delegacion_id=compromiso.territorio_id,
+    )
+    if compromiso.programacion_id:
+        items = items.filter(programacion_id=compromiso.programacion_id)
     campo = forms.ModelChoiceField(
-        queryset=items_compromiso().filter(
-            programacion_id=compromiso.programacion_id,
-            funcionario__cuenta_id=compromiso.responsable_id,
-            funcionario__delegacion_id=compromiso.territorio_id,
-        ),
+        queryset=items,
         label='Ítem de medición',
         widget=forms.Select(attrs={'class': 'form-select'}),
     )
@@ -498,7 +541,8 @@ def asignar_item_traspasado(request, compromiso):
     form.fields['item'] = campo
     if request.method == 'POST' and form.is_valid():
         Compromiso.objects.filter(pk=compromiso.pk).update(
-            item=form.cleaned_data['item'], version=F('version') + 1,
+            item=form.cleaned_data['item'], programacion_id=form.cleaned_data['item'].programacion_id,
+            version=F('version') + 1,
         )
         registrar_evento('Ítem de compromiso asignado', request=request, identificador_objetivo=str(compromiso.pk))
         return guardado_ok(request, reverse('tubo_tablero'))
@@ -509,14 +553,14 @@ def asignar_item_traspasado(request, compromiso):
     return render(request, 'loginApp/security_form.html', contexto)
 
 
-@role_permission_required('agenda.edit')
+@login_required
 @require_POST
 @transaction.atomic
 def reenviar_compromiso(request, compromiso_id):
     compromiso = get_object_or_404(Compromiso.objects.select_for_update().filter(
         pk__in=_compromisos_visibles(request).values('pk'),
     ), pk=compromiso_id)
-    if compromiso.estado != Compromiso.ESTADO_REALIZADO or compromiso.revision != Compromiso.REVISION_CORRECCION:
+    if not puede_gestionar_compromiso(request, compromiso) or compromiso.estado != Compromiso.ESTADO_REALIZADO or compromiso.revision != Compromiso.REVISION_CORRECCION:
         raise PermissionDenied
     try:
         validar_envio_compromiso(compromiso)
@@ -538,7 +582,7 @@ def vista_eliminar_compromiso(request, compromiso_id):
     compromiso = get_object_or_404(Compromiso.objects.select_for_update().filter(
         pk__in=_compromisos_visibles(request).values('pk'),
     ), pk=compromiso_id)
-    if not compromiso.editable or compromiso.estado == Compromiso.ESTADO_REALIZADO:
+    if not puede_gestionar_compromiso(request, compromiso) or not compromiso.editable or compromiso.estado == Compromiso.ESTADO_REALIZADO:
         raise PermissionDenied
     compromiso.delete(user=request.user)
     registrar_evento('Compromiso eliminado (recuperable)', request=request, identificador_objetivo=str(compromiso_id))
@@ -546,7 +590,7 @@ def vista_eliminar_compromiso(request, compromiso_id):
     return eliminado_ok(request, reverse('tubo_tablero'), f'El compromiso {compromiso_id} se movió a la papelera.')
 
 
-@role_permission_required('agenda.edit')
+@login_required
 def vista_cambiar_estado(request, compromiso_id):
     if request.method != 'POST':
         return redirect('tubo_tablero')
@@ -567,7 +611,7 @@ def vista_cambiar_estado(request, compromiso_id):
                 error = 'Estado no válido.'
             elif nuevo_estado == compromiso.estado:
                 error = 'El compromiso ya se encuentra en ese estado.'
-            elif nuevo_estado not in compromiso.estados_disponibles:
+            elif not puede_gestionar_compromiso(request, compromiso) or nuevo_estado not in compromiso.estados_disponibles:
                 error = 'El compromiso está bloqueado para cambios de estado.'
             else:
                 estado_anterior = compromiso.estado
@@ -620,7 +664,7 @@ def vista_cambiar_estado(request, compromiso_id):
 
 
 @capability_required('reasigna_compromisos')
-@role_permission_required('agenda.edit')
+@login_required
 @require_POST
 @transaction.atomic
 def vista_reasignar_compromiso(request, compromiso_id):
@@ -631,15 +675,18 @@ def vista_reasignar_compromiso(request, compromiso_id):
         messages.error(request, 'Compromiso no encontrado.')
         return redirect('tubo_tablero')
 
-    if not compromiso.editable or compromiso.estado == Compromiso.ESTADO_REALIZADO:
+    if not puede_gestionar_compromiso(request, compromiso) or not compromiso.editable or compromiso.estado == Compromiso.ESTADO_REALIZADO:
         raise PermissionDenied
     responsable_id = request.POST.get('responsable_id')
     nuevo_responsable = User.objects.filter(pk=responsable_id, is_active=True).first() if responsable_id else None
 
+    if nuevo_responsable is None:
+        messages.error(request, 'Asigna un usuario responsable al compromiso.')
+        return redirect('tubo_tablero')
+
     if nuevo_responsable is not None and not es_vision_global(request.user):
-        delegacion = delegacion_filtro(request)
         perfil = obtener_perfil(nuevo_responsable)
-        if delegacion is None or perfil.delegacion_id != delegacion.pk:
+        if perfil.delegacion_id != compromiso.territorio_id:
             messages.error(request, 'No puedes reasignar a un usuario de otra delegación.')
             return redirect('tubo_tablero')
 

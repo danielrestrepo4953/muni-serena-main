@@ -43,7 +43,9 @@
 {% if periodo_form.fecha_inicio %}
 <div class="row g-3 mb-4">
     <div class="col-md-6">{{ periodo_form.fecha_inicio.label_tag }}{{ periodo_form.fecha_inicio }}{{ periodo_form.fecha_inicio.errors }}</div>
-    <div class="col-md-6">{{ periodo_form.fecha_fin.label_tag }}{{ periodo_form.fecha_fin }}{{ periodo_form.fecha_fin.errors }}</div>
+    <div class="col-md-6">{{ periodo_form.fecha_fin.label_tag }}{{ periodo_form.fecha_fin }}{{ periodo_form.fecha_fin.errors }}
+        <button type="button" class="btn btn-sm btn-outline-secondary mt-2" data-periodo-trimestral>Calcular término trimestral</button>
+    </div>
 </div>
 {% endif %}
 {% include 'configurarMetasApp/_items_periodo.html' %}

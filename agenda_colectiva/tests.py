@@ -417,7 +417,7 @@ class TuboTableroSinResponsableTests(TestCase):
         respuesta = self.client.get(reverse('tubo_tablero'), secure=True)
         self.assertEqual(respuesta.status_code, 200)
         self.assertContains(respuesta, 'No asignado')
-        self.assertContains(respuesta, 'class="modal-dialog modal-fullscreen"')
+        self.assertContains(respuesta, 'class="modal-dialog modal-xl modal-dialog-scrollable"')
         self.assertContains(respuesta, 'class="compromiso-form-grid"')
         modal_crear = respuesta.content.index(b'<div class="modal fade modal-compromiso" id="modalCrear"')
         self.assertGreater(modal_crear, respuesta.content.index(b'</main>'))
@@ -436,7 +436,7 @@ class TuboTableroSinResponsableTests(TestCase):
         )
         self.assertGreater(modal_tabla, respuesta_tabla.content.index(b'</main>'))
         self.assertGreater(modal_tabla, respuesta_tabla.content.index(b'</footer>'))
-        self.assertContains(respuesta_tabla, 'class="modal-dialog modal-fullscreen"')
+        self.assertContains(respuesta_tabla, 'class="modal-dialog modal-xl modal-dialog-scrollable"')
         respuesta_modal = self.client.get(
             reverse('tubo_tablero'), {'vista': 'tabla', 'caso': '1'}, secure=True,
         )
@@ -757,13 +757,75 @@ class RevisionCompromisoTests(TestCase):
         self.assertEqual(self.client.post(reverse('reenviar_compromiso', args=[compromiso.pk]), **ajax).status_code, 302)
         aceptar = {'estado': Compromiso.REVISION_ACEPTADA}
         self.assertEqual(self.client.post(verificar, aceptar, **ajax).status_code, 200)
-        self.assertEqual(self.client.post(verificar, aceptar, **ajax).status_code, 403)
+        self.assertEqual(self.client.post(verificar, aceptar, **ajax).status_code, 200)
         item.refresh_from_db()
         self.funcionario.refresh_from_db()
         self.assertEqual(item.avance, 1)
         self.assertEqual(self.funcionario.avance_actual, 1)
-        self.assertEqual(self.client.get(reverse('editar_compromiso', args=[compromiso.pk]), **ajax).status_code, 403)
+        self.assertEqual(self.client.get(reverse('editar_compromiso', args=[compromiso.pk]), **ajax).status_code, 200)
+        rechazar = {'estado': Compromiso.REVISION_RECHAZADA, 'comentario': 'Documento incorrecto para este compromiso.'}
+        self.assertEqual(self.client.post(verificar, rechazar, **ajax).status_code, 200)
+        self.assertEqual(self.client.post(verificar, rechazar, **ajax).status_code, 200)
+        item.refresh_from_db()
+        self.assertEqual(item.avance, 0)
         self.assertEqual(self.client.post(evidencias, **ajax).status_code, 403)
+
+    def test_editar_item_de_compromiso_aceptado_revierte_puntaje(self):
+        compromiso, item = self._compromiso_en_revision()
+        destino = ItemDesempeno.objects.create(
+            nombre='Inspecciones realizadas', funcionario=self.funcionario, programacion=compromiso.programacion,
+        )
+        compromiso.item = item
+        compromiso.estado = Compromiso.ESTADO_REALIZADO
+        compromiso.revision = Compromiso.REVISION_ACEPTADA
+        compromiso.save()
+        ItemDesempeno.objects.filter(pk=item.pk).update(avance=1)
+        Funcionario.objects.filter(pk=self.funcionario.pk).update(avance_actual=1)
+        editar = reverse('editar_compromiso', args=[compromiso.pk])
+        datos = {
+            'vecino': compromiso.vecino, 'telefono': compromiso.telefono,
+            'territorio': self.delegacion.pk, 'responsable': self.usuario.pk,
+            'descripcion': compromiso.descripcion, 'fecha_compromiso': compromiso.fecha_compromiso.isoformat(),
+            'item': destino.pk,
+        }
+        ajax = {'secure': True, 'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+        formulario = self.client.get(editar, **ajax)
+        self.assertContains(formulario, f'value="{compromiso.fecha_compromiso.isoformat()}"')
+        respuesta = self.client.post(editar, datos, **ajax)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTrue(respuesta.json()['ok'])
+        compromiso.refresh_from_db()
+        item.refresh_from_db()
+        self.funcionario.refresh_from_db()
+        self.assertEqual(compromiso.revision, Compromiso.REVISION_PENDIENTE)
+        self.assertEqual(compromiso.estado, Compromiso.ESTADO_REALIZADO)
+        self.assertEqual(compromiso.item_id, destino.pk)
+        self.assertEqual(item.avance, 0)
+        self.assertEqual(self.funcionario.avance_actual, 0)
+
+        ProgramacionPeriodo.objects.filter(pk=compromiso.programacion_id).update(
+            estado=ProgramacionPeriodo.ESTADO_CERRADO,
+        )
+        self.assertEqual(self.client.post(editar, datos, **ajax).status_code, 403)
+
+    def test_tanda_guarda_validos_y_mantiene_formulario_abierto(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from evidenciasApp.tests import PNG
+        from tempfile import TemporaryDirectory
+
+        compromiso, _ = self._compromiso_en_revision()
+        url = reverse('evidencias_compromiso', args=[compromiso.pk])
+        with TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
+            respuesta = self.client.post(url, {'imagen': [
+                SimpleUploadedFile('foto.png', PNG),
+                SimpleUploadedFile('informe.pdf', b'%PDF-1.7'),
+                SimpleUploadedFile('falso.pdf', b'datos no PDF'),
+            ]}, secure=True, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertContains(respuesta, 'Archivos adjuntados: 2', status_code=400)
+        self.assertContains(respuesta, 'falso.pdf', status_code=400)
+        self.assertContains(respuesta, 'multiple', status_code=400)
+        self.assertEqual(compromiso.evidencias.count(), 2)
 
     def test_traspaso_conserva_finalizados_y_bloquea_aceptacion_sin_item(self):
         from agenda_colectiva.services import trasladar_compromisos

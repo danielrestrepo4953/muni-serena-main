@@ -140,3 +140,52 @@ def trasladar_compromisos(programacion, anterior):
         Compromiso.objects.filter(pk=compromiso.pk).update(
             programacion=programacion, item_id=item_id, version=compromiso.version + 1,
         )
+
+
+
+def delegaciones_gestion_compromiso(request):
+    perfil = getattr(request.user, 'security_profile', None)
+    if perfil is None:
+        return set()
+    return set(perfil.delegaciones_autorizadas.filter(activo=True).values_list('pk', flat=True)) or (
+        {perfil.delegacion_id} if perfil.delegacion_id else set()
+    )
+
+
+def puede_gestionar_compromiso(request, compromiso):
+    from rolCRUDApp.decorators import user_has_role_permission
+
+    if compromiso.es_historico:
+        return False
+    alcance = getattr(request, '_gestion_compromisos', None)
+    if alcance is None:
+        alcance = (
+            user_has_role_permission(request.user, 'agenda.manage_all'),
+            user_has_role_permission(request.user, 'agenda.manage_delegation'),
+            user_has_role_permission(request.user, 'agenda.manage_own'),
+            delegaciones_gestion_compromiso(request),
+        )
+        request._gestion_compromisos = alcance
+    total, territorial, propio, delegaciones = alcance
+    return total or (
+        compromiso.territorio_id in delegaciones and (
+            territorial or (
+                propio and compromiso.responsable_id == request.user.pk
+                and compromiso.revision in (compromiso.REVISION_PENDIENTE, compromiso.REVISION_CORRECCION)
+            )
+        )
+    )
+
+
+def ajustar_puntaje_compromiso(compromiso, cantidad):
+    from django.db.models import F
+    from ficha_desempeno.models import Funcionario, ItemDesempeno
+
+    if compromiso.item_id is not None and cantidad:
+        items = ItemDesempeno.objects.filter(pk=compromiso.item_id)
+        funcionarios = Funcionario.objects.filter(pk=compromiso.item.funcionario_id)
+        if cantidad < 0:
+            items = items.filter(avance__gt=0)
+            funcionarios = funcionarios.filter(avance_actual__gt=0)
+        items.update(avance=F('avance') + cantidad)
+        funcionarios.update(avance_actual=F('avance_actual') + cantidad)
