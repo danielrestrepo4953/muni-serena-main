@@ -75,7 +75,7 @@ class EvidenciaUploadTests(TestCase):
 
         compromiso = Compromiso.objects.create(
             vecino='Vecina Evidencia', telefono='+56911112222',
-            territorio=self.delegacion, descripcion='Compromiso para evidencia',
+            territorio=self.delegacion, responsable=self.user, descripcion='Compromiso para evidencia',
             fecha_compromiso=timezone.localdate(),
         )
         respuesta = self.client.get(

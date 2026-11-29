@@ -32,8 +32,8 @@ from sgr_project.modal import (
 from sgr_project.paginacion import paginar
 from .forms import CompromisoForm, etiqueta_gestion
 from .models import Compromiso, CompromisoAvance
-from .services import (ajustar_puntaje_compromiso, delegaciones_gestion_compromiso, filtrar_revision_vigente,
-                       items_compromiso, puede_gestionar_compromiso,
+from .services import (ajustar_puntaje_compromiso, alcance_adjuntos, delegaciones_gestion_compromiso, filtrar_revision_vigente,
+                       items_compromiso, puede_gestionar_adjuntos, puede_gestionar_compromiso,
                        programaciones_vigentes_compromisos, validar_envio_compromiso)
 from django.views.decorators.http import require_GET, require_POST
 
@@ -214,8 +214,10 @@ def _contexto_tubo(request, form=None, caso_origen=None, etapa_origen=None):
     vision_global = es_vision_global(request.user) or user_has_role_permission(request.user, 'agenda.manage_all')
     delegacion = None if vision_global else delegacion_filtro(request)
     compromisos = list(_compromisos_del_tablero(request))
+    alcance_evidencias = alcance_adjuntos(request.user)
     for compromiso in compromisos:
         compromiso.puede_gestionar = puede_gestionar_compromiso(request, compromiso)
+        compromiso.puede_adjuntar = puede_gestionar_adjuntos(request.user, compromiso, alcance=alcance_evidencias)
         compromiso.total_evidencias_actividad = (
             sum(
                 len(actividad.evidencias.all())

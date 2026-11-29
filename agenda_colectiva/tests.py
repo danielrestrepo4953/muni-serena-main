@@ -16,7 +16,7 @@ from .forms import CompromisoForm
 from .models import Compromiso, CompromisoAvance
 from vecinosApp.models import Vecino
 from atencion_social.models import CasoSocial
-from rolCRUDApp.models import UserRole, rol
+from rolCRUDApp.models import UserRole, permiso, rol
 
 User = get_user_model()
 
@@ -876,6 +876,53 @@ class RevisionCompromisoTests(TestCase):
             estado=ProgramacionPeriodo.ESTADO_CERRADO,
         )
         self.assertEqual(self.client.post(editar, datos, **ajax).status_code, 403)
+
+    def test_delegado_solo_gestiona_adjuntos_de_sus_compromisos_y_coordinador_de_otra_delegacion(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        propio, _ = self._compromiso_en_revision()
+        ajeno = Compromiso.objects.create(
+            vecino='Vecina externa', telefono='+56912345678', territorio=self.delegacion,
+            descripcion='Compromiso de otra persona', responsable=self.admin,
+            fecha_compromiso=propio.fecha_compromiso,
+        )
+        perfil = rol.objects.create(nombre='Delegado de prueba')
+        perfil.permisos.add(*permiso.objects.filter(codigo__in=(
+            'agenda.view', 'agenda.manage_delegation', 'evidencias.view', 'evidencias.create',
+        )))
+        UserRole.objects.create(user=self.usuario, rol=perfil)
+        self.client.force_login(self.usuario)
+
+        url_propio = reverse('evidencias_compromiso', args=[propio.pk])
+        url_ajeno = reverse('evidencias_compromiso', args=[ajeno.pk])
+        tablero = self.client.get(reverse('tubo_tablero'), secure=True)
+        self.assertContains(tablero, f'data-modal-url="{url_propio}"', count=1)
+        self.assertNotContains(tablero, f'data-modal-url="{url_ajeno}"')
+        adjunto = Evidencia.objects.create(titulo='Adjunto ajeno', compromiso=ajeno, subido_por=self.admin,
+                                          delegacion=ajeno.territorio, imagen='prueba.pdf')
+        self.assertEqual(self.client.post(url_ajeno, {'eliminar': adjunto.pk}, secure=True).status_code, 403)
+
+        perfil.permisos.add(permiso.objects.get(codigo='agenda.manage_all'))
+        otra = Delegacion.objects.create(nombre='Otra delegación', direccion='Calle de prueba')
+        ajeno.territorio = otra
+        ajeno.save()
+        tablero = self.client.get(reverse('tubo_tablero'), secure=True)
+        self.assertContains(tablero, f'data-modal-url="{url_ajeno}"', count=1)
+        modal = self.client.get(url_ajeno, secure=True)
+        self.assertContains(modal, 'name="imagen" multiple')
+        self.assertContains(modal, 'Enviar evidencia 1 a la papelera')
+        archivos = [SimpleUploadedFile(f'prueba-{numero}.pdf', b'%PDF-1.4') for numero in range(11)]
+        exceso = self.client.post(url_ajeno, {'imagen': archivos}, secure=True)
+        self.assertContains(exceso, 'Selecciona entre uno y diez archivos', status_code=400)
+        self.assertEqual(ajeno.evidencias.count(), 1)
+        self.assertContains(self.client.post(url_ajeno, {'eliminar': adjunto.pk}, secure=True),
+                            'Evidencia enviada a la papelera')
+
+    def test_bandeja_solicita_modal_de_solo_lectura(self):
+        compromiso, _ = self._compromiso_en_revision()
+        url = reverse('evidencias_compromiso', args=[compromiso.pk]) + '?solo_lectura=1'
+        self.assertNotContains(self.client.get(url, secure=True), 'name="imagen"')
+        self.assertEqual(self.client.post(url, {}, secure=True).status_code, 403)
 
     def test_adjunto_se_envia_a_papelera_solo_mientras_es_editable(self):
         compromiso, _ = self._compromiso_en_revision()

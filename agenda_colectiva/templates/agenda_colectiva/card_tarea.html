@@ -50,11 +50,6 @@
                 {% endif %}
                 <div class="text-danger"><strong>Límite:</strong> {{ task.fecha_compromiso }}</div>
                 {% include 'agenda_colectiva/_avances.html' with avances=task.avances.all %}
-                {% if 'view' in nav_actions.evidencias or 'create' in nav_actions.evidencias %}
-                <button type="button" class="btn btn-sm btn-outline-secondary mt-2"
-                        data-modal-url="{% url 'evidencias_compromiso' task.pk %}"
-                        data-modal-title="Evidencias de COMP-{{ task.pk }}">Ver evidencias</button>
-                {% endif %}
             </div>
 
 

@@ -13,6 +13,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import FileResponse, Http404
 
 from ActividadesApp.models import EvidenciaActividad
+from agenda_colectiva.services import puede_gestionar_adjuntos
 from auditoriaApp.services import registrar_evento
 from correspondenciaApp.models import Carta
 from evidenciasApp.models import Evidencia
@@ -47,10 +48,12 @@ def _puede_ver(request, delegacion, propietario_id=None):
 def _buscar_autorizado(request, ruta):
     evidencia = (
         Evidencia.objects.filter(imagen=ruta)
-        .select_related('delegacion', 'subido_por__security_profile')
+        .select_related('delegacion', 'subido_por__security_profile', 'compromiso__programacion')
         .first()
     )
     if evidencia is not None:
+        if evidencia.compromiso_id and puede_gestionar_adjuntos(request.user, evidencia.compromiso):
+            return True
         return _puede_ver(
             request, _delegacion_de_evidencia(evidencia), evidencia.subido_por_id,
         )

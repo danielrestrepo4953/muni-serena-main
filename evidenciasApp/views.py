@@ -17,7 +17,8 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from auditoriaApp.services import registrar_evento
 from agenda_colectiva.models import Compromiso, CompromisoAvance
-from agenda_colectiva.services import ajustar_puntaje_compromiso, puede_gestionar_compromiso, tiene_evidencia_anterior, validar_envio_compromiso
+from agenda_colectiva.services import (ajustar_puntaje_compromiso, compromisos_para_adjuntar,
+                                       puede_gestionar_adjuntos, tiene_evidencia_anterior, validar_envio_compromiso)
 from gestorPeriodosApp.models import ProgramacionPeriodo
 from loginApp.security import aplicar_filtro_delegacion, delegacion_filtro
 from ActividadesApp.views import actividades_visibles
@@ -84,14 +85,12 @@ def _contexto_subida(request, form):
 
 def _compromiso_para_evidencia(request):
     """Compromiso precargado desde la agenda, respetando el alcance por delegación."""
-    from agenda_colectiva.models import Compromiso
-
     compromiso_id = request.GET.get('compromiso') or request.POST.get('compromiso')
     if not compromiso_id:
         return None
-    return aplicar_filtro_delegacion(
-        request, Compromiso.objects.all(), 'territorio',
-    ).filter(pk=compromiso_id).first()
+    if not compromiso_id.isascii() or not compromiso_id.isdigit() or len(compromiso_id) > 18:
+        return None
+    return compromisos_para_adjuntar(request.user).filter(pk=compromiso_id).first()
 
 
 def _puede_validar_evidencias(user):
@@ -267,19 +266,21 @@ def _compromisos_evidencias(request):
 @login_required
 @require_http_methods(("GET", "POST"))
 def evidencias_compromiso(request, compromiso_id):
-    puede_subir = user_has_role_permission(request.user, 'evidencias.create')
-    puede_eliminar = user_has_role_permission(request.user, 'evidencias.delete')
-    if not (puede_subir or puede_eliminar or user_has_role_permission(request.user, 'evidencias.view')):
+    solo_lectura = request.GET.get('solo_lectura') == '1'
+    puede_ver = user_has_role_permission(request.user, 'evidencias.view')
+    puede_cargar = user_has_role_permission(request.user, 'evidencias.create')
+    if not (puede_ver or puede_cargar) or (solo_lectura and request.method != 'GET'):
         raise PermissionDenied
 
     with transaction.atomic():
-        consulta = _compromisos_evidencias(request)
+        consulta = Compromiso.objects.all()
         if request.method == 'POST':
             consulta = consulta.select_for_update()
         compromiso = get_object_or_404(consulta, pk=compromiso_id)
-        editable = puede_gestionar_compromiso(request, compromiso) and compromiso.editable
-        puede_subir = puede_subir and editable
-        puede_eliminar = puede_eliminar and editable
+        puede_subir = not solo_lectura and puede_gestionar_adjuntos(request.user, compromiso)
+        puede_eliminar = puede_subir
+        if not puede_subir and not (puede_ver and _compromisos_evidencias(request).filter(pk=compromiso.pk).exists()):
+            raise PermissionDenied
         eliminada = False
         errores = []
         guardadas = 0
@@ -423,12 +424,13 @@ def subir_evidencia(request):
     volver = (request.POST.get('volver') or request.GET.get('volver') or '').strip()
     if request.method == 'POST':
         form = EvidenciaUploadForm(request.POST, request.FILES, delegacion=delegacion)
+        form.fields['compromiso'].queryset = compromisos_para_adjuntar(request.user)
         if form.is_valid():
             imagen = form.cleaned_data['imagen']
             compromiso = form.cleaned_data['compromiso']
             if compromiso is not None:
-                compromiso = get_object_or_404(_compromisos_evidencias(request).select_for_update(), pk=compromiso.pk)
-                if not puede_gestionar_compromiso(request, compromiso) or not compromiso.editable:
+                compromiso = get_object_or_404(Compromiso.objects.select_for_update(), pk=compromiso.pk)
+                if not puede_gestionar_adjuntos(request.user, compromiso):
                     raise PermissionDenied
                 delegacion = compromiso.territorio
             evidencia = Evidencia.objects.create(
@@ -473,6 +475,7 @@ def subir_evidencia(request):
         inicial['compromiso'] = compromiso_inicial.pk
         inicial['titulo'] = f'Evidencia COMP-{compromiso_inicial.pk} · {compromiso_inicial.vecino}'
     form = EvidenciaUploadForm(delegacion=delegacion, initial=inicial)
+    form.fields['compromiso'].queryset = compromisos_para_adjuntar(request.user)
     if es_peticion_ajax(request):
         return respuesta_formulario(request, PLANTILLA_SUBIDA, _contexto_subida(request, form))
     return redirect('dashboard_evidencias')

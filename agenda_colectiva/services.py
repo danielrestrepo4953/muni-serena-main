@@ -165,6 +165,28 @@ def delegaciones_gestion_compromiso(request):
     )
 
 
+def alcance_adjuntos(user):
+    from rolCRUDApp.decorators import user_has_role_permission
+
+    puede_cargar = user_has_role_permission(user, 'evidencias.create')
+    return puede_cargar, puede_cargar and user_has_role_permission(user, 'agenda.manage_all')
+
+
+def compromisos_para_adjuntar(user):
+    from .models import Compromiso
+
+    _, alcance_global = alcance_adjuntos(user)
+    queryset = Compromiso.objects.select_related('territorio')
+    return queryset if alcance_global else queryset.filter(responsable=user)
+
+
+def puede_gestionar_adjuntos(user, compromiso, *, alcance=None):
+    puede_cargar, alcance_global = alcance if alcance is not None else alcance_adjuntos(user)
+    return compromiso.editable and (alcance_global or (
+        puede_cargar and compromiso.responsable_id == user.pk
+    ))
+
+
 def puede_gestionar_compromiso(request, compromiso):
     from rolCRUDApp.decorators import user_has_role_permission
 

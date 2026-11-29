@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import F
 from django.contrib.auth import get_user_model, login as auth_login
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.forms import AuthenticationForm, SetPasswordForm
@@ -22,7 +23,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from agenda_colectiva.models import Compromiso
-from agenda_colectiva.services import filtrar_revision_vigente, puede_gestionar_compromiso
+from agenda_colectiva.services import compromisos_para_adjuntar, filtrar_revision_vigente, puede_gestionar_adjuntos
 from atencion_social.models import CasoSocial
 from auditoriaApp.services import registrar_evento
 from evidenciasApp.forms import EvidenciaUploadForm
@@ -481,15 +482,14 @@ def api_subir_evidencia(request):
 
     delegacion = delegacion_filtro(request)
     form = EvidenciaUploadForm(data, request.FILES, delegacion=delegacion)
+    form.fields['compromiso'].queryset = compromisos_para_adjuntar(request.user)
     if not form.is_valid():
         return JsonResponse({'ok': False, 'errors': form.errors}, status=400)
 
     compromiso = form.cleaned_data['compromiso']
     if compromiso is not None:
-        compromiso = aplicar_filtro_delegacion(request, Compromiso.objects.select_for_update(), 'territorio').filter(
-            pk=compromiso.pk,
-        ).first()
-        if compromiso is None or not puede_gestionar_compromiso(request, compromiso) or not compromiso.editable:
+        compromiso = Compromiso.objects.select_for_update().filter(pk=compromiso.pk).first()
+        if compromiso is None or not puede_gestionar_adjuntos(request.user, compromiso):
             return JsonResponse({'ok': False, 'error': 'compromiso_bloqueado'}, status=403)
         delegacion = compromiso.territorio
 
@@ -514,6 +514,8 @@ def api_subir_evidencia(request):
         imagen=f'evidencias/pendientes/{nombre_archivo}',
         estado=Evidencia.ESTADO_PENDIENTE,
     )
+    if compromiso:
+        Compromiso.objects.filter(pk=compromiso.pk).update(version=F('version') + 1)
     return JsonResponse({'ok': True, 'id': evidencia.pk, 'imagen_url': evidencia.imagen_url}, status=201)
 
 
