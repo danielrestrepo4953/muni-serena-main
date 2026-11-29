@@ -1,11 +1,11 @@
 import os
 import uuid
-from datetime import date, timedelta
 
-from django.conf import settings
+from django.core.files.storage import default_storage
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q
+from django.db import transaction
+from django.db.models import Prefetch, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -26,7 +26,8 @@ from sgr_project.utils import nombre_de_usuario
 from vecinosApp.forms import VecinoForm
 from vecinosApp.models import JuntaVecinal, Vecino, VecinoRutPrefijo
 from .forms import AtencionSecuencialForm, CasoSocialForm, organizaciones_presididas_por
-from .models import CasoSocial, CasoSocialRutPrefijo
+from .models import AtencionCaso, CasoSocial, CasoSocialRutPrefijo
+from .services import evidencias_de_etapa, puede_editar_etapa
 
 
 def _casos_visibles(request):
@@ -261,56 +262,47 @@ def vista_crear_caso(request):
     return redirect('lista_casos')
 
 
-def _compromiso_del_caso(caso):
-    return Compromiso.objects.filter(caso_social=caso).order_by('id').first()
-
-
-def _crear_compromiso_desde_caso(request, caso, atencion):
-    """Ingresa la gestión al tubo de trabajo creando el compromiso vecinal (RF-016)."""
-    if caso.delegacion_id is None:
-        messages.warning(request, 'No se ingresó al tubo: el caso no tiene delegación asignada.')
-        return None
-    return Compromiso.objects.create(
-        vecino=caso.nombre_vecino,
-        telefono=caso.telefono,
-        territorio=caso.delegacion,
-        descripcion=f'[Atención social] {atencion.servicio}',
-        estado=Compromiso.ESTADO_INGRESADO,
-        fecha_compromiso=date.today() + timedelta(days=3),
-        responsable=request.user,
-        creado_por=request.user,
-        caso_social=caso,
-    )
-
-
-def _guardar_evidencia_adjunta(request, archivo, caso):
-    """Guarda la imagen adjunta como evidencia pendiente de validación."""
-    extension = os.path.splitext(archivo.name)[1].lower()
-    nombre_archivo = f'evidencia_{int(timezone.now().timestamp())}_{uuid.uuid4().hex[:8]}{extension}'
-    carpeta = os.path.join(settings.MEDIA_ROOT, 'evidencias', 'pendientes')
-    os.makedirs(carpeta, exist_ok=True)
-    with open(os.path.join(carpeta, nombre_archivo), 'wb+') as destino:
-        for chunk in archivo.chunks():
-            destino.write(chunk)
-    return Evidencia.objects.create(
-        titulo=f'Atención social — {caso.nombre_vecino}',
-        responsable=nombre_de_usuario(request.user),
-        subido_por=request.user,
-        delegacion=caso.delegacion,
-        imagen=f'evidencias/pendientes/{nombre_archivo}',
-        estado=Evidencia.ESTADO_PENDIENTE,
-    )
+def _guardar_adjuntos_etapa(request, etapa, form):
+    rutas = []
+    try:
+        for archivo in form.cleaned_data['evidencia_archivo']:
+            extension = os.path.splitext(archivo.name)[1].lower()
+            ruta = default_storage.save(f'evidencias/pendientes/{uuid.uuid4().hex}{extension}', archivo)
+            rutas.append(ruta)
+            etapa.evidencias.add(Evidencia.objects.create(
+                titulo=f'Atención social — {etapa.caso.nombre_vecino}',
+                responsable=nombre_de_usuario(request.user),
+                subido_por=request.user, delegacion=etapa.caso.delegacion,
+                imagen=ruta, estado=Evidencia.ESTADO_PENDIENTE,
+            ))
+    except Exception:
+        for ruta in rutas:
+            default_storage.delete(ruta)
+        raise
 
 
 @role_permission_required('social.view')
 def vista_detalle_caso(request, caso_id):
     caso = get_object_or_404(_casos_visibles(request), pk=caso_id)
 
+    etapas = list(caso.atenciones.select_related('tipo_atencion', 'subtipo_atencion').prefetch_related(
+        Prefetch('compromisos', queryset=Compromiso.objects.all(), to_attr='compromisos_activos'),
+    ))
+    puede_crear_agenda = (
+        caso.delegacion_id is not None
+        and user_has_role_permission(request.user, 'agenda.view')
+        and user_has_role_permission(request.user, 'agenda.create')
+    )
+    for etapa in etapas:
+        etapa.adjuntos = evidencias_de_etapa(etapa)
+        etapa.puede_editar = puede_editar_etapa(request.user, etapa)
+
     context = {
         'caso': caso,
+        'etapas': etapas,
         'limite_alcanzado': caso.limite_alcanzado,
-        'form_atencion': AtencionSecuencialForm(),
-        'compromiso': _compromiso_del_caso(caso),
+        'puede_crear_agenda': puede_crear_agenda,
+        'compromiso': Compromiso.objects.filter(caso_social=caso, etapa_social__isnull=True).first(),
     }
     return render(request, 'atencion_social/detalle_caso.html', context)
 
@@ -342,54 +334,84 @@ def vista_editar_caso(request, caso_id):
     })
 
 
-@role_permission_required('social.edit')
-def vista_agregar_atencion(request, caso_id):
-    caso = get_object_or_404(_casos_visibles(request), pk=caso_id)
-    if request.method == 'POST':
-        form = AtencionSecuencialForm(request.POST, request.FILES)
-        if form.is_valid():
-            if caso.limite_alcanzado:
-                # Límite técnico absoluto exigido por la regla oficial (máximo 3 etapas)
-                form.add_error(None, 'Este caso social ya ha agotado el límite de 3 gestiones permitidas.')
-            else:
-                atencion = form.save(commit=False)
-                atencion.caso = caso
-                atencion.etapa = caso.total_atenciones + 1
-                atencion.fecha = date.today()
-                atencion.registrado_por = request.user
-                archivo = form.cleaned_data.get('evidencia_archivo')
-                if archivo is not None:
-                    atencion.evidencia = _guardar_evidencia_adjunta(request, archivo, caso)
-                atencion.save()
+def _destino_etapa(request, etapa, abrir_agenda):
+    if abrir_agenda:
+        return guardado_ok(request, f"{reverse('tubo_tablero')}?etapa={etapa.pk}")
+    return guardado_ok(request, reverse('detalle_caso', args=[etapa.caso_id]))
 
-                if atencion.ingresa_tubo:
-                    compromiso = _compromiso_del_caso(caso) or _crear_compromiso_desde_caso(request, caso, atencion)
-                    if compromiso is not None:
-                        messages.info(
-                            request,
-                            f'La gestión ingresó al tubo de trabajo: sigue el compromiso #{compromiso.pk} '
-                            'en la agenda colectiva.',
-                        )
-                messages.success(request, 'Gestión social secuencial guardada con éxito en el historial.')
-                return guardado_ok(request, reverse('detalle_caso', kwargs={'caso_id': caso.pk}))
-        if es_peticion_ajax(request):
-            return respuesta_formulario(request, 'partials/modal_form_body.html', {
-                'form': form,
-                'form_action': request.path,
-                'button_label': 'Guardar gestión',
-                'form_enctype': 'multipart/form-data',
-            })
-        messages.error(request, 'Error de validación al agregar atención.')
-        return redirect('detalle_caso', caso_id=caso.pk)
+
+def _validar_ingreso_agenda(request, caso, form):
+    if not caso.delegacion_id:
+        form.add_error('ingresa_tubo', 'Asigna una delegación al caso antes de ingresar al tubo de trabajo.')
+    elif not all(user_has_role_permission(request.user, permiso) for permiso in ('agenda.view', 'agenda.create')):
+        form.add_error('ingresa_tubo', 'Necesitas permiso para crear compromisos en la agenda.')
+
+
+@role_permission_required('social.edit')
+@transaction.atomic
+def vista_agregar_atencion(request, caso_id):
+    casos = _casos_visibles(request)
+    if request.method == 'POST':
+        casos = casos.select_for_update()
+    caso = get_object_or_404(casos, pk=caso_id)
+    form = AtencionSecuencialForm(request.POST or None, request.FILES or None)
+    if request.method == 'POST' and form.is_valid():
+        abrir_agenda = form.cleaned_data['ingresa_tubo']
+        if abrir_agenda:
+            _validar_ingreso_agenda(request, caso, form)
+        if caso.limite_alcanzado:
+            form.add_error(None, 'Este caso social ya ha agotado el límite de 3 gestiones permitidas.')
+        if not form.errors:
+            etapa = form.save(commit=False)
+            etapa.caso = caso
+            etapa.etapa = caso.total_atenciones + 1
+            etapa.fecha = timezone.localdate()
+            etapa.registrado_por = request.user
+            etapa.ingresa_tubo = False
+            etapa.save()
+            _guardar_adjuntos_etapa(request, etapa, form)
+            messages.success(request, 'Gestión social guardada en el historial.')
+            return _destino_etapa(request, etapa, abrir_agenda)
 
     if es_peticion_ajax(request):
         return respuesta_formulario(request, 'partials/modal_form_body.html', {
-            'form': AtencionSecuencialForm(),
-            'form_action': request.path,
-            'button_label': 'Guardar gestión',
+            'form': form, 'form_action': request.path, 'button_label': 'Guardar gestión',
             'form_enctype': 'multipart/form-data',
         })
+    if request.method == 'POST':
+        messages.error(request, 'Error de validación al agregar atención.')
     return redirect('detalle_caso', caso_id=caso.pk)
+
+
+@role_permission_required('social.edit')
+@transaction.atomic
+def vista_editar_etapa(request, caso_id, etapa_id):
+    casos = _casos_visibles(request)
+    if request.method == 'POST':
+        casos = casos.select_for_update()
+    caso = get_object_or_404(casos, pk=caso_id)
+    etapa = get_object_or_404(caso.atenciones.all(), pk=etapa_id)
+    if not puede_editar_etapa(request.user, etapa):
+        raise PermissionDenied
+    vinculada = etapa.compromisos.exists()
+    form = AtencionSecuencialForm(
+        request.POST or None, request.FILES or None, instance=etapa, vinculada=vinculada,
+    )
+    if request.method == 'POST' and form.is_valid():
+        abrir_agenda = form.cleaned_data.get('crear_compromiso', False) if vinculada else form.cleaned_data['ingresa_tubo']
+        if abrir_agenda:
+            _validar_ingreso_agenda(request, caso, form)
+        if not form.errors:
+            etapa = form.save(commit=False)
+            etapa.ingresa_tubo = vinculada
+            etapa.save()
+            _guardar_adjuntos_etapa(request, etapa, form)
+            registrar_evento('Etapa de atención social editada', request=request, identificador_objetivo=str(etapa.pk))
+            return _destino_etapa(request, etapa, abrir_agenda)
+
+    return render(request, 'atencion_social/editar_etapa.html', {
+        'form': form, 'caso': caso, 'etapa': etapa,
+    })
 
 
 @role_permission_required('social.delete')

@@ -1,7 +1,13 @@
 import json
 import os
 from datetime import date
+
 from django.conf import settings
+
+from evidenciasApp.models import Evidencia
+from loginApp.security import es_vision_global
+from rolCRUDApp.decorators import user_has_role_permission
+from rolCRUDApp.models import UserRole
 
 
 class CasosSocialesService:
@@ -74,3 +80,18 @@ class CasosSocialesService:
     def _save(cls, data):
         with open(cls._get_path(), 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
+
+def puede_editar_etapa(usuario, etapa):
+    if not user_has_role_permission(usuario, 'social.edit'):
+        return False
+    return (
+        etapa.registrado_por_id == usuario.pk
+        or es_vision_global(usuario)
+        or UserRole.objects.filter(
+            user=usuario, rol__estado=True, rol__nombre__in=('Delegado', 'Coordinador'),
+        ).exists()
+    )
+
+
+def evidencias_de_etapa(etapa):
+    return Evidencia.objects.filter(etapas_sociales=etapa).order_by('pk')

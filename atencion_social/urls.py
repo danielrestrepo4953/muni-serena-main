@@ -12,5 +12,6 @@ urlpatterns = [
     path('casos/<int:caso_id>/editar/', views.vista_editar_caso, name='editar_caso'),
     path('casos/<int:caso_id>/editar/vecino/', views.crear_vecino_beneficiario, name='crear_vecino_para_caso'),
     path('casos/<int:caso_id>/atencion/', views.vista_agregar_atencion, name='agregar_atencion'),
+    path('casos/<int:caso_id>/etapas/<int:etapa_id>/editar/', views.vista_editar_etapa, name='editar_etapa_social'),
     path('casos/<int:caso_id>/eliminar/', views.vista_eliminar_caso, name='eliminar_caso'),
 ]

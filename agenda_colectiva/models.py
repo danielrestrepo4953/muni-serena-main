@@ -102,6 +102,10 @@ class Compromiso(VersionedModel, SoftDeleteModel):
         null=True,
         blank=True,
     )
+    etapa_social = models.ForeignKey(
+        'atencion_social.AtencionCaso', on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='compromisos',
+    )
     actividad_origen = models.ForeignKey(
         'ActividadesApp.Actividad',
         on_delete=models.SET_NULL,

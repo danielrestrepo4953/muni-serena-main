@@ -16,7 +16,7 @@
                     {% for compromiso in proximos_a_vencer %}
                     <li class="py-2{% if not forloop.last %} border-bottom{% endif %}">
                         <a class="d-block text-reset text-decoration-none rounded px-1 py-1 sgr-fila-enlace"
-                           href="{% url 'tubo_tablero' %}?compromiso={{ compromiso.pk }}"
+                           data-agenda-filtro href="{% url 'tubo_tablero' %}?vista={{ vista }}&amp;compromiso={{ compromiso.pk }}"
                            aria-label="Abrir el compromiso COMP-{{ compromiso.pk }} de {{ compromiso.vecino }}">
                             <strong>COMP-{{ compromiso.pk }}</strong> · {{ compromiso.vecino }}
                             <span class="text-muted">— límite {{ compromiso.fecha_compromiso|date:'d/m/Y' }}</span>
@@ -49,7 +49,7 @@
                     {% for compromiso in vencidos %}
                     <li class="py-2{% if not forloop.last %} border-bottom{% endif %}">
                         <a class="d-block text-reset text-decoration-none rounded px-1 py-1 sgr-fila-enlace"
-                           href="{% url 'tubo_tablero' %}?compromiso={{ compromiso.pk }}"
+                           data-agenda-filtro href="{% url 'tubo_tablero' %}?vista={{ vista }}&amp;compromiso={{ compromiso.pk }}"
                            aria-label="Abrir el compromiso vencido COMP-{{ compromiso.pk }} de {{ compromiso.vecino }}">
                             <strong>COMP-{{ compromiso.pk }}</strong> · {{ compromiso.vecino }}
                             <span class="text-danger">— venció {{ compromiso.fecha_compromiso|date:'d/m/Y' }}</span>

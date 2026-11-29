@@ -17,6 +17,15 @@
     <li class="list-group-item text-muted">Este compromiso todavía no tiene evidencias.</li>
     {% endfor %}
 </ul>
+{% if actividades_con_adjuntos %}
+<ul class="list-group mb-3">
+    {% for actividad in actividades_con_adjuntos %}
+    <li class="list-group-item">
+        <a href="{% url 'ver_evidencias_actividad' actividad.pk %}">Ver evidencias ACT-{{ actividad.pk }} ({{ actividad.evidencias.all|length }})</a>
+    </li>
+    {% endfor %}
+</ul>
+{% endif %}
 {% if eliminada %}<p class="alert alert-success" role="status">Evidencia enviada a la papelera.</p>{% endif %}
 {% if guardadas %}<p class="alert alert-success" role="status">Archivos adjuntados: {{ guardadas }}.</p>{% endif %}
 {% if errores %}<ul class="alert alert-danger" role="alert">{% for error in errores %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}

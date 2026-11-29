@@ -181,7 +181,7 @@
         solicitudes.set(form, controlador);
         form.setAttribute('aria-busy', 'true');
         estadoBusqueda(form, 'Buscando…');
-        if (window.sgrEsqueleto) window.sgrEsqueleto.mostrar();
+        if (!agenda && window.sgrEsqueleto) window.sgrEsqueleto.mostrar();
 
         fetch(peticionURL, {
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
@@ -214,7 +214,7 @@
                 if (historial === 'push') history.pushState({sgrContenido: true}, '', url);
                 else if (historial !== 'none') history.replaceState({sgrContenido: true}, '', url);
                 document.dispatchEvent(new CustomEvent('sgr:contenido-cargado'));
-                devolverFoco(input.id);
+                if (!agenda) devolverFoco(input.id);
                 estadoBusqueda(form, '');
             })
             .catch(function (error) {
@@ -224,7 +224,7 @@
             .finally(function () {
                 if (solicitudes.get(form) !== controlador) return;
                 form.removeAttribute('aria-busy');
-                if (window.sgrEsqueleto) window.sgrEsqueleto.ocultar();
+                if (!agenda && window.sgrEsqueleto) window.sgrEsqueleto.ocultar();
             });
     }
 
@@ -267,9 +267,24 @@
 
     document.addEventListener('change', function (evento) {
         var select = evento.target;
+        var agenda = document.querySelector('form[data-smart-target="#agenda-resultados"]');
+        if (agenda && select.matches('[data-agenda-vencimiento]')) {
+            var destino = new URL(location.href);
+            destino.searchParams.delete('compromiso');
+            destino.searchParams.delete('vence');
+            var consulta = agenda.querySelector('[name=q]').value.trim();
+            if (consulta) destino.searchParams.set('q', consulta);
+            else destino.searchParams.delete('q');
+            Array.from(destino.searchParams.keys()).forEach(function (clave) {
+                if (clave === 'page' || clave.indexOf('page_') === 0) destino.searchParams.delete(clave);
+            });
+            window.clearTimeout(temporizadores.get(agenda));
+            if (select.value) destino.searchParams.set('vence', select.value);
+            cargarResultados(agenda, destino.href, 'push');
+            return;
+        }
         if (!select || !select.matches || !select.matches('#sgr-contenido select[name="per_page"]')) return;
         if (!select.form) return;
-        var agenda = document.querySelector('form[data-smart-target="#agenda-resultados"]');
         if (agenda && select.closest('#agenda-resultados')) {
             cargarResultados(agenda, urlDeFormulario(select.form), 'push');
             return;
@@ -281,12 +296,16 @@
     document.addEventListener('click', function (evento) {
         var objetivo = evento.target;
         if (!objetivo || !objetivo.closest) return;
-        var filtroAgenda = objetivo.closest('#agenda-resultados nav[aria-label="Filtros rápidos de compromisos"] a, #agenda-resultados a.sgr-chip, #agenda-resultados nav.sgr-paginador a');
+        var filtroAgenda = objetivo.closest('#agenda-resultados [data-agenda-filtro], #agenda-resultados nav[aria-label="Filtros rápidos de compromisos"] a, #agenda-resultados a.sgr-chip, #agenda-resultados nav.sgr-paginador a');
         var agenda = document.querySelector('form[data-smart-target="#agenda-resultados"]');
         if (agenda && filtroAgenda && !filtroAgenda.target && !evento.ctrlKey && !evento.metaKey) {
             var destino = new URL(filtroAgenda.href);
             var consulta = agenda.querySelector('[name=q]').value.trim();
             if (consulta) destino.searchParams.set('q', consulta);
+            else destino.searchParams.delete('q');
+            destino.searchParams.delete('fragmento');
+            destino.searchParams.delete('agenda_fragmento');
+            window.clearTimeout(temporizadores.get(agenda));
             evento.preventDefault();
             cargarResultados(agenda, destino.href, 'push');
             return;

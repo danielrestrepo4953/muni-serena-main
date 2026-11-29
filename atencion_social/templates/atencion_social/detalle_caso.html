@@ -10,11 +10,27 @@
 
         <h4 class="mt-4">Gestiones Realizadas ({{ caso.total_atenciones }} de un máximo de 3)</h4>
         <div class="timeline mt-3">
-            {% for atencion in caso.atenciones.all %}
+            {% for atencion in etapas %}
             <div class="card mb-3 border-start border-4 border-success">
                 <div class="card-body">
+                    <details class="mb-2">
+                        <summary>Etapa {{ atencion.etapa }} · Evidencias</summary>
+                        <ul class="mb-0">
+                            {% for evidencia in atencion.adjuntos %}
+                            <li>
+                                <a href="{{ evidencia.imagen_url }}" target="_blank" rel="noopener">
+                                    <img src="{{ evidencia.imagen_url }}" alt="" width="160" loading="lazy"
+                                         class="img-thumbnail d-block mb-1">
+                                    {{ evidencia.titulo }}
+                                </a>
+                                <span class="badge bg-secondary">{{ evidencia.estado }}</span>
+                            </li>
+                            {% empty %}
+                            <li class="text-muted">Sin evidencias adjuntas.</li>
+                            {% endfor %}
+                        </ul>
+                    </details>
                     <div class="d-flex justify-content-between mb-2">
-                        <span class="badge bg-success">Etapa {{ atencion.etapa }}</span>
                         <span class="text-muted small"><strong>Fecha Registro:</strong> {{ atencion.fecha }}</span>
                     </div>
                     <p class="mb-1"><strong>Servicio:</strong> {{ atencion.servicio }}</p>
@@ -23,15 +39,22 @@
                         <strong>Subtipo:</strong> {{ atencion.subtipo_atencion|default:"—" }}
                     </p>
                     {% if atencion.requiere_visita %}<span class="badge bg-warning text-dark">Requiere visita domiciliaria</span>{% endif %}
-                    {% if atencion.ingresa_tubo %}<span class="badge bg-primary">Ingresó al tubo de trabajo</span>{% endif %}
-                    <p class="mb-1"><strong>Observación:</strong> {{ atencion.observacion }}</p>
-                    {% if atencion.evidencia %}
+                    {% for compromiso_etapa in atencion.compromisos_activos %}
                     <p class="mb-1">
-                        <strong>Evidencia adjunta:</strong>
-                        <a href="{{ atencion.evidencia.imagen_url }}" target="_blank" rel="noopener">{{ atencion.evidencia.titulo }}</a>
-                        <span class="badge {% if atencion.evidencia.estado == 'Aceptada' %}bg-success{% elif atencion.evidencia.estado == 'Rechazada' %}bg-danger{% elif atencion.evidencia.estado == 'Corrección solicitada' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ atencion.evidencia.estado }}</span>
+                        {% if 'view' in nav_actions.agenda %}
+                        <a href="{% url 'tubo_tablero' %}?compromiso={{ compromiso_etapa.pk }}">COMP-{{ compromiso_etapa.pk }}</a>
+                        {% else %}
+                        COMP-{{ compromiso_etapa.pk }}
+                        {% endif %}
                     </p>
+                    {% endfor %}
+                    {% if atencion.puede_editar and puede_crear_agenda %}
+                    <p class="mb-1"><a href="{% url 'tubo_tablero' %}?etapa={{ atencion.pk }}">Crear compromiso desde esta gestión</a></p>
                     {% endif %}
+                    {% if atencion.puede_editar %}
+                    <a class="btn btn-sm btn-outline-primary mb-2" href="{% url 'editar_etapa_social' caso.pk atencion.pk %}">Editar etapa {{ atencion.etapa }}</a>
+                    {% endif %}
+                    <p class="mb-1"><strong>Observación:</strong> {{ atencion.observacion }}</p>
                     <p class="mb-0"><strong>Estado:</strong> <span class="badge bg-info">{{ atencion.resultado }}</span></p>
                 </div>
             </div>
@@ -54,9 +77,9 @@
                 <button type="button" class="btn btn-success w-100 mt-2" data-modal-url="{% url 'agregar_atencion' caso.id %}" data-modal-title="Registrar gestión">Registrar gestión</button>
                 {% endif %}
                 <hr>
-                {% if compromiso %}
-                <a href="{% url 'tubo_tablero' %}?caso={{ caso.id }}" class="btn btn-outline-primary w-100 mb-2">Ver compromiso #{{ compromiso.pk }} en la agenda</a>
-                {% else %}
+                {% if compromiso and 'view' in nav_actions.agenda %}
+                <a href="{% url 'tubo_tablero' %}?compromiso={{ compromiso.pk }}" class="btn btn-outline-primary w-100 mb-2">Ver compromiso #{{ compromiso.pk }} en la agenda</a>
+                {% elif not compromiso and puede_crear_agenda %}
                 <a href="{% url 'tubo_tablero' %}?caso={{ caso.id }}" class="btn btn-outline-primary w-100 mb-2">Crear compromiso desde este caso</a>
                 {% endif %}
                 <a href="{% url 'lista_casos' %}" class="btn btn-outline-secondary w-100">Volver a la Lista de Casos</a>

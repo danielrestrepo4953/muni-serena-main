@@ -10,9 +10,9 @@
                     <option value="" selected disabled>Mover a...</option>
                     {% for estado in task.estados_disponibles %}<option value="{{ estado }}">Mover a {{ estado }}</option>{% endfor %}
                 </select>
-                <button type="submit" class="btn btn-sm btn-outline-dark" title="Aplicar el estado elegido" aria-label="Aplicar el estado elegido">
+                {% if vista == 'tabla' %}<button type="submit" class="btn btn-sm btn-outline-dark" title="Aplicar el estado elegido" aria-label="Aplicar el estado elegido">
                     <i class="bi bi-arrow-right-circle" aria-hidden="true"></i> Mover
-                </button>
+                </button>{% endif %}
             </div>
             <input type="text" name="observacion" class="form-control form-control-sm mt-1" placeholder="Observación de avance (opcional)" aria-label="Observación de avance">
             {% if vista != 'tabla' %}

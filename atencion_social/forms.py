@@ -4,7 +4,7 @@ from django.forms import HiddenInput
 from django.urls import reverse
 
 from catalogosApp.models import SubAtencion, TipoAtencion
-from evidenciasApp.forms import FORMATOS_PERMITIDOS, TAMANO_MAXIMO
+from evidenciasApp.forms import validar_adjunto_compromiso
 from sgr_project.crypto import indice_ciego, normalizar_rut
 from sgr_project.forms import SgrModelForm
 from sgr_project.validators import validar_nombre
@@ -242,8 +242,33 @@ class SubtipoAtencionField(forms.ModelChoiceField):
         return f'{obj.tipo_atencion.nombre} — {obj.nombre}'
 
 
+class SelectorEvidencias(forms.ClearableFileInput):
+    allow_multiple_selected = True
+
+
+class EvidenciasGestionField(forms.FileField):
+    def __init__(self):
+        super().__init__(
+            label='Adjuntar evidencias', required=False,
+            widget=SelectorEvidencias(attrs={'class': 'form-control', 'accept': 'image/*,.pdf,.doc,.docx'}),
+            help_text='Hasta 10 imágenes o archivos PDF, DOC o DOCX de 10 MB cada uno.',
+        )
+
+    def clean(self, data, initial=None):
+        archivos = data if isinstance(data, list) else [data] if data else []
+        if len(archivos) > 10:
+            raise forms.ValidationError('Puedes adjuntar hasta 10 archivos por tanda.')
+        limpiar_archivo = super().clean
+        archivos = [limpiar_archivo(archivo, initial) for archivo in archivos]
+        for archivo in archivos:
+            validar_adjunto_compromiso(archivo)
+        return archivos
+
+
 class AtencionSecuencialForm(SgrModelForm):
     textos_coherentes = ('servicio',)
+    crear_compromiso = forms.BooleanField(label='Crear otro compromiso', required=False,
+                                          widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}))
 
     subtipo_atencion = SubtipoAtencionField(
         label='Subtipo de atención',
@@ -251,12 +276,7 @@ class AtencionSecuencialForm(SgrModelForm):
         required=False,
         widget=SubtipoAtencionSelect(attrs={'class': 'form-select'}),
     )
-    evidencia_archivo = forms.FileField(
-        label='Adjuntar evidencia',
-        required=False,
-        widget=forms.FileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
-        help_text='Imagen (jpg, png, webp, gif o bmp) de hasta 1.5 MB. Queda pendiente de validación.',
-    )
+    evidencia_archivo = EvidenciasGestionField()
 
     class Meta:
         model = AtencionCaso
@@ -285,12 +305,19 @@ class AtencionSecuencialForm(SgrModelForm):
             'resultado': forms.Select(attrs={'class': 'form-select'}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, vinculada=False, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['tipo_atencion'].queryset = TipoAtencion.objects.filter(estado=True).order_by('nombre')
+        if vinculada:
+            self.initial['ingresa_tubo'] = True
+            self.fields['ingresa_tubo'].disabled = True
+        else:
+            self.fields.pop('crear_compromiso', None)
+        self.fields['tipo_atencion'].queryset = TipoAtencion.objects.filter(
+            Q(estado=True) | Q(pk=self.instance.tipo_atencion_id),
+        ).order_by('nombre')
         self.fields['tipo_atencion'].required = True
         self.fields['subtipo_atencion'].queryset = (
-            SubAtencion.objects.filter(estado=True)
+            SubAtencion.objects.filter(Q(estado=True) | Q(pk=self.instance.subtipo_atencion_id))
             .select_related('tipo_atencion')
             .order_by('tipo_atencion__nombre', 'nombre')
         )
@@ -307,26 +334,3 @@ class AtencionSecuencialForm(SgrModelForm):
                 'Selecciona un tipo de atención correspondiente al subtipo elegido.',
             )
         return datos
-
-    def clean_evidencia_archivo(self):
-        archivo = self.cleaned_data.get('evidencia_archivo')
-        if not archivo:
-            return None
-        extension = archivo.name.rsplit('.', 1)[-1].lower()
-        if extension not in FORMATOS_PERMITIDOS:
-            raise forms.ValidationError(
-                f'Formato ".{extension}" no permitido. Solo imágenes (jpg, png, webp, gif, bmp).'
-            )
-        if archivo.size > TAMANO_MAXIMO:
-            raise forms.ValidationError('La imagen supera el tamaño máximo de 1.5 MB.')
-        from PIL import Image, UnidentifiedImageError
-
-        try:
-            archivo.seek(0)
-            Image.open(archivo).verify()
-        except (UnidentifiedImageError, OSError, ValueError):
-            raise forms.ValidationError('El archivo no es una imagen válida.')
-        finally:
-            archivo.seek(0)
-        return archivo
-

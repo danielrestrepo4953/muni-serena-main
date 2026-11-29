@@ -1,4 +1,5 @@
 <nav class="sgr-filter-tabs mb-3" aria-label="Filtros rápidos de compromisos">
+    {% if vista == 'tabla' %}
     <a class="nav-link{% if not estados_filtro and not vence_activo %} active{% endif %}"
        href="{% url 'tubo_tablero' %}?vista={{ vista }}"
        {% if not estados_filtro and not vence_activo %}aria-current="page"{% endif %}>Todos</a>
@@ -14,10 +15,11 @@
     <a class="nav-link{% if estados_filtro|length == 1 and 'Realizado' in estados_filtro %} active{% endif %}"
        href="{% url 'tubo_tablero' %}?vista={{ vista }}&estado=Realizado"
        {% if estados_filtro|length == 1 and 'Realizado' in estados_filtro %}aria-current="page"{% endif %}>Realizados</a>
-    <a class="nav-link{% if vence == 'proximos' %} active{% endif %}"
-       href="{% url 'tubo_tablero' %}?vista={{ vista }}&vence=proximos"
-       {% if vence == 'proximos' %}aria-current="page"{% endif %}>Próximos a vencer</a>
-    <a class="nav-link{% if vence == 'vencidos' %} active{% endif %}"
-       href="{% url 'tubo_tablero' %}?vista={{ vista }}&vence=vencidos"
-       {% if vence == 'vencidos' %}aria-current="page"{% endif %}>Vencidos</a>
+    {% endif %}
+    <label class="form-label mb-0" for="agenda-vencimiento">Vencimiento</label>
+    <select id="agenda-vencimiento" class="form-select form-select-sm w-auto" data-agenda-vencimiento>
+        <option value=""{% if not vence_activo %} selected{% endif %}>Todos</option>
+        <option value="proximos"{% if vence == 'proximos' %} selected{% endif %}>Próximos a vencer</option>
+        <option value="vencidos"{% if vence == 'vencidos' %} selected{% endif %}>Vencidos</option>
+    </select>
 </nav>

@@ -434,7 +434,9 @@ class GestionSocialConTuboYEvidenciaTests(TestCase):
         profile.delegacion = self.delegacion
         profile.save(update_fields=['correo_verificado', 'delegacion'])
         cargo = rol.objects.create(nombre='Gestor tubo', descripcion='Gestiona casos sociales')
-        cargo.permisos.add(*permiso.objects.filter(codigo__in=['social.view', 'social.edit']))
+        cargo.permisos.add(*permiso.objects.filter(codigo__in=[
+            'social.view', 'social.edit', 'agenda.view', 'agenda.create',
+        ]))
         UserRole.objects.create(user=self.user, rol=cargo)
         self.client.force_login(self.user)
 
@@ -468,29 +470,123 @@ class GestionSocialConTuboYEvidenciaTests(TestCase):
         datos.update(extra)
         return self.client.post(reverse('agregar_atencion', args=[self.caso.pk]), datos)
 
-    def test_gestion_completa_ingresa_al_tubo_y_adjunta_evidencia(self):
+    def _publicar_compromiso(self, **origen):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        return self.client.post(reverse('crear_compromiso'), {
+            'descripcion': 'Entregar canasta de alimentos al vecino',
+            'fecha_compromiso': (timezone.localdate() + timedelta(days=5)).isoformat(),
+            'responsable': self.user.pk,
+            **origen,
+        })
+
+    def _editar(self, etapa, **extra):
+        return self.client.post(reverse('editar_etapa_social', args=[self.caso.pk, etapa.pk]), {
+            'servicio': 'Entrega actualizada',
+            'tipo_atencion': self.tipo.pk,
+            'observacion': 'Seguimiento registrado',
+            'resultado': AtencionCaso.RESULTADO_PENDIENTE,
+            **extra,
+        })
+
+    def test_gestion_completa_abre_agenda_y_conserva_separado_el_compromiso_general(self):
         respuesta = self._post(
-            requiere_visita='on',
-            ingresa_tubo='on',
-            evidencia_archivo=SimpleUploadedFile('evidencia.png', PNG, content_type='image/png'),
+            requiere_visita='on', ingresa_tubo='on',
+            evidencia_archivo=[SimpleUploadedFile('evidencia.png', PNG, content_type='image/png'),
+                               SimpleUploadedFile('informe.pdf', b'%PDF-1.4\n', content_type='application/pdf')],
         )
-        self.assertEqual(respuesta.status_code, 302)
+        etapa = AtencionCaso.objects.get()
+        url_agenda = reverse('tubo_tablero')
+        self.assertRedirects(respuesta, f'{url_agenda}?etapa={etapa.pk}')
+        self.assertFalse(etapa.ingresa_tubo)
+        self.assertFalse(Compromiso.objects.exists())
+        self.assertEqual(etapa.evidencias.count(), 2)
+        evidencia = etapa.evidencias.order_by('pk').first()
+        self.assertEqual(evidencia.estado, Evidencia.ESTADO_PENDIENTE)
+        detalle = reverse('detalle_caso', args=[self.caso.pk])
+        self.assertContains(self.client.get(detalle), evidencia.imagen_url)
+        agenda = self.client.get(f'{url_agenda}?etapa={etapa.pk}')
+        self.assertTrue(agenda.context['modal_abierto'])
+        self.assertIn('Canasta de alimentos', agenda.context['form'].initial['descripcion'])
+        self.assertContains(agenda, f'name="etapa" value="{etapa.pk}"')
+        fecha_sugerida = agenda.context['form'].initial['fecha_compromiso'].isoformat()
+        self.assertContains(agenda, f'value="{fecha_sugerida}"')
 
-        atencion = AtencionCaso.objects.get()
-        self.assertEqual(atencion.registrado_por, self.user)
-        self.assertIsNotNone(atencion.creado_en)
-        self.assertEqual(atencion.tipo_atencion, self.tipo)
-        self.assertEqual(atencion.subtipo_atencion, self.subtipo)
-        self.assertTrue(atencion.requiere_visita)
-        self.assertTrue(atencion.ingresa_tubo)
-        self.assertIsNotNone(atencion.evidencia)
-        self.assertEqual(atencion.evidencia.estado, Evidencia.ESTADO_PENDIENTE)
-        self.assertTrue(atencion.evidencia.imagen.startswith('evidencias/pendientes/'))
+        publicado = self._publicar_compromiso(etapa=etapa.pk)
+        self.assertEqual(publicado.status_code, 302, publicado.context and publicado.context['form'].errors)
+        compromiso = Compromiso.objects.get(etapa_social=etapa)
+        etapa.refresh_from_db()
+        evidencia.refresh_from_db()
+        self.assertIsNone(evidencia.compromiso_id)
+        self.assertContains(self.client.get(detalle), f'?compromiso={compromiso.pk}')
+        self.assertContains(self.client.get(detalle), 'Crear compromiso desde este caso')
 
-        compromiso = Compromiso.objects.get(caso_social=self.caso)
-        self.assertEqual(compromiso.creado_por, self.user)
-        self.assertEqual(compromiso.estado, Compromiso.ESTADO_INGRESADO)
-        self.assertEqual(compromiso.territorio, self.delegacion)
+        segunda = self._post()
+        self.assertEqual(segunda.status_code, 302)
+        segunda_etapa = self.caso.atenciones.get(etapa=2)
+        self.assertEqual(self._publicar_compromiso(etapa=segunda_etapa.pk).status_code, 302)
+        self.assertEqual(self._publicar_compromiso(etapa=segunda_etapa.pk).status_code, 302)
+        self.assertEqual(Compromiso.objects.filter(etapa_social=segunda_etapa).count(), 2)
+
+        self.assertEqual(self._publicar_compromiso(caso=self.caso.pk).status_code, 302)
+        general = Compromiso.objects.get(caso_social=self.caso, etapa_social__isnull=True)
+        self.assertContains(self.client.get(detalle), f'Ver compromiso #{general.pk}')
+
+    def test_editar_gestion_conserva_vinculos_y_puede_abrir_otro_compromiso(self):
+        self._post()
+        etapa = AtencionCaso.objects.get()
+        self._publicar_compromiso(etapa=etapa.pk)
+        compromiso = Compromiso.objects.get(etapa_social=etapa)
+        url = reverse('editar_etapa_social', args=[self.caso.pk, etapa.pk])
+        self.assertTrue(self.client.get(url).context['form'].fields['ingresa_tubo'].disabled)
+        respuesta = self._editar(etapa, crear_compromiso='on')
+        self.assertRedirects(respuesta, f"{reverse('tubo_tablero')}?etapa={etapa.pk}")
+        etapa.refresh_from_db()
+        self.assertEqual(etapa.servicio, 'Entrega actualizada')
+        self.assertEqual(list(etapa.compromisos.all()), [compromiso])
+        compromiso.delete(user=self.user)
+        self.assertFalse(self.client.get(url).context['form'].fields['ingresa_tubo'].disabled)
+
+    def test_selector_solo_ofrece_gestiones_del_caso_y_rechaza_una_relacion_cruzada(self):
+        self._post()
+        etapa = self.caso.atenciones.get()
+        sugerencias = self.client.get(reverse('sugerir_casos_compromiso'), {
+            'q': f'Caso #{self.caso.pk}', 'territorio': self.delegacion.pk,
+        })
+        self.assertEqual(sugerencias.status_code, 200)
+        self.assertEqual([gestion['id'] for gestion in sugerencias.json()['resultados'][0]['gestiones']], [etapa.pk])
+
+        otro_caso = CasoSocial.objects.create(
+            nombre_vecino='Otra Vecina', rut_vecino='12345679-3',
+            direccion='Calle Norte', telefono='+56911112223', delegacion=self.delegacion,
+        )
+        respuesta = self._publicar_compromiso(caso=otro_caso.pk, etapa_social=etapa.pk)
+        self.assertIn('etapa_social', respuesta.context['form'].errors)
+        self.assertFalse(Compromiso.objects.exists())
+
+    def test_edicion_restringida_al_creador_y_perfiles_supervisores(self):
+        self._post()
+        etapa = AtencionCaso.objects.get()
+        url = reverse('editar_etapa_social', args=[self.caso.pk, etapa.pk])
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+        otro = User.objects.create_user(username='otro-gestor')
+        perfil = otro.security_profile
+        perfil.correo_verificado = True
+        perfil.delegacion = self.delegacion
+        perfil.save(update_fields=['correo_verificado', 'delegacion'])
+        rol_gestor = rol.objects.get(nombre='Gestor tubo')
+        asignacion = UserRole.objects.create(user=otro, rol=rol_gestor)
+        self.client.force_login(otro)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        supervisor, _ = rol.objects.get_or_create(nombre='Coordinador')
+        asignacion.rol = supervisor
+        asignacion.save(update_fields=['rol'])
+        supervisor.permisos.remove(*permiso.objects.filter(codigo__in=['social.edit', 'social.manage']))
+        self.assertEqual(self.client.get(url).status_code, 403)
+        supervisor.permisos.add(permiso.objects.get(codigo='social.edit'))
+        self.assertEqual(self.client.get(url).status_code, 200)
 
     def test_sin_marcar_tubo_no_crea_compromiso(self):
         self.assertEqual(self._post().status_code, 302)

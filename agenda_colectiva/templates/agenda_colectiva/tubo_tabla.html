@@ -2,7 +2,7 @@
 {% load static %}
 {% block titulo %}Tubo de Trabajo (Tabla) - SGR{% endblock %}
 {% block contenido %}
-{% include 'partials/barra_acciones.html' with agregar_url='crear_compromiso' modificar_url='/admin/agenda_colectiva/compromiso/' eliminar_url='/admin/agenda_colectiva/compromiso/' entidad='compromisos' search_target='#agenda-resultados' preservar_vista=True vista_actual='tabla' search_placeholder='Buscar por folio (ej. COMP-012), vecino, RUT o teléfono' %}
+{% include 'partials/barra_acciones.html' with agregar_url='crear_compromiso' modificar_url='/admin/agenda_colectiva/compromiso/' eliminar_url='/admin/agenda_colectiva/compromiso/' entidad='compromisos' search_target='#agenda-resultados' search_url='tubo_tablero' preservar_vista=True vista_actual='tabla' search_placeholder='Buscar por folio (ej. COMP-012), vecino, RUT o teléfono' %}
 
 <div class="row mb-3 align-items-center">
     <div class="col-md-8">
@@ -39,6 +39,7 @@
       </div>
       <form action="{% url 'crear_compromiso' %}" method="POST" novalidate data-live-form>
           {% csrf_token %}
+          {% if etapa_origen %}<input type="hidden" name="etapa" value="{{ etapa_origen.pk }}">{% elif caso_origen %}<input type="hidden" name="caso" value="{{ caso_origen.pk }}">{% endif %}
           <div class="modal-body">
               <div class="compromiso-form-grid">
                   {% include 'agenda_colectiva/_campos_compromiso.html' %}
@@ -58,7 +59,7 @@
 {% block extra_js %}
 <script src="{% static 'agenda_colectiva/tabla.js' %}?v=20261128"></script>
 <script src="{% static 'agenda_colectiva/actividades-compromiso.js' %}?v=20261123-3"></script>
-<script src="{% static 'agenda_colectiva/editar-compromiso.js' %}?v=5"></script>
+<script src="{% static 'agenda_colectiva/editar-compromiso.js' %}?v=6"></script>
 <script nonce="{{ request.csp_nonce }}">
     (function () {
         var modalEl = document.getElementById('modalCrear');

@@ -185,6 +185,11 @@ def api_me(request):
 
 
 def _serializar_atencion_social(atencion):
+    from atencion_social.services import evidencias_de_etapa
+
+    vinculada = atencion.compromisos.exists()
+    evidencias = list(evidencias_de_etapa(atencion))
+    evidencia = next(iter(evidencias), None)
     return {
         'id': atencion.pk,
         'stage': atencion.etapa,
@@ -193,11 +198,12 @@ def _serializar_atencion_social(atencion):
         'type': atencion.tipo_atencion.nombre if atencion.tipo_atencion else None,
         'subtype': atencion.subtipo_atencion.nombre if atencion.subtipo_atencion else None,
         'requires_visit': atencion.requiere_visita,
-        'enters_agenda': atencion.ingresa_tubo,
+        'enters_agenda': vinculada,
         'observation': atencion.observacion,
         'result': atencion.resultado,
-        'evidence_id': atencion.evidencia_id,
-        'evidence_url': atencion.evidencia.imagen_url if atencion.evidencia else None,
+        'evidence_id': evidencia.pk if evidencia else None,
+        'evidence_url': evidencia.imagen_url if evidencia else None,
+        'evidences': [{'id': adjunto.pk, 'url': adjunto.imagen_url} for adjunto in evidencias],
     }
 
 
@@ -270,7 +276,6 @@ def api_social_case_detail(request, caso_id):
         CasoSocial.objects.select_related('delegacion', 'creado_por').prefetch_related(
             'atenciones__tipo_atencion',
             'atenciones__subtipo_atencion',
-            'atenciones__evidencia',
         ),
         'delegacion',
     ).filter(pk=caso_id).first()

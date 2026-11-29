@@ -1,7 +1,7 @@
 <div class="row">
     {% if estados_filtro_activos %}
     <div class="col-12 mb-2">
-        <a class="btn btn-sm btn-outline-secondary" href="{{ url_todos_estados }}">
+        <a class="btn btn-sm btn-outline-secondary" data-agenda-filtro href="{{ url_todos_estados }}">
             <i class="bi bi-arrow-left" aria-hidden="true"></i> Ver todos los estados
         </a>
         <span class="small text-muted ms-2">
@@ -16,7 +16,7 @@
             <div class="card-header bg-secondary text-white fw-bold d-flex justify-content-between align-items-center gap-2">
                 <span>1. INGRESADO ({{ conteos_estado.ingresado }})</span>
                 <a class="btn btn-sm {% if filtros_estado.ingresado.seleccionado %}btn-light{% else %}btn-outline-light{% endif %}"
-                   href="{{ filtros_estado.ingresado.url }}"
+                   data-agenda-filtro href="{{ filtros_estado.ingresado.url }}"
                    role="button"
                    aria-pressed="{{ filtros_estado.ingresado.seleccionado|yesno:'true,false' }}"
                    aria-label="{% if filtros_estado.ingresado.seleccionado %}Quitar Ingresado del filtro{% else %}Filtrar por Ingresado{% endif %}"
@@ -44,7 +44,7 @@
             <div class="card-header bg-warning text-dark fw-bold d-flex justify-content-between align-items-center gap-2">
                 <span>2. PENDIENTE ({{ conteos_estado.pendiente }})</span>
                 <a class="btn btn-sm {% if filtros_estado.pendiente.seleccionado %}btn-dark{% else %}btn-outline-dark{% endif %}"
-                   href="{{ filtros_estado.pendiente.url }}"
+                   data-agenda-filtro href="{{ filtros_estado.pendiente.url }}"
                    role="button"
                    aria-pressed="{{ filtros_estado.pendiente.seleccionado|yesno:'true,false' }}"
                    aria-label="{% if filtros_estado.pendiente.seleccionado %}Quitar Pendiente del filtro{% else %}Filtrar por Pendiente{% endif %}"
@@ -72,7 +72,7 @@
             <div class="card-header bg-primary text-white fw-bold d-flex justify-content-between align-items-center gap-2">
                 <span>3. EN PROCESO ({{ conteos_estado.en_proceso }})</span>
                 <a class="btn btn-sm {% if filtros_estado.en_proceso.seleccionado %}btn-light{% else %}btn-outline-light{% endif %}"
-                   href="{{ filtros_estado.en_proceso.url }}"
+                   data-agenda-filtro href="{{ filtros_estado.en_proceso.url }}"
                    role="button"
                    aria-pressed="{{ filtros_estado.en_proceso.seleccionado|yesno:'true,false' }}"
                    aria-label="{% if filtros_estado.en_proceso.seleccionado %}Quitar En Proceso del filtro{% else %}Filtrar por En Proceso{% endif %}"
@@ -100,7 +100,7 @@
             <div class="card-header bg-success text-white fw-bold d-flex justify-content-between align-items-center gap-2">
                 <span>4. REALIZADO ({{ conteos_estado.realizado }})</span>
                 <a class="btn btn-sm {% if filtros_estado.realizado.seleccionado %}btn-light{% else %}btn-outline-light{% endif %}"
-                   href="{{ filtros_estado.realizado.url }}"
+                   data-agenda-filtro href="{{ filtros_estado.realizado.url }}"
                    role="button"
                    aria-pressed="{{ filtros_estado.realizado.seleccionado|yesno:'true,false' }}"
                    aria-label="{% if filtros_estado.realizado.seleccionado %}Quitar Realizado del filtro{% else %}Filtrar por Realizado{% endif %}"

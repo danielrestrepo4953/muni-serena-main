@@ -7,15 +7,19 @@ from django.utils import timezone
 from sgr_project.validators import validar_nombre
 from sgr_project.forms import SgrModelForm
 from ActividadesApp.models import Actividad
-from atencion_social.models import CasoSocial
+from atencion_social.models import AtencionCaso, CasoSocial
 from catalogosApp.models import AreaApoyo, Unidad
 from gestion_institucional.models import Delegacion
-from rolCRUDApp.decorators import user_has_capability
+from rolCRUDApp.decorators import user_has_capability, user_has_role_permission
 from vecinosApp.models import Vecino
 from .models import Compromiso
 from .services import items_compromiso
 
 User = get_user_model()
+
+
+def etiqueta_gestion(gestion):
+    return f'Gestión {gestion.etapa} · {gestion.servicio} · {gestion.fecha:%d/%m/%Y}'
 
 
 class CompromisoForm(SgrModelForm):
@@ -34,7 +38,7 @@ class CompromisoForm(SgrModelForm):
         fields = [
             'vecino_registrado', 'vecino', 'telefono', 'fecha_solicitud', 'tipo_tubo', 'ambito', 'mes_com',
             'unidad', 'codigo_verificacion_foto', 'territorio', 'descripcion',
-            'fecha_compromiso', 'responsable', 'item', 'area_apoyo', 'caso_social', 'actividad_origen',
+            'fecha_compromiso', 'responsable', 'item', 'area_apoyo', 'caso_social', 'etapa_social', 'actividad_origen',
         ]
         labels = {
             'vecino': 'Nombre del Vecino Solicitante',
@@ -51,6 +55,7 @@ class CompromisoForm(SgrModelForm):
             'responsable': 'Usuario Responsable Asignado',
             'area_apoyo': 'Área de Apoyo',
             'caso_social': 'Caso Social de Origen (opcional)',
+            'etapa_social': 'Gestión social de origen (opcional)',
             'actividad_origen': 'Actividad de origen (opcional)',
         }
         error_messages = {
@@ -97,7 +102,7 @@ class CompromisoForm(SgrModelForm):
 
     version = forms.IntegerField(required=False, widget=forms.HiddenInput)
 
-    def __init__(self, *args, delegacion_fija=None, restringir=False, user=None, **kwargs):
+    def __init__(self, *args, delegacion_fija=None, restringir=False, user=None, origen_social=None, **kwargs):
         """Si la cuenta no tiene visión global, su territorio queda limitado a su municipio."""
         super().__init__(*args, **kwargs)
         self.request_user = user
@@ -244,6 +249,29 @@ class CompromisoForm(SgrModelForm):
             if self.instance.actividad_origen_id:
                 self.fields['actividad_origen'].initial = self.instance.actividad_origen_id
 
+        caso_id = (self.data.get(self.add_prefix('caso_social')) if self.is_bound else
+                   getattr(self.initial.get('caso_social'), 'pk', self.initial.get('caso_social')))
+        if origen_social:
+            caso_id = origen_social.pk
+        etapas = AtencionCaso.objects.none()
+        puede_ver_gestiones = user is not None and user_has_role_permission(user, 'social.view')
+        caso_id = str(caso_id or '')
+        if puede_ver_gestiones and caso_id.isascii() and caso_id.isdigit() and len(caso_id) <= 18:
+            etapas = AtencionCaso.objects.filter(caso_id=caso_id, caso__in=casos_sociales)
+        elif not puede_ver_gestiones and self.instance.etapa_social_id:
+            etapas = AtencionCaso.objects.filter(pk=self.instance.etapa_social_id)
+            self.fields['etapa_social'].disabled = True
+        self.fields['etapa_social'].queryset = etapas.order_by('etapa')
+        self.fields['etapa_social'].label_from_instance = etiqueta_gestion
+        if origen_social is not None:
+            self.initial.update({'caso_social': origen_social, 'territorio': origen_social.delegacion})
+            self.fields['caso_social'].queryset = CasoSocial.objects.filter(pk=origen_social.pk)
+            self.fields['territorio'].queryset = Delegacion.objects.filter(pk=origen_social.delegacion_id)
+            for campo in ('caso_social', 'territorio', 'actividad_origen'):
+                self.fields[campo].disabled = True
+            if self.initial.get('etapa_social'):
+                self.fields['etapa_social'].disabled = True
+
     def clean_vecino(self):
         vecino = (self.cleaned_data.get('vecino') or '').strip()
         if not vecino:
@@ -288,6 +316,9 @@ class CompromisoForm(SgrModelForm):
             self.add_error('item', 'Selecciona un ítem vigente del responsable y la delegación elegidos.')
         caso_social = datos.get('caso_social')
         actividad_origen = datos.get('actividad_origen')
+        etapa = datos.get('etapa_social')
+        if etapa and (not caso_social or etapa.caso_id != caso_social.pk):
+            self.add_error('etapa_social', 'Selecciona una gestión del caso social elegido.')
         if caso_social and actividad_origen:
             self.add_error('caso_social', 'No se puede asociar un caso social y una actividad de origen al mismo tiempo.')
             self.add_error('actividad_origen', 'Selecciona solo una fuente de origen: caso social o actividad.')

@@ -437,11 +437,6 @@ class TuboTableroSinResponsableTests(TestCase):
         self.assertGreater(modal_tabla, respuesta_tabla.content.index(b'</main>'))
         self.assertGreater(modal_tabla, respuesta_tabla.content.index(b'</footer>'))
         self.assertContains(respuesta_tabla, 'class="modal-dialog modal-xl modal-dialog-scrollable"')
-        respuesta_modal = self.client.get(
-            reverse('tubo_tablero'), {'vista': 'tabla', 'caso': '1'}, secure=True,
-        )
-        self.assertEqual(respuesta_modal.status_code, 200)
-        self.assertContains(respuesta_modal, 'data-modal-abierto="true"')
         self.assertContains(respuesta, 'name="area_apoyo"')
         self.assertContains(respuesta, 'filtroDelegacionInicializado')
 
@@ -517,11 +512,25 @@ class CompromisosVencimientoTests(TestCase):
             with self.subTest(vista=vista):
                 respuesta = self.client.get(reverse('tubo_tablero'), {
                     'vista': vista, 'q': f'COMP-{objetivo.pk}', 'agenda_fragmento': '1',
-                }, secure=True)
+                }, secure=True, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
                 self.assertContains(respuesta, 'id="agenda-resultados"')
                 self.assertNotContains(respuesta, 'id="sgr-contenido"')
                 self.assertContains(respuesta, 'Compromiso del fragmento')
                 self.assertNotContains(respuesta, 'Otro compromiso')
+
+    def test_los_enlaces_del_fragmento_no_navegan_a_html_parcial(self):
+        objetivo = self._crear('Compromiso destacado', self.hoy + timedelta(days=1))
+        url = reverse('tubo_tablero')
+        respuesta = self.client.get(url, {'agenda_fragmento': '1', 'estado': 'Pendiente',
+                                          'compromiso': objetivo.pk},
+                                     secure=True, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        for enlace in (respuesta.context['filtros_estado']['ingresado']['url'],
+                       respuesta.context['url_sin_compromiso']):
+            self.assertNotIn('fragmento=', enlace)
+            destino = self.client.get(url + enlace if enlace.startswith('?') else enlace, secure=True)
+            self.assertContains(destino, 'id="sgr-contenido"')
+        directo = self.client.get(url, {'fragmento': '1', 'compromiso': objetivo.pk}, secure=True)
+        self.assertRedirects(directo, f'{url}?compromiso={objetivo.pk}', target_status_code=200)
 
     def test_filtro_vence_vencidos_muestra_solo_vencidos(self):
         vencido = self._crear('Vencido', self.hoy - timedelta(days=1))
@@ -666,7 +675,7 @@ class RevisionCompromisoTests(TestCase):
         self.assertContains(respuesta, '>0</span>')
         self.assertNotContains(respuesta, 'Ver evidencias ACT-')
 
-    def test_tarjeta_muestra_un_acceso_por_actividad_con_evidencias(self):
+    def test_tarjeta_abre_modal_con_evidencias_directas_y_por_actividad(self):
         compromiso = Compromiso.objects.create(
             vecino='Vecino con varias evidencias', telefono='+56912345678', territorio=self.delegacion,
             descripcion='Compromiso con evidencia por actividad', responsable=self.usuario,
@@ -684,10 +693,12 @@ class RevisionCompromisoTests(TestCase):
         )
 
         respuesta = self.client.get(reverse('tubo_tablero'), secure=True)
-        contenido = respuesta.content.decode()
-
         self.assertEqual(respuesta.status_code, 200)
         self.assertContains(respuesta, f'data-total-adjuntos="{compromiso.pk}">3</span>')
+        self.assertNotContains(respuesta, 'Evidencia directa deprecada')
+        modal = reverse('evidencias_compromiso', args=[compromiso.pk])
+        self.assertContains(respuesta, f'data-modal-url="{modal}"')
+        respuesta = self.client.get(modal, secure=True)
         self.assertContains(respuesta, 'Evidencia directa deprecada')
         for actividad in actividades:
             self.assertContains(respuesta, f'Ver evidencias ACT-{actividad.pk} (1)')
@@ -697,7 +708,7 @@ class RevisionCompromisoTests(TestCase):
             )
             self.assertEqual(detalle.status_code, 200)
             self.assertContains(detalle, f'evidencia_{actividad.pk}.jpg')
-        self.assertEqual(contenido.count('Ver evidencias ACT-'), 2)
+        self.assertEqual(respuesta.content.count(b'Ver evidencias ACT-'), 2)
 
     def _programacion(self, nombre, inicio, fin, activa=True):
         periodo = Periodo.objects.create(nombre=nombre, fecha_inicio=inicio, fecha_fin=fin)

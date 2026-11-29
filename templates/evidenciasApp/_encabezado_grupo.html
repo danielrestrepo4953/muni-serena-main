@@ -1,0 +1,13 @@
+        <button class="sgr-side-toggle sgr-evidencia-toggle sgr-evidencia-toggle--{{ grupo.color }}" type="button"
+                data-bs-toggle="collapse" data-bs-target="#{{ prefijo }}-{{ grupo.clave }}"
+                aria-expanded="{{ abierto|yesno:'true,false' }}"
+                aria-controls="{{ prefijo }}-{{ grupo.clave }}">
+            <span class="sgr-side-toggle-copy">
+                <span class="sgr-side-toggle-label"><i class="bi {{ grupo.icono }} me-2" aria-hidden="true"></i>{{ grupo.titulo }}</span>
+                <small class="sgr-side-toggle-hint" aria-hidden="true"></small>
+            </span>
+            <span class="sgr-side-toggle-meta">
+                <span class="sgr-side-count">{{ grupo.total }}</span>
+                <i class="bi bi-chevron-down" aria-hidden="true"></i>
+            </span>
+        </button>

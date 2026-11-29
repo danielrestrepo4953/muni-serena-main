@@ -29,25 +29,10 @@
                 {% if task.caso_social %}<div><strong>Origen:</strong> Caso social #{{ task.caso_social.pk }} — {{ task.caso_social.nombre_vecino }}</div>{% endif %}
                 <div class="text-danger"><strong>Límite:</strong> {{ task.fecha_compromiso }}</div>
                 {% include 'agenda_colectiva/_avances.html' with avances=task.avances.all %}
-                {% if task.evidencias.all %}
-                <div class="mt-2">
-                    <strong>Evidencias del compromiso:</strong>
-                    {% for evidencia in task.evidencias.all %}
-                    <a class="btn btn-outline-secondary btn-sm mt-1" href="{{ evidencia.imagen_url }}" target="_blank" rel="noopener">
-                        <i class="bi bi-image" aria-hidden="true"></i> Evidencia #{{ evidencia.pk }} · {{ evidencia.titulo|truncatechars:40 }}
-                    </a>
-                    {% endfor %}
-                </div>
-                {% endif %}
-                {% if 'evidencias' in nav_modules %}
-                {% for actividad in task.actividades_app.all %}
-                    {% if actividad.evidencias.all %}
-                    <a class="btn btn-outline-primary btn-sm mt-2" href="{% url 'ver_evidencias_actividad' actividad.pk %}">
-                        <i class="bi bi-paperclip me-1" aria-hidden="true"></i>
-                        Ver evidencias ACT-{{ actividad.pk }} ({{ actividad.evidencias.all|length }})
-                    </a>
-                    {% endif %}
-                {% endfor %}
+                {% if 'view' in nav_actions.evidencias or 'create' in nav_actions.evidencias %}
+                <button type="button" class="btn btn-sm btn-outline-secondary mt-2"
+                        data-modal-url="{% url 'evidencias_compromiso' task.pk %}"
+                        data-modal-title="Evidencias de COMP-{{ task.pk }}">Ver evidencias</button>
                 {% endif %}
             </div>
 

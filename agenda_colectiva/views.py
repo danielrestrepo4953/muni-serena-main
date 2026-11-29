@@ -9,14 +9,15 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import F
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 
 from auditoriaApp.services import registrar_evento
-from atencion_social.models import CasoSocial
+from atencion_social.models import AtencionCaso, CasoSocial
+from atencion_social.services import puede_editar_etapa
 from ActividadesApp.models import Actividad as ActividadApp
 from loginApp.security import (
     aplicar_filtro_delegacion,
@@ -26,10 +27,10 @@ from loginApp.security import (
 )
 from rolCRUDApp.decorators import capability_required, role_permission_required, user_has_role_permission
 from sgr_project.modal import (
-    eliminado_ok, es_peticion_ajax, guardado_ok, respuesta_formulario, url_fragmento,
+    eliminado_ok, es_peticion_ajax, guardado_ok, respuesta_formulario,
 )
 from sgr_project.paginacion import paginar
-from .forms import CompromisoForm
+from .forms import CompromisoForm, etiqueta_gestion
 from .models import Compromiso, CompromisoAvance
 from .services import (ajustar_puntaje_compromiso, delegaciones_gestion_compromiso,
                        items_compromiso, puede_gestionar_compromiso,
@@ -151,7 +152,60 @@ def _usuarios_reasignables(request, delegacion, vision_global):
     return User.objects.none()
 
 
-def _contexto_tubo(request, form=None):
+def _origen_social(request, parametros):
+    etapa_id = parametros.get('etapa')
+    caso_id = parametros.get('caso')
+    if not etapa_id and not caso_id:
+        return None, None
+    if not all(user_has_role_permission(request.user, permiso) for permiso in ('social.view', 'agenda.create')):
+        raise PermissionDenied
+    identificador = etapa_id or caso_id
+    if not identificador.isascii() or not identificador.isdecimal() or len(identificador) > 18:
+        raise Http404
+
+    casos = aplicar_filtro_delegacion(request, CasoSocial.objects.filter(delegacion__isnull=False), 'delegacion')
+    if etapa_id:
+        etapa = get_object_or_404(AtencionCaso.objects.filter(caso__in=casos), pk=etapa_id)
+        caso = get_object_or_404(casos, pk=etapa.caso_id)
+        if not puede_editar_etapa(request.user, etapa):
+            raise PermissionDenied
+        return caso, etapa
+    return get_object_or_404(casos, pk=caso_id), None
+
+
+def _form_compromiso_social(request, caso, etapa=None, datos=None):
+    perfil = obtener_perfil(request.user)
+    inicial = {'territorio': perfil.delegacion_id if perfil else None}
+    if caso:
+        gestion = etapa or caso.atenciones.order_by('-etapa').first()
+        descripcion = ''
+        if gestion:
+            descripcion = f'[Atención social] {gestion.servicio}'
+            if gestion.observacion:
+                descripcion += f'. {gestion.observacion}'
+        inicial = {
+            'caso_social': caso,
+            'etapa_social': etapa,
+            'vecino_registrado': caso.vecino_id,
+            'vecino': caso.nombre_vecino,
+            'telefono': caso.telefono,
+            'territorio': caso.delegacion,
+            'descripcion': descripcion[:200],
+            'fecha_compromiso': timezone.localdate() + timedelta(days=3),
+            'responsable': request.user,
+        }
+        if datos is not None:
+            datos = datos.copy()
+            datos['territorio'] = str(caso.delegacion_id)
+    global_ = es_vision_global(request.user) or user_has_role_permission(request.user, 'agenda.manage_all')
+    delegacion_fija = caso.delegacion if caso else None if global_ else delegacion_filtro(request)
+    return CompromisoForm(
+        datos, initial=inicial, delegacion_fija=delegacion_fija,
+        restringir=not global_, user=request.user, origen_social=caso,
+    )
+
+
+def _contexto_tubo(request, form=None, caso_origen=None, etapa_origen=None):
     consulta = request.GET.get('q', '').strip()
     vision_global = es_vision_global(request.user) or user_has_role_permission(request.user, 'agenda.manage_all')
     delegacion = None if vision_global else delegacion_filtro(request)
@@ -200,7 +254,7 @@ def _contexto_tubo(request, form=None):
             compromisos = list({c.pk: c for c in [*compromisos, *coincidencias]}.values())
 
     destacado = (request.GET.get('compromiso') or '').strip()
-    compromiso_destacado_id = int(destacado) if destacado.isdigit() else None
+    compromiso_destacado_id = int(destacado) if destacado.isascii() and destacado.isdigit() and len(destacado) <= 18 else None
 
     hoy = timezone.localdate()
     limite = hoy + timedelta(days=DIAS_PROXIMO_VENCIMIENTO)
@@ -266,33 +320,11 @@ def _contexto_tubo(request, form=None):
     )
 
     if form is None:
-        inicial = {}
-        caso_id = request.GET.get('caso')
-        if caso_id and caso_id.isascii() and caso_id.isdecimal() and len(caso_id) <= 18:
-            caso = aplicar_filtro_delegacion(
-                request, CasoSocial.objects.all(), 'delegacion',
-            ).prefetch_related('atenciones').filter(pk=caso_id).first()
-            if caso is not None:
-                ultima_atencion = caso.atenciones.order_by('-etapa').first()
-                descripcion = ''
-                if ultima_atencion is not None:
-                    descripcion = f'[Atención social] {ultima_atencion.servicio}'
-                    if ultima_atencion.observacion:
-                        descripcion = f'{descripcion}. {ultima_atencion.observacion}'[:200]
-                inicial = {
-                    'caso_social': caso,
-                    'vecino_registrado': caso.vecino_id,
-                    'vecino': caso.nombre_vecino,
-                    'telefono': caso.telefono,
-                    'territorio': caso.delegacion,
-                    'descripcion': descripcion,
-                    'fecha_compromiso': hoy + timedelta(days=3),
-                }
-        form = CompromisoForm(
-            initial=inicial, delegacion_fija=delegacion, restringir=not vision_global, user=request.user,
-        )
+        form = _form_compromiso_social(request, caso_origen, etapa_origen)
 
     parametros_paginacion = request.GET.copy()
+    for clave in ('fragmento', 'agenda_fragmento', 'caso', 'etapa'):
+        parametros_paginacion.pop(clave, None)
     for clave in [clave for clave in parametros_paginacion if clave.startswith('page_')]:
         parametros_paginacion.pop(clave, None)
 
@@ -336,6 +368,8 @@ def _contexto_tubo(request, form=None):
         'url_sin_vence': f'?{url_sin_vence.urlencode()}' if url_sin_vence else request.path,
         'compromiso_destacado_id': compromiso_destacado_id,
         'url_sin_compromiso': f'?{url_sin_compromiso.urlencode()}' if url_sin_compromiso else request.path,
+        'caso_origen': caso_origen,
+        'etapa_origen': etapa_origen,
         'form': form,
         'q': consulta,
         'estados_filtro': estados_filtro,
@@ -358,18 +392,25 @@ def _contexto_tubo(request, form=None):
 
 @role_permission_required('agenda.view')
 def vista_tubo_tablero(request):
-    context = _contexto_tubo(request)
-    context['url_fragmento_kanban'] = url_fragmento(request)
-    if request.GET.get('agenda_fragmento') == '1':
-        parametros = request.GET.copy()
-        parametros.pop('agenda_fragmento', None)
-        parametros['fragmento'] = '1'
-        context['url_fragmento_kanban'] = request.path + '?' + parametros.urlencode()
+    caso, etapa = (None, None)
+    if not any(request.GET.get(clave) == '1' for clave in ('fragmento', 'agenda_fragmento')):
+        caso, etapa = _origen_social(request, request.GET)
+    context = _contexto_tubo(request, caso_origen=caso, etapa_origen=etapa)
+    parametros_live = request.GET.copy()
+    for clave in ('agenda_fragmento', 'caso', 'etapa', 'abrir_modal', 'abrir_titulo'):
+        parametros_live.pop(clave, None)
+    parametros_live['fragmento'] = '1'
+    context['url_fragmento_kanban'] = request.path + '?' + parametros_live.urlencode()
     if context['vista'] == 'tabla':
         context['page_obj'], context['total'] = paginar(request, context['compromisos'])
         context['compromisos'] = context['page_obj']
-    if request.GET.get('caso'):
+    if caso:
         context['modal_abierto'] = True
+    if any(request.GET.get(clave) == '1' for clave in ('fragmento', 'agenda_fragmento')) and not es_peticion_ajax(request):
+        parametros = request.GET.copy()
+        for clave in ('fragmento', 'agenda_fragmento'):
+            parametros.pop(clave, None)
+        return redirect(request.path + ('?' + parametros.urlencode() if parametros else ''))
     if request.GET.get('agenda_fragmento') == '1':
         return render(request, 'agenda_colectiva/_agenda_resultados.html', context)
     if request.GET.get('fragmento') == '1':
@@ -454,36 +495,37 @@ def sugerir_casos_compromiso(request):
                for alcance in ('own', 'delegation', 'all'))
     ):
         raise PermissionDenied
-    casos = _casos_filtrados(request, consulta).filter(delegacion_id=territorio).select_related('delegacion', 'vecino')
+    casos = _casos_filtrados(request, consulta).filter(delegacion_id=territorio).select_related('delegacion', 'vecino').prefetch_related('atenciones')
     return JsonResponse({'resultados': [{
         'id': caso.pk, 'nombre': caso.nombre_vecino, 'telefono': caso.telefono,
         'vecino': caso.vecino_id, 'territorio': caso.delegacion_id,
+        'gestiones': [{'id': gestion.pk, 'texto': etiqueta_gestion(gestion)}
+                     for gestion in caso.atenciones.all()],
         'etiqueta': f'Caso #{caso.pk} · {caso.nombre_vecino} · {caso.creado_en:%d/%m/%Y} · {caso.delegacion.nombre}',
     } for caso in casos[:15]]})
 
 
 @role_permission_required('agenda.create')
+@transaction.atomic
 def vista_crear_compromiso(request):
-    if request.method == 'POST':
-        vision_global = es_vision_global(request.user) or user_has_role_permission(request.user, 'agenda.manage_all')
-        delegacion = None if vision_global else delegacion_filtro(request)
-        form = CompromisoForm(request.POST, delegacion_fija=delegacion, restringir=not vision_global, user=request.user)
-        if form.is_valid():
-            compromiso = form.save(commit=False)
-            compromiso.estado = Compromiso.ESTADO_INGRESADO
-            compromiso.creado_por = request.user
-            if compromiso.item_id:
-                compromiso.programacion_id = compromiso.item.programacion_id
-            compromiso.save()
-            if es_peticion_ajax(request):
-                return JsonResponse({'ok': True, 'mensaje': 'Compromiso creado correctamente.'})
-            return redirect('tubo_tablero')
+    if request.method != 'POST':
+        return redirect('tubo_tablero')
+    caso, etapa = _origen_social(request, request.POST)
+    form = _form_compromiso_social(request, caso, etapa, datos=request.POST)
+    if form.is_valid():
+        compromiso = form.save(commit=False)
+        compromiso.estado = Compromiso.ESTADO_INGRESADO
+        compromiso.creado_por = request.user
+        if compromiso.item_id:
+            compromiso.programacion_id = compromiso.item.programacion_id
+        compromiso.save()
+        if es_peticion_ajax(request):
+            return JsonResponse({'ok': True, 'mensaje': 'Compromiso creado correctamente.'})
+        return redirect('tubo_tablero')
 
-        context = _contexto_tubo(request, form=form)
-        context['modal_abierto'] = True
-        return render(request, 'agenda_colectiva/tubo_tablero.html', context)
-
-    return redirect('tubo_tablero')
+    context = _contexto_tubo(request, form=form, caso_origen=caso, etapa_origen=etapa)
+    context['modal_abierto'] = True
+    return render(request, 'agenda_colectiva/tubo_tablero.html', context)
 
 
 @login_required

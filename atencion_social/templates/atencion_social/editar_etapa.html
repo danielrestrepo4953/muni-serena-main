@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block titulo %}Editar etapa {{ etapa.etapa }} | SGR La Serena{% endblock %}
+{% block contenido %}
+<h1 class="h3 mb-3">Editar etapa {{ etapa.etapa }} de {{ caso.nombre_vecino }}</h1>
+<form method="post" enctype="multipart/form-data" class="col-lg-8">
+    {% csrf_token %}
+    {% include 'partials/form_fields.html' with form=form %}
+    <button type="submit" class="btn btn-primary">Guardar cambios</button>
+    <a class="btn btn-outline-secondary" href="{% url 'detalle_caso' caso.pk %}">Volver al caso</a>
+</form>
+{% endblock %}

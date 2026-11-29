@@ -186,7 +186,7 @@ class AtencionCaso(SoftDeleteModel):
     ingresa_tubo = models.BooleanField(
         'Ingresa al tubo de trabajo',
         default=False,
-        help_text='Al marcarlo, la gestión crea un compromiso en la agenda colectiva.',
+        help_text='Al marcarlo, se abre el formulario de compromiso en la agenda colectiva.',
     )
     evidencia = models.ForeignKey(
         'evidenciasApp.Evidencia',
@@ -196,6 +196,10 @@ class AtencionCaso(SoftDeleteModel):
         related_name='atenciones_sociales',
         verbose_name='Evidencia adjunta',
     )
+    evidencias = models.ManyToManyField(
+        'evidenciasApp.Evidencia', blank=True, related_name='etapas_sociales',
+    )
+
     observacion = EncryptedTextField('Observación técnica / seguimiento')
     resultado = models.CharField(
         'Estatus del logro',

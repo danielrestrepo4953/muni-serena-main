@@ -1,8 +1,10 @@
 <details open class="mb-4" id="bandeja-compromisos">
     <summary class="h4">Compromisos</summary>
+    <div class="sgr-evidencias-acordeon">
     {% for grupo in grupos_compromisos %}
-    <details class="border rounded p-3 mb-2" id="compromisos-{{ grupo.clave }}" {% if grupo.clave == 'pendientes' or grupo.pagina.number > 1 %}open{% endif %}>
-    <summary class="fw-semibold mb-2">{{ grupo.titulo }} ({{ grupo.total }})</summary>
+    <div class="sgr-evidencia-grupo border-start border-4 border-{{ grupo.color }}">
+    {% include 'evidenciasApp/_encabezado_grupo.html' with prefijo='compromisos' abierto=True %}
+    <div id="compromisos-{{ grupo.clave }}" class="collapse sgr-evidencia-collapse show p-3">
     <div class="row g-3">
         {% for compromiso in grupo.pagina %}
         <article class="col-md-6 col-xl-4">
@@ -32,6 +34,8 @@
         {% empty %}<p class="text-muted">Sin compromisos en este estado.</p>{% endfor %}
     </div>
     {% if grupo.total %}{% include 'partials/paginacion.html' with page_obj=grupo.pagina paginador_grupo=grupo.pagina.parametro_pagina %}{% endif %}
-    </details>
+    </div>
+    </div>
     {% endfor %}
+    </div>
 </details>

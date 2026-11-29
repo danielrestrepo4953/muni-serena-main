@@ -7,6 +7,14 @@
 {% endif %}
 {% for field in form.hidden_fields %}{{ field }}{% endfor %}
 
+{% if etapa_origen %}
+<input type="hidden" name="etapa" value="{{ etapa_origen.pk }}">
+<p class="small">Origen · Etapa {{ etapa_origen.etapa }} de {{ caso_origen.nombre_vecino }}</p>
+{% elif caso_origen %}
+<input type="hidden" name="caso" value="{{ caso_origen.pk }}">
+<p class="small">Origen · Caso de {{ caso_origen.nombre_vecino }}</p>
+{% endif %}
+
 <div class="alert alert-light border py-2 small" role="note">
     Completa el <strong>vecino, teléfono, descripción, fecha límite, territorio y responsable</strong>.
     Los demás campos son opcionales.
@@ -47,7 +55,7 @@
 
 {% for field in form.visible_fields %}
 {% if field.name != 'vecino_registrado' %}
-<div class="mb-3{% if field.name == 'actividad_origen' %} d-none{% endif %}" data-compromiso-field="{{ field.name }}"{% if field.name == 'actividad_origen' %} id="actividad-origen-field"{% endif %}>
+<div class="mb-3{% if field.name == 'actividad_origen' or field.name == 'etapa_social' and not form.caso_social.value %} d-none{% endif %}" data-compromiso-field="{{ field.name }}"{% if field.name == 'actividad_origen' %} id="actividad-origen-field"{% endif %}>
     <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
     {% if field.name == 'item' %}
     <select name="{{ field.html_name }}" id="{{ field.id_for_label }}" class="form-select">
@@ -66,9 +74,9 @@
     </select>
     {% elif field.name == 'caso_social' %}
     <input type="search" class="form-control" aria-label="Buscar caso social por RUT o folio" autocomplete="off"
-           placeholder="Buscar por RUT o folio" data-caso-agenda-url="{% url 'sugerir_casos_compromiso' %}">
+           placeholder="Buscar por RUT o folio" data-caso-agenda-url="{% url 'sugerir_casos_compromiso' %}"{% if field.field.disabled %} disabled{% endif %}>
     <div class="list-group" data-caso-agenda-resultados></div>
-    <select hidden name="{{ field.html_name }}" id="{{ field.id_for_label }}" class="form-select">
+    <select hidden name="{{ field.html_name }}" id="{{ field.id_for_label }}" class="form-select"{% if field.field.disabled %} disabled{% endif %}>
         <option value="">---------</option>
         {% for caso in form.fields.caso_social.queryset %}
         {% if field.value|stringformat:'s' == caso.pk|stringformat:'s' %}
@@ -76,8 +84,10 @@
         {% endif %}
         {% endfor %}
     </select>
+    {% elif field.name == 'etapa_social' %}
+    {{ field }}
     {% elif field.name == 'actividad_origen' %}
-    <select name="{{ field.html_name }}" id="{{ field.id_for_label }}" class="form-select">
+    <select name="{{ field.html_name }}" id="{{ field.id_for_label }}" class="form-select"{% if field.field.disabled %} disabled{% endif %}>
         <option value="">---------</option>
         {% for actividad in form.fields.actividad_origen.queryset %}
         <option value="{{ actividad.pk }}" data-source-name="{{ actividad.contacto }}" data-source-phone="{{ actividad.telefono }}" data-source-territory="{{ actividad.funcionario.delegacion_id }}" data-source-responsable="{{ actividad.cuenta_id }}" data-source-vecino="{% firstof actividad.compromiso.vecino_padron_id actividad.compromiso.caso_social.vecino_id %}"{% if field.value|stringformat:'s' == actividad.pk|stringformat:'s' %} selected{% endif %}>ACT-{{ actividad.pk }} · {{ actividad.descripcion|truncatechars:80 }}</option>

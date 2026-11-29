@@ -186,6 +186,7 @@ def dashboard_evidencias(request):
         if codigo.isascii() and codigo.isdigit() and len(codigo) <= 18:
             filtro_compromisos |= Q(pk=int(codigo))
         compromisos = compromisos.filter(filtro_compromisos)
+    estilos = {grupo['clave']: (grupo['color'], grupo['icono']) for grupo in grupos}
     grupos_compromisos = []
     for clave, titulo, filtro in (
         ('pendientes', 'Pendientes', Q(revision=Compromiso.REVISION_PENDIENTE)),
@@ -195,7 +196,9 @@ def dashboard_evidencias(request):
     ):
         filas = compromisos.filter(filtro, revision_por_actividad=False)
         pagina, cantidad = paginar(request, filas, parametro=f'page_compromisos_{clave}')
-        grupos_compromisos.append({'titulo': titulo, 'clave': clave, 'pagina': pagina, 'total': cantidad})
+        color, icono = estilos[{'aceptados': 'aprobadas', 'rechazados': 'rechazadas'}.get(clave, clave)]
+        grupos_compromisos.append({'titulo': titulo, 'clave': clave, 'pagina': pagina, 'total': cantidad,
+                                    'color': color, 'icono': icono})
 
     total = actividades.count()
     contexto = {
@@ -311,7 +314,13 @@ def evidencias_compromiso(request, compromiso_id):
                     )
                     registrar_evento('Evidencia cargada', request=request, identificador_objetivo=str(evidencia.pk))
                     guardadas += 1
+        actividades = []
+        if user_has_role_permission(request.user, 'evidencias.view'):
+            actividades = list(actividades_visibles(request, prefetch_evidencias=False).filter(
+                compromiso=compromiso, evidencias__isnull=False,
+            ).distinct().prefetch_related('evidencias'))
         return render(request, 'evidenciasApp/_compromiso_evidencias.html', {
+            'actividades_con_adjuntos': actividades,
             'compromiso': compromiso, 'puede_subir': puede_subir, 'errores': errores, 'guardadas': guardadas,
             'puede_eliminar': puede_eliminar, 'eliminada': eliminada,
             'total_directas': compromiso.evidencias.count(),

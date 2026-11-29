@@ -31,13 +31,30 @@
             filtrarItems();
         }
         var buscarCaso = form.querySelector('[data-caso-agenda-url]');
-        if (buscarCaso && casoSelect && territorioSelect) {
+        var etapaSelect = form.querySelector('[name="etapa_social"]');
+        if (buscarCaso && casoSelect && territorioSelect && etapaSelect) {
+            var etapaWrapper = etapaSelect.closest('[data-compromiso-field]');
+            var casoAnterior = casoSelect.value;
+            var opcionesPorCaso = new Map();
+            var actualizarEtapas = function () {
+                if (casoAnterior !== casoSelect.value) {
+                    etapaSelect.replaceChildren(new Option('---------', ''));
+                    (opcionesPorCaso.get(casoSelect.value) || []).forEach(function (gestion) {
+                        etapaSelect.add(new Option(gestion.texto, gestion.id));
+                    });
+                    casoAnterior = casoSelect.value;
+                }
+                etapaWrapper.classList.toggle('d-none', !casoSelect.value);
+            };
+            casoSelect.addEventListener('change', actualizarEtapas);
+            actualizarEtapas();
             var resultados = form.querySelector('[data-caso-agenda-resultados]');
             var espera;
             var solicitud;
             var mostrarCaso = function () {
                 buscarCaso.value = casoSelect.value ? casoSelect.selectedOptions[0].textContent.trim() : '';
                 resultados.replaceChildren();
+                actualizarEtapas();
             };
             casoSelect.addEventListener('change', mostrarCaso);
             [vecinoSelect, actividadSelect, territorioSelect].forEach(function (campo) {
@@ -56,7 +73,12 @@
                 var consulta = buscarCaso.value.trim();
                 var territorio = territorioSelect.value;
                 casoSelect.value = '';
-                if (!consulta || !territorio) return;
+                actualizarEtapas();
+                if (!consulta) return;
+                if (!territorio) {
+                    resultados.textContent = 'Selecciona una delegación para buscar casos.';
+                    return;
+                }
                 espera = setTimeout(async function () {
                     solicitud = new AbortController();
                     var control = solicitud;
@@ -80,6 +102,7 @@
                                     sourceVecino: caso.vecino || '', sourceName: caso.nombre,
                                     sourcePhone: caso.telefono, sourceTerritory: caso.territorio
                                 });
+                                opcionesPorCaso.set(String(caso.id), caso.gestiones);
                                 casoSelect.options.length = 1;
                                 casoSelect.add(seleccion);
                                 casoSelect.dispatchEvent(new Event('change', {bubbles: true}));
@@ -240,7 +263,11 @@
         sincronizarSelectorVecino();
     }
 
-    document.querySelectorAll('form[data-compromiso-edit-form], #modalCrear form').forEach(inicializar);
+    function inicializarFormularios() {
+        document.querySelectorAll('form[data-compromiso-edit-form], #modalCrear form').forEach(inicializar);
+    }
+    inicializarFormularios();
+    document.addEventListener('sgr:contenido-cargado', inicializarFormularios);
     document.addEventListener('sgr:modal-cargado', function (event) {
         inicializar(event.detail.container.querySelector('form[data-compromiso-edit-form]'));
     });
