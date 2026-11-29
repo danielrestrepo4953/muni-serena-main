@@ -935,6 +935,67 @@ class RevisionCompromisoTests(TestCase):
         self.assertContains(self.client.post(url_ajeno, {'eliminar': adjunto.pk}, secure=True),
                             'Evidencia enviada a la papelera')
 
+    def test_roles_base_consultan_adjuntos_visibles_y_solo_modifican_los_propios(self):
+        from io import StringIO
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from django.core.management import call_command
+        from django.test import override_settings
+
+        call_command('crear_roles_base', stdout=StringIO())
+        propio, _ = self._compromiso_en_revision()
+        ajeno = Compromiso.objects.create(
+            vecino='Vecina de prueba', telefono='+56912345678', territorio=self.delegacion,
+            descripcion='Compromiso visible de otro responsable', responsable=self.admin,
+            fecha_compromiso=propio.fecha_compromiso, programacion=propio.programacion,
+            estado=Compromiso.ESTADO_REALIZADO,
+        )
+        fuera = Delegacion.objects.create(nombre='Territorio excluido', direccion='Calle Norte')
+        fuera_de_alcance = Compromiso.objects.create(
+            vecino='Vecino de otro territorio', territorio=fuera,
+            descripcion='Compromiso asignado fuera del alcance', responsable=self.usuario,
+            fecha_compromiso=propio.fecha_compromiso,
+        )
+        evidencia = Evidencia.objects.create(
+            titulo='Documento compartido', imagen='compartido.pdf', compromiso=ajeno,
+            delegacion=self.delegacion, subido_por=self.admin,
+        )
+        Evidencia.objects.create(
+            titulo='Documento restringido', imagen='restringido.pdf', compromiso=fuera_de_alcance,
+            delegacion=fuera, subido_por=self.admin,
+        )
+        self.client.force_login(self.usuario)
+        modal_propio = reverse('evidencias_compromiso', args=[propio.pk])
+        modal_ajeno = reverse('evidencias_compromiso', args=[ajeno.pk])
+        modal_fuera = reverse('evidencias_compromiso', args=[fuera_de_alcance.pk])
+        opciones = {'secure': True, 'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+        with TemporaryDirectory() as carpeta, override_settings(MEDIA_ROOT=carpeta):
+            for nombre in ('compartido.pdf', 'restringido.pdf'):
+                Path(carpeta, nombre).write_bytes(b'%PDF-1.4')
+            for nombre in ('Verificador', 'Funcionario', 'Delegado'):
+                with self.subTest(rol=nombre):
+                    UserRole.objects.filter(user=self.usuario).delete()
+                    UserRole.objects.create(user=self.usuario, rol=rol.objects.get(nombre=nombre))
+                    tablero = self.client.get(reverse('tubo_tablero'), secure=True)
+                    self.assertContains(tablero, f'data-modal-url="{modal_ajeno}"', count=1)
+                    self.assertNotContains(tablero, f'data-modal-url="{modal_fuera}"')
+                    self.assertContains(self.client.get(modal_propio, **opciones), 'name="imagen" multiple')
+                    consulta = self.client.get(modal_ajeno, **opciones)
+                    self.assertContains(consulta, 'Documento compartido')
+                    self.assertNotContains(consulta, 'name="imagen"')
+                    self.assertNotContains(consulta, 'Enviar evidencia')
+                    self.assertEqual(self.client.post(modal_ajeno, {'eliminar': evidencia.pk}, **opciones).status_code, 403)
+                    self.assertEqual(self.client.get(modal_fuera, **opciones).status_code, 403)
+                    self.assertEqual(self.client.post(modal_fuera, {}, **opciones).status_code, 403)
+                    descarga = self.client.get(reverse('media', args=['compartido.pdf']), secure=True)
+                    self.assertEqual(descarga.status_code, 200)
+                    descarga.close()
+                    self.assertEqual(self.client.get(reverse('media', args=['restringido.pdf']), secure=True).status_code, 404)
+                    if nombre == 'Verificador':
+                        revision = reverse('verificar_compromiso', args=[ajeno.pk])
+                        self.assertEqual(self.client.get(revision, **opciones).status_code, 200)
+
     def test_bandeja_solicita_modal_de_solo_lectura(self):
         compromiso, _ = self._compromiso_en_revision()
         url = reverse('evidencias_compromiso', args=[compromiso.pk]) + '?solo_lectura=1'

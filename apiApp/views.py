@@ -23,7 +23,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from agenda_colectiva.models import Compromiso
-from agenda_colectiva.services import compromisos_para_adjuntar, filtrar_revision_vigente, puede_gestionar_adjuntos
+from agenda_colectiva.services import compromisos_para_adjuntar, filtrar_revision_vigente, puede_gestionar_adjuntos_en_peticion
 from atencion_social.models import CasoSocial
 from auditoriaApp.services import registrar_evento
 from evidenciasApp.forms import EvidenciaUploadForm
@@ -482,14 +482,14 @@ def api_subir_evidencia(request):
 
     delegacion = delegacion_filtro(request)
     form = EvidenciaUploadForm(data, request.FILES, delegacion=delegacion)
-    form.fields['compromiso'].queryset = compromisos_para_adjuntar(request.user)
+    form.fields['compromiso'].queryset = compromisos_para_adjuntar(request)
     if not form.is_valid():
         return JsonResponse({'ok': False, 'errors': form.errors}, status=400)
 
     compromiso = form.cleaned_data['compromiso']
     if compromiso is not None:
         compromiso = Compromiso.objects.select_for_update().filter(pk=compromiso.pk).first()
-        if compromiso is None or not puede_gestionar_adjuntos(request.user, compromiso):
+        if compromiso is None or not puede_gestionar_adjuntos_en_peticion(request, compromiso):
             return JsonResponse({'ok': False, 'error': 'compromiso_bloqueado'}, status=403)
         delegacion = compromiso.territorio
 

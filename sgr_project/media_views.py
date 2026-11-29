@@ -13,10 +13,11 @@ from django.contrib.auth.decorators import login_required
 from django.http import FileResponse, Http404
 
 from ActividadesApp.models import EvidenciaActividad
-from agenda_colectiva.services import puede_consultar_adjuntos, puede_gestionar_adjuntos
+from agenda_colectiva.services import puede_consultar_adjuntos, puede_gestionar_adjuntos_en_peticion
 from auditoriaApp.services import registrar_evento
 from correspondenciaApp.models import Carta
 from evidenciasApp.models import Evidencia
+from rolCRUDApp.decorators import user_has_role_permission
 from loginApp.security import delegacion_activa_de, delegacion_de, es_vision_global
 
 
@@ -52,9 +53,11 @@ def _buscar_autorizado(request, ruta):
         .first()
     )
     if evidencia is not None:
-        if evidencia.compromiso_id and (puede_consultar_adjuntos(request, evidencia.compromiso)
-                                        or puede_gestionar_adjuntos(request.user, evidencia.compromiso)):
-            return True
+        if evidencia.compromiso_id:
+            if user_has_role_permission(request.user, 'agenda.view'):
+                return puede_consultar_adjuntos(request, evidencia.compromiso)
+            if puede_gestionar_adjuntos_en_peticion(request, evidencia.compromiso):
+                return True
         return _puede_ver(
             request, _delegacion_de_evidencia(evidencia), evidencia.subido_por_id,
         )
@@ -70,8 +73,12 @@ def _buscar_autorizado(request, ruta):
     if evidencia_actividad is not None:
         compromiso = evidencia_actividad.actividad.compromiso
         if compromiso and (puede_consultar_adjuntos(request, compromiso)
-                           or puede_gestionar_adjuntos(request.user, compromiso)):
+                           or puede_gestionar_adjuntos_en_peticion(request, compromiso)):
             return True
+        if compromiso and user_has_role_permission(request.user, 'agenda.view') and not any(
+            user_has_role_permission(request.user, permiso) for permiso in ('evidencias.view', 'actividades.view')
+        ):
+            return False
         return _puede_ver(
             request,
             _delegacion_de_evidencia_actividad(evidencia_actividad),

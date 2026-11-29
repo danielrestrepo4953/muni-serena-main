@@ -18,7 +18,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from auditoriaApp.services import registrar_evento
 from agenda_colectiva.models import Compromiso, CompromisoAvance
 from agenda_colectiva.services import (ajustar_puntaje_compromiso, compromisos_para_adjuntar,
-                                       puede_consultar_adjuntos, puede_gestionar_adjuntos, tiene_evidencia_anterior, validar_envio_compromiso)
+                                       puede_consultar_adjuntos, puede_gestionar_adjuntos_en_peticion, tiene_evidencia_anterior, validar_envio_compromiso)
 from gestorPeriodosApp.models import ProgramacionPeriodo
 from loginApp.security import aplicar_filtro_delegacion, delegacion_filtro
 from ActividadesApp.views import actividades_visibles
@@ -90,7 +90,7 @@ def _compromiso_para_evidencia(request):
         return None
     if not compromiso_id.isascii() or not compromiso_id.isdigit() or len(compromiso_id) > 18:
         return None
-    return compromisos_para_adjuntar(request.user).filter(pk=compromiso_id).first()
+    return compromisos_para_adjuntar(request).filter(pk=compromiso_id).first()
 
 
 def _puede_validar_evidencias(user):
@@ -268,6 +268,7 @@ def _compromisos_evidencias(request):
 def evidencias_compromiso(request, compromiso_id):
     solo_lectura = request.GET.get('solo_lectura') == '1'
     puede_ver = user_has_role_permission(request.user, 'evidencias.view')
+    tiene_agenda = user_has_role_permission(request.user, 'agenda.view')
     if solo_lectura and request.method != 'GET':
         raise PermissionDenied
 
@@ -276,10 +277,13 @@ def evidencias_compromiso(request, compromiso_id):
         if request.method == 'POST':
             consulta = consulta.select_for_update()
         compromiso = get_object_or_404(consulta, pk=compromiso_id)
-        puede_subir = not solo_lectura and puede_gestionar_adjuntos(request.user, compromiso)
+        puede_subir = not solo_lectura and puede_gestionar_adjuntos_en_peticion(request, compromiso)
         puede_eliminar = puede_subir
         consulta_agenda = puede_consultar_adjuntos(request, compromiso)
-        if not (puede_subir or consulta_agenda or (puede_ver and _compromisos_evidencias(request).filter(pk=compromiso.pk).exists())):
+        consulta_bandeja = not tiene_agenda and puede_ver and _compromisos_evidencias(request).filter(
+            pk=compromiso.pk,
+        ).exists()
+        if not (puede_subir or consulta_agenda or consulta_bandeja):
             raise PermissionDenied
         eliminada = False
         errores = []
@@ -424,13 +428,13 @@ def subir_evidencia(request):
     volver = (request.POST.get('volver') or request.GET.get('volver') or '').strip()
     if request.method == 'POST':
         form = EvidenciaUploadForm(request.POST, request.FILES, delegacion=delegacion)
-        form.fields['compromiso'].queryset = compromisos_para_adjuntar(request.user)
+        form.fields['compromiso'].queryset = compromisos_para_adjuntar(request)
         if form.is_valid():
             imagen = form.cleaned_data['imagen']
             compromiso = form.cleaned_data['compromiso']
             if compromiso is not None:
                 compromiso = get_object_or_404(Compromiso.objects.select_for_update(), pk=compromiso.pk)
-                if not puede_gestionar_adjuntos(request.user, compromiso):
+                if not puede_gestionar_adjuntos_en_peticion(request, compromiso):
                     raise PermissionDenied
                 delegacion = compromiso.territorio
             evidencia = Evidencia.objects.create(
@@ -475,7 +479,7 @@ def subir_evidencia(request):
         inicial['compromiso'] = compromiso_inicial.pk
         inicial['titulo'] = f'Evidencia COMP-{compromiso_inicial.pk} · {compromiso_inicial.vecino}'
     form = EvidenciaUploadForm(delegacion=delegacion, initial=inicial)
-    form.fields['compromiso'].queryset = compromisos_para_adjuntar(request.user)
+    form.fields['compromiso'].queryset = compromisos_para_adjuntar(request)
     if es_peticion_ajax(request):
         return respuesta_formulario(request, PLANTILLA_SUBIDA, _contexto_subida(request, form))
     return redirect('dashboard_evidencias')
