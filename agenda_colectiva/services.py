@@ -165,11 +165,34 @@ def delegaciones_gestion_compromiso(request):
     )
 
 
+def limitar_compromisos_por_delegacion(request, queryset):
+    from loginApp.security import aplicar_filtro_delegacion
+    from rolCRUDApp.decorators import user_has_role_permission
+
+    if user_has_role_permission(request.user, 'agenda.manage_all'):
+        return queryset
+    if user_has_role_permission(request.user, 'agenda.manage_delegation'):
+        return queryset.filter(territorio_id__in=delegaciones_gestion_compromiso(request))
+    return aplicar_filtro_delegacion(request, queryset, 'territorio')
+
+
+def puede_consultar_adjuntos(request, compromiso):
+    from .models import Compromiso
+    from rolCRUDApp.decorators import user_has_role_permission
+
+    if not user_has_role_permission(request.user, 'agenda.view'):
+        return False
+    queryset = filtrar_revision_vigente(Compromiso.objects.filter(pk=compromiso.pk))
+    return limitar_compromisos_por_delegacion(request, queryset).exists()
+
+
 def alcance_adjuntos(user):
     from rolCRUDApp.decorators import user_has_role_permission
 
     puede_cargar = user_has_role_permission(user, 'evidencias.create')
-    return puede_cargar, puede_cargar and user_has_role_permission(user, 'agenda.manage_all')
+    alcance_global = user_has_role_permission(user, 'agenda.manage_all')
+    puede_cargar_propio = puede_cargar or user_has_role_permission(user, 'agenda.manage_delegation')
+    return puede_cargar_propio, puede_cargar and alcance_global
 
 
 def compromisos_para_adjuntar(user):

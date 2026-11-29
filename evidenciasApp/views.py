@@ -18,7 +18,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from auditoriaApp.services import registrar_evento
 from agenda_colectiva.models import Compromiso, CompromisoAvance
 from agenda_colectiva.services import (ajustar_puntaje_compromiso, compromisos_para_adjuntar,
-                                       puede_gestionar_adjuntos, tiene_evidencia_anterior, validar_envio_compromiso)
+                                       puede_consultar_adjuntos, puede_gestionar_adjuntos, tiene_evidencia_anterior, validar_envio_compromiso)
 from gestorPeriodosApp.models import ProgramacionPeriodo
 from loginApp.security import aplicar_filtro_delegacion, delegacion_filtro
 from ActividadesApp.views import actividades_visibles
@@ -268,8 +268,7 @@ def _compromisos_evidencias(request):
 def evidencias_compromiso(request, compromiso_id):
     solo_lectura = request.GET.get('solo_lectura') == '1'
     puede_ver = user_has_role_permission(request.user, 'evidencias.view')
-    puede_cargar = user_has_role_permission(request.user, 'evidencias.create')
-    if not (puede_ver or puede_cargar) or (solo_lectura and request.method != 'GET'):
+    if solo_lectura and request.method != 'GET':
         raise PermissionDenied
 
     with transaction.atomic():
@@ -279,7 +278,8 @@ def evidencias_compromiso(request, compromiso_id):
         compromiso = get_object_or_404(consulta, pk=compromiso_id)
         puede_subir = not solo_lectura and puede_gestionar_adjuntos(request.user, compromiso)
         puede_eliminar = puede_subir
-        if not puede_subir and not (puede_ver and _compromisos_evidencias(request).filter(pk=compromiso.pk).exists()):
+        consulta_agenda = puede_consultar_adjuntos(request, compromiso)
+        if not (puede_subir or consulta_agenda or (puede_ver and _compromisos_evidencias(request).filter(pk=compromiso.pk).exists())):
             raise PermissionDenied
         eliminada = False
         errores = []
@@ -322,11 +322,11 @@ def evidencias_compromiso(request, compromiso_id):
                     guardadas += 1
         if eliminada or guardadas:
             Compromiso.objects.filter(pk=compromiso.pk).update(version=F('version') + 1)
-        actividades = []
-        if user_has_role_permission(request.user, 'evidencias.view'):
-            actividades = list(actividades_visibles(request, prefetch_evidencias=False).filter(
-                compromiso=compromiso, evidencias__isnull=False,
-            ).distinct().prefetch_related('evidencias'))
+        visibles = Actividad.objects.all() if consulta_agenda or puede_subir else actividades_visibles(
+            request, prefetch_evidencias=False,
+        )
+        actividades = list(visibles.filter(compromiso=compromiso, evidencias__isnull=False)
+                           .distinct().prefetch_related('evidencias'))
         total_directas = compromiso.evidencias.count()
         protege_ultima = (compromiso.estado == Compromiso.ESTADO_REALIZADO
                           and total_directas == 1 and not tiene_evidencia_anterior(compromiso))

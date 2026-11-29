@@ -32,8 +32,8 @@ from sgr_project.modal import (
 from sgr_project.paginacion import paginar
 from .forms import CompromisoForm, etiqueta_gestion
 from .models import Compromiso, CompromisoAvance
-from .services import (ajustar_puntaje_compromiso, alcance_adjuntos, delegaciones_gestion_compromiso, filtrar_revision_vigente,
-                       items_compromiso, puede_gestionar_adjuntos, puede_gestionar_compromiso,
+from .services import (ajustar_puntaje_compromiso, alcance_adjuntos, filtrar_revision_vigente,
+                       items_compromiso, limitar_compromisos_por_delegacion, puede_gestionar_adjuntos, puede_gestionar_compromiso,
                        programaciones_vigentes_compromisos, validar_envio_compromiso)
 from django.views.decorators.http import require_GET, require_POST
 
@@ -48,11 +48,7 @@ def _compromisos_visibles(request):
     queryset = Compromiso.objects.select_related(
         'responsable', 'territorio', 'area_apoyo', 'caso_social', 'unidad', 'item', 'programacion', 'vecino_padron', 'actividad_origen', 'etapa_social',
     ).prefetch_related('avances__usuario', 'evidencias', 'actividades_app__evidencias')
-    if user_has_role_permission(request.user, 'agenda.manage_all'):
-        return queryset
-    if user_has_role_permission(request.user, 'agenda.manage_delegation'):
-        return queryset.filter(territorio_id__in=delegaciones_gestion_compromiso(request))
-    return aplicar_filtro_delegacion(request, queryset, 'territorio')
+    return limitar_compromisos_por_delegacion(request, queryset)
 
 
 def _compromisos_del_tablero(request):

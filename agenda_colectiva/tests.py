@@ -701,14 +701,14 @@ class RevisionCompromisoTests(TestCase):
         respuesta = self.client.get(modal, secure=True)
         self.assertContains(respuesta, 'Evidencia directa deprecada')
         for actividad in actividades:
-            self.assertContains(respuesta, f'Ver evidencias ACT-{actividad.pk} (1)')
-            self.assertContains(respuesta, reverse('ver_evidencias_actividad', args=[actividad.pk]))
+            self.assertContains(respuesta, f'Actividad ACT-{actividad.pk}')
+            self.assertContains(respuesta, f'evidencia_{actividad.pk}.jpg')
             detalle = self.client.get(
                 reverse('ver_evidencias_actividad', args=[actividad.pk]), secure=True,
             )
             self.assertEqual(detalle.status_code, 200)
             self.assertContains(detalle, f'evidencia_{actividad.pk}.jpg')
-        self.assertEqual(respuesta.content.count(b'Ver evidencias ACT-'), 2)
+        self.assertEqual(respuesta.content.count(b'Actividad ACT-'), 2)
 
     def _programacion(self, nombre, inicio, fin, activa=True):
         periodo = Periodo.objects.create(nombre=nombre, fecha_inicio=inicio, fecha_fin=fin)
@@ -878,7 +878,10 @@ class RevisionCompromisoTests(TestCase):
         self.assertEqual(self.client.post(editar, datos, **ajax).status_code, 403)
 
     def test_delegado_solo_gestiona_adjuntos_de_sus_compromisos_y_coordinador_de_otra_delegacion(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
         from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
 
         propio, _ = self._compromiso_en_revision()
         ajeno = Compromiso.objects.create(
@@ -888,7 +891,7 @@ class RevisionCompromisoTests(TestCase):
         )
         perfil = rol.objects.create(nombre='Delegado de prueba')
         perfil.permisos.add(*permiso.objects.filter(codigo__in=(
-            'agenda.view', 'agenda.manage_delegation', 'evidencias.view', 'evidencias.create',
+            'agenda.view', 'agenda.manage_delegation',
         )))
         UserRole.objects.create(user=self.usuario, rol=perfil)
         self.client.force_login(self.usuario)
@@ -897,15 +900,29 @@ class RevisionCompromisoTests(TestCase):
         url_ajeno = reverse('evidencias_compromiso', args=[ajeno.pk])
         tablero = self.client.get(reverse('tubo_tablero'), secure=True)
         self.assertContains(tablero, f'data-modal-url="{url_propio}"', count=1)
-        self.assertNotContains(tablero, f'data-modal-url="{url_ajeno}"')
+        self.assertContains(tablero, f'data-modal-url="{url_ajeno}"', count=1)
+        self.assertContains(self.client.get(url_propio, secure=True), 'name="imagen" multiple')
         adjunto = Evidencia.objects.create(titulo='Adjunto ajeno', compromiso=ajeno, subido_por=self.admin,
                                           delegacion=ajeno.territorio, imagen='prueba.pdf')
+        lectura = self.client.get(url_ajeno, secure=True)
+        self.assertContains(lectura, 'Adjunto ajeno')
+        self.assertNotContains(lectura, 'name="imagen"')
+        with TemporaryDirectory() as carpeta, override_settings(MEDIA_ROOT=carpeta):
+            Path(carpeta, 'prueba.pdf').write_bytes(b'%PDF-1.4')
+            descarga = self.client.get(reverse('media', args=['prueba.pdf']), secure=True)
+            self.assertEqual(descarga.status_code, 200)
+            descarga.close()
+            carga = self.client.post(url_propio, {
+                'imagen': SimpleUploadedFile('propio.pdf', b'%PDF-1.4'),
+            }, secure=True)
+            self.assertContains(carga, 'Archivos adjuntados: 1.')
         self.assertEqual(self.client.post(url_ajeno, {'eliminar': adjunto.pk}, secure=True).status_code, 403)
 
-        perfil.permisos.add(permiso.objects.get(codigo='agenda.manage_all'))
         otra = Delegacion.objects.create(nombre='Otra delegación', direccion='Calle de prueba')
         ajeno.territorio = otra
         ajeno.save()
+        self.assertEqual(self.client.get(url_ajeno, secure=True).status_code, 403)
+        perfil.permisos.add(*permiso.objects.filter(codigo__in=('agenda.manage_all', 'evidencias.create')))
         tablero = self.client.get(reverse('tubo_tablero'), secure=True)
         self.assertContains(tablero, f'data-modal-url="{url_ajeno}"', count=1)
         modal = self.client.get(url_ajeno, secure=True)

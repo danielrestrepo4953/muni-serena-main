@@ -1,4 +1,4 @@
-{% if task.puede_gestionar or task.puede_adjuntar or 'view' in nav_actions.actividades %}
+{% if task.puede_gestionar or 'view' in nav_actions.agenda or task.puede_adjuntar or 'view' in nav_actions.actividades %}
 <div class="d-flex flex-column gap-2 mt-3 pt-2 border-top text-start">
     {% if task.puede_gestionar %}
         {% if task.estados_disponibles and task.puede_gestionar %}
@@ -34,8 +34,8 @@
             <button type="submit" class="btn btn-sm btn-primary">Reenviar a revisión</button>
         </form>
         {% endif %}
-        {% if task.puede_adjuntar %}
-        <button type="button" class="btn btn-sm btn-outline-warning" title="Gestionar evidencias del compromiso" aria-label="Gestionar evidencias del compromiso COMP-{{ task.pk }}"
+        {% if 'view' in nav_actions.agenda or task.puede_adjuntar %}
+        <button type="button" class="btn btn-sm btn-outline-warning" title="{% if task.puede_adjuntar %}Gestionar{% else %}Consultar{% endif %} evidencias del compromiso" aria-label="{% if task.puede_adjuntar %}Gestionar{% else %}Consultar{% endif %} evidencias del compromiso COMP-{{ task.pk }}"
                 data-modal-url="{% url 'evidencias_compromiso' task.pk %}" data-modal-title="Evidencias de COMP-{{ task.pk }}">
             <i class="bi bi-camera" aria-hidden="true"></i>
             <span class="d-none d-sm-inline">Evidencia</span>

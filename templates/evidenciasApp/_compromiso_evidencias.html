@@ -21,7 +21,12 @@
 <ul class="list-group mb-3">
     {% for actividad in actividades_con_adjuntos %}
     <li class="list-group-item">
-        <a href="{% url 'ver_evidencias_actividad' actividad.pk %}">Ver evidencias ACT-{{ actividad.pk }} ({{ actividad.evidencias.all|length }})</a>
+        <strong>Actividad ACT-{{ actividad.pk }}</strong>
+        <ul>
+            {% for evidencia in actividad.evidencias.all %}
+            <li><a href="{{ evidencia.archivo.url }}" target="_blank" rel="noopener">Evidencia {{ forloop.counter }}</a></li>
+            {% endfor %}
+        </ul>
     </li>
     {% endfor %}
 </ul>
