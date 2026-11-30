@@ -33,6 +33,7 @@ def _contexto_modal(request, periodo_form, item_formset, periodo=None):
         'item_formset': item_formset,
         'periodo': periodo,
         'form_action': request.path,
+        'items_inhabilitados': periodo.items.filter(delegacion__activo=False, estado=True).select_related('delegacion').prefetch_related('roles') if periodo else (),
     }
 
 
@@ -93,11 +94,24 @@ def validar_items_para_guardar(formulario, items, confirmar_borrador=False, perm
     return bool(error)
 
 
+def _items_editables(periodo):
+    items = periodo.items.filter(estado=True).exclude(delegacion__activo=False).prefetch_related('roles')
+    return [
+        {'id': item.pk, 'roles': list(item.roles.all()), 'delegacion': item.delegacion_id,
+         'nombre': item.nombre, 'descripcion': item.descripcion, 'meta': item.meta,
+         'ponderacion': item.ponderacion, 'estado': item.estado}
+        for item in items
+    ]
+
+
 def _guardar_periodo(request, periodo=None, instancia_programada=None):
     inicial = ({campo: getattr(periodo, campo) for campo in
                 ('nombre', 'maximo_computable')} if periodo else {})
-    periodo_form = PeriodoForm(request.POST, periodo=periodo, instancia=instancia_programada, initial=inicial)
-    item_formset = item_formset_factory(extra=1 if periodo is None else 0)(request.POST)
+    periodo_form = PeriodoForm(request.POST, periodo=periodo, instancia=instancia_programada, initial=inicial,
+                               auto_id='edit_%s' if es_peticion_ajax(request) else 'id_%s')
+    item_formset = item_formset_factory(extra=1 if periodo is None else 0)(
+        request.POST, auto_id='edit_%s' if es_peticion_ajax(request) else 'id_%s',
+    )
 
     if periodo_form.is_valid() and item_formset.is_valid():
         items = [
@@ -170,6 +184,9 @@ def _guardar_periodo(request, periodo=None, instancia_programada=None):
                     }
                     conservados = set()
                     for datos in items:
+                        original = existentes.get(datos.get('id'))
+                        if original and original.delegacion_id and not original.delegacion.activo:
+                            raise ValidationError('Los ítems de delegaciones inhabilitadas son de solo lectura.')
                         item_id = datos.pop('id', None)
                         roles = datos.pop('roles')
                         item = existentes.get(item_id) if item_id else None
@@ -197,7 +214,7 @@ def _guardar_periodo(request, periodo=None, instancia_programada=None):
                         conservados.add(item.pk)
                     for pk, item in existentes.items():
                         if pk not in conservados:
-                            if item.estado:
+                            if item.estado and (not item.delegacion_id or item.delegacion.activo):
                                 item.estado = False
                                 item.save(update_fields=['estado'])
                                 items_modificados = True
@@ -230,6 +247,7 @@ def _guardar_periodo(request, periodo=None, instancia_programada=None):
         'periodo_form': periodo_form,
         'item_formset': item_formset,
         'periodo': periodo,
+        'items_inhabilitados': periodo.items.filter(delegacion__activo=False, estado=True).select_related('delegacion').prefetch_related('roles') if periodo else (),
     })
 
 
@@ -324,19 +342,9 @@ def editar_periodo(request, periodo_id, instancia_programada=None):
             return guardado_ok(request, reverse('editar_programacion', args=[programada.instancia_id]))
     if request.method == 'POST':
         return _guardar_periodo(request, periodo, instancia_programada)
-    item_formset = item_formset_factory(extra=0)(initial=[
-        {
-            'id': item.pk,
-            'roles': list(item.roles.all()),
-            'delegacion': item.delegacion_id,
-            'nombre': item.nombre,
-            'descripcion': item.descripcion,
-            'meta': item.meta,
-            'ponderacion': item.ponderacion,
-            'estado': item.estado,
-        }
-        for item in periodo.items.filter(estado=True).prefetch_related('roles').all()
-    ])
+    item_formset = item_formset_factory(extra=0)(
+        initial=_items_editables(periodo), auto_id='edit_%s' if es_peticion_ajax(request) else 'id_%s',
+    )
     inicial = {
         'nombre': periodo.nombre,
         'umbral_minimo_cumplimiento': periodo.umbral_minimo_cumplimiento,
@@ -348,12 +356,13 @@ def editar_periodo(request, periodo_id, instancia_programada=None):
     }
     if es_peticion_ajax(request):
         return respuesta_formulario(request, PLANTILLA_MODAL, _contexto_modal(
-            request, PeriodoForm(initial=inicial, periodo=periodo, instancia=instancia_programada), item_formset, periodo,
+            request, PeriodoForm(initial=inicial, periodo=periodo, instancia=instancia_programada, auto_id='edit_%s'), item_formset, periodo,
         ))
     return render(request, 'configurarMetasApp/periodo_form.html', {
         'periodo_form': PeriodoForm(initial=inicial, periodo=periodo, instancia=instancia_programada),
         'item_formset': item_formset,
         'periodo': periodo,
+        'items_inhabilitados': periodo.items.filter(delegacion__activo=False, estado=True).select_related('delegacion').prefetch_related('roles') if periodo else (),
     })
 
 

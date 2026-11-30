@@ -70,7 +70,7 @@ def exportar_delegaciones(request):
 
 @role_permission_required('delegaciones.create')
 def crear_delegacion(request):
-    form = DelegacionForm(request.POST or None)
+    form = DelegacionForm(request.POST or None, actor=request.user)
     if request.method == 'POST' and form.is_valid():
         try:
             form.save()
@@ -103,7 +103,7 @@ def crear_delegacion(request):
 @role_permission_required('delegaciones.edit')
 def editar_delegacion(request, delegacion_id):
     delegacion = get_object_or_404(Delegacion, pk=delegacion_id)
-    form = DelegacionForm(request.POST or None, instance=delegacion)
+    form = DelegacionForm(request.POST or None, instance=delegacion, actor=request.user)
     if request.method == 'POST' and form.is_valid():
         try:
             form.save()

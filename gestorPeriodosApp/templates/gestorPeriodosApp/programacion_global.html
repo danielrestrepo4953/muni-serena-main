@@ -28,7 +28,7 @@
 {% if puede_editar %}
 <div class="card border-0 shadow-sm">
     <div class="card-body">
-        <form method="post" class="row g-3" novalidate>
+        <form method="post" class="row g-3 sgr-programacion-form" novalidate>
             {% include 'configurarMetasApp/_ponderaciones_periodo.html' %}
             {% csrf_token %}
             <div id="sgr-form-errors" data-alerta-periodo class="d-none" aria-live="polite">
@@ -167,7 +167,7 @@
                             </p>
                         </div>
                         {% if puede_editar %}{% if fila.estado == 'Programado' or fila.estado == 'Activo' %}
-                        <a class="btn btn-sm btn-outline-secondary" href="{% url 'editar_programacion' fila.instancia.pk %}">Editar programación</a>
+                        <a class="btn btn-sm btn-outline-secondary" href="{% url 'editar_programacion' fila.instancia.pk %}" data-modal-url="{% url 'editar_programacion' fila.instancia.pk %}" data-modal-title="Editar programación">Editar programación</a>
                         {% endif %}{% endif %}
                     </div>
                 </li>
@@ -183,5 +183,5 @@
 
 {% block extra_js %}
 {% load static %}
-<script src="{% static 'js/sgr-metas-form.js' %}?v=7"></script>
+<script src="{% static 'js/sgr-metas-form.js' %}?v=8"></script>
 {% endblock %}

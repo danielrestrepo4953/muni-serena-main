@@ -830,7 +830,7 @@ def vista_resumen_colectivo(request):
     por_responsable = [{'nombre': nombre, **datos} for nombre, datos in sorted(agrupados.items())]
 
     actividades = aplicar_filtro_delegacion(
-        request, ActividadApp.objects.all(), 'funcionario__delegacion',
+        request, ActividadApp.objects.all(), 'delegacion',
     )
     return render(request, 'agenda_colectiva/resumen_colectivo.html', {
         'total': total,

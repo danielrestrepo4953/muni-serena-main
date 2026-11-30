@@ -7,13 +7,13 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from agenda_colectiva.models import Compromiso
 from auditoriaApp.services import registrar_evento
 from configurarMetasApp.models import Periodo, periodo_vigente
 from loginApp.security import filtrar_alcance_listado
-from loginApp.security import aplicar_filtro_delegacion, es_vision_global
+from loginApp.security import aplicar_filtro_delegacion, delegacion_activa_de, es_vision_global
 from rolCRUDApp.decorators import (
     capability_required,
     role_permission_required,
@@ -61,7 +61,7 @@ def _tiene_vision_delegacion(user):
 
 def actividades_visibles(request, prefetch_evidencias=True):
     actividades = Actividad.objects.select_related(
-        'funcionario', 'funcionario__delegacion', 'funcionario__cuenta', 'cuenta', 'item', 'item__item_meta',
+        'funcionario', 'delegacion', 'vecino', 'funcionario__delegacion', 'funcionario__cuenta', 'cuenta', 'item', 'item__item_meta',
         'item__programacion', 'item__programacion__periodo', 'item__programacion__instancia',
         'item__item_meta__periodo', 'compromiso',
     ).filter(
@@ -71,7 +71,7 @@ def actividades_visibles(request, prefetch_evidencias=True):
         actividades = actividades.prefetch_related('evidencias')
 
     if _tiene_vision_delegacion(request.user):
-        return aplicar_filtro_delegacion(request, actividades, 'funcionario__delegacion')
+        return aplicar_filtro_delegacion(request, actividades, 'delegacion')
 
     from ficha_desempeno.models import Funcionario
 
@@ -112,9 +112,9 @@ def _asociar_rut_vecino(actividades):
         return re.sub(r'\s+', ' ', texto).strip().lower()
 
     delegaciones = {
-        actividad.funcionario.delegacion_id
+        actividad.delegacion_id
         for actividad in actividades
-        if actividad.funcionario.delegacion_id
+        if actividad.delegacion_id
     }
     indice = {
         (clave(vecino['nombre']), vecino['territorio_id']): vecino['rut']
@@ -123,8 +123,8 @@ def _asociar_rut_vecino(actividades):
         ).values('nombre', 'rut', 'territorio_id')
     }
     for actividad in actividades:
-        actividad.vecino_rut = indice.get(
-            (clave(actividad.contacto), actividad.funcionario.delegacion_id), '',
+        actividad.vecino_rut = actividad.vecino.rut if actividad.vecino_id else indice.get(
+            (clave(actividad.contacto), actividad.delegacion_id), '',
         )
 
 
@@ -133,7 +133,7 @@ def actividades_lista(request):
     vision_delegacion = _tiene_vision_delegacion(request.user)
     consulta = request.GET.get('q', '').strip()
     periodo_id = request.GET.get('periodo', '').strip()
-    actividades = filtrar_alcance_listado(request, actividades_visibles(request), 'funcionario__delegacion')
+    actividades = filtrar_alcance_listado(request, actividades_visibles(request), 'delegacion')
     if vision_delegacion and periodo_id.isdigit():
         actividades = actividades.filter(
             Q(item__item_meta__periodo_id=periodo_id)
@@ -141,7 +141,8 @@ def actividades_lista(request):
         )
     if consulta:
         actividades = actividades.filter(
-            Q(descripcion__icontains=consulta)
+            Q(delegacion__nombre__icontains=consulta)
+            | Q(descripcion__icontains=consulta)
             | Q(contacto__icontains=consulta)
             | Q(codigo_evidencia__icontains=consulta)
             | Q(estado__icontains=consulta)
@@ -180,6 +181,41 @@ def actividades_lista(request):
     })
 
 
+@require_GET
+def opciones_actividad(request):
+    from gestion_institucional.models import Delegacion
+    from vecinosApp.views import _datos_opcion_vecino, _filtro_busqueda_vecinos
+
+    if not request.user.is_authenticated or not any(user_has_role_permission(request.user, f'actividades.{accion}') for accion in ('create', 'edit')):
+        raise PermissionDenied
+    territorio = request.GET.get('delegacion', '')
+    if not territorio.isascii() or not territorio.isdigit() or len(territorio) > 18:
+        return JsonResponse({})
+    permitidas = aplicar_filtro_delegacion(request, Delegacion.objects.filter(activo=True))
+    delegacion = get_object_or_404(permitidas, pk=territorio)
+    consulta = request.GET.get('q', '').strip()
+    if consulta:
+        vecinos = Vecino.objects.filter(territorio=delegacion, estado=True).filter(
+            _filtro_busqueda_vecinos(consulta, solo_identidad=True),
+        ) if 2 <= len(consulta) <= 120 else Vecino.objects.none()
+        respuesta = JsonResponse({'vecinos': [_datos_opcion_vecino(vecino) for vecino in vecinos.order_by('nombre')[:10]]})
+        respuesta['Cache-Control'] = 'private, no-store'
+        return respuesta
+    funcionarios = Funcionario.objects.filter(delegacion=delegacion, cuenta__is_active=True).order_by('nombre')
+    funcionario_id = request.GET.get('funcionario', '')
+    elegido = funcionarios.filter(pk=funcionario_id).first() if funcionario_id.isascii() and funcionario_id.isdigit() and len(funcionario_id) <= 18 else None
+    respuesta = JsonResponse({
+        'funcionarios': list(funcionarios.values('id', 'nombre')),
+        'items': list(ActividadForm.items_disponibles(elegido).values('id', 'nombre')),
+        'compromisos': [
+            {'id': c.pk, 'nombre': f'COMP-{c.pk} · {c.vecino}'}
+            for c in Compromiso.objects.filter(territorio=delegacion, responsable_id=elegido.cuenta_id)
+        ] if elegido else [],
+    })
+    respuesta['Cache-Control'] = 'private, no-store'
+    return respuesta
+
+
 @role_permission_required('actividades.create')
 def crear_actividad(request):
     redireccion = redirigir_a_modal(request, 'actividades_app_lista', 'Registrar actividad')
@@ -202,7 +238,7 @@ def crear_actividad(request):
                 }
     form = ActividadForm(
         request.POST or None, request.FILES or None,
-        user=usuario_actividad, initial=inicial,
+        user=usuario_actividad, actor=request.user, delegacion_activa=delegacion_activa_de(request), initial=inicial,
     )
     if request.method == 'POST' and form.is_valid():
         with transaction.atomic():
@@ -220,7 +256,7 @@ def crear_actividad(request):
         return guardado_ok(request, reverse('actividades_app_lista'))
 
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-        return respuesta_formulario(request, 'partials/modal_form_body.html', {
+        return respuesta_formulario(request, 'ActividadesApp/_modal_actividad.html', {
             'form': form,
             'form_action': request.path,
             'button_label': 'Guardar actividad',
@@ -249,7 +285,7 @@ def editar_actividad(request, actividad_id):
 
     form = ActividadForm(
         request.POST or None, request.FILES or None,
-        instance=actividad, user=request.user,
+        instance=actividad, user=actividad.cuenta, actor=request.user, delegacion_activa=delegacion_activa_de(request),
     )
     if request.method == 'POST' and form.is_valid():
         with transaction.atomic():
@@ -258,7 +294,7 @@ def editar_actividad(request, actividad_id):
         return guardado_ok(request, reverse('actividades_app_lista'))
 
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-        return respuesta_formulario(request, 'partials/modal_form_body.html', {
+        return respuesta_formulario(request, 'ActividadesApp/_modal_actividad.html', {
             'form': form,
             'form_action': request.path,
             'button_label': 'Guardar cambios',

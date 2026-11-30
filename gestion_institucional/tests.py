@@ -76,10 +76,24 @@ class DelegacionFormDelegadoTests(TestCase):
         datos.update(extra)
         return datos
 
-    def test_solo_lista_cuentas_con_rol_delegado(self):
+    def test_lista_cuentas_disponibles_para_nombramiento(self):
         opciones = list(DelegacionForm().fields['delegado'].queryset)
         self.assertIn(self.delegado, opciones)
-        self.assertNotIn(self.otro, opciones)
+        self.assertIn(self.otro, opciones)
+
+    def test_nombrar_cuenta_con_otro_rol_exige_confirmacion(self):
+        admin = User.objects.create_superuser('admin-nombramiento', 'admin-nombramiento@example.org')
+        datos = self._datos(delegado=self.otro.pk)
+        form = DelegacionForm(data=datos, actor=admin)
+        self.assertFalse(form.is_valid())
+        self.assertIn('Confirma el cambio', str(form.errors))
+        form = DelegacionForm(data={**datos, 'confirmar_delegado': self.otro.pk}, actor=admin)
+        self.assertTrue(form.is_valid(), form.errors)
+        delegacion = form.save()
+        self.assertEqual(delegacion.delegado, self.otro)
+        self.assertEqual(list(self.otro.asignaciones_roles.values_list('rol_id', flat=True)), [self.cargo_delegado.pk])
+        self.assertNotIn(self.otro, DelegacionForm(actor=admin).fields['delegado'].queryset)
+        self.assertIn(self.otro, DelegacionForm(instance=delegacion, actor=admin).fields['delegado'].queryset)
 
     def test_guarda_la_cuenta_y_sincroniza_el_nombre_del_encargado(self):
         form = DelegacionForm(data=self._datos(delegado=self.delegado.pk))

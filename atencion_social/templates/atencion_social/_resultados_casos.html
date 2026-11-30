@@ -9,6 +9,7 @@
                         <th>Folio</th>
                         <th>RUT</th>
                         <th>Nombre Beneficiario</th>
+                        <th>Delegación</th>
                         <th>Dirección de Contacto</th>
                         <th>Atenciones Registradas</th>
                         <th>Acciones</th>
@@ -20,6 +21,7 @@
                         <td>#{{ caso.pk }}</td>
                         <td><strong>{{ caso.rut_vecino }}</strong></td>
                         <td>{{ caso.nombre_vecino }}</td>
+                        <td>{{ caso.delegacion.nombre|default:"Sin delegación" }}</td>
                         <td>{{ caso.direccion }}</td>
                         <td>
                             <span class="badge {% if caso.total_atenciones == 3 %}bg-danger{% else %}bg-info{% endif %}">
@@ -37,7 +39,7 @@
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="6" class="text-center text-muted py-4">No hay casos sociales registrados.</td>
+                        <td colspan="7" class="text-center text-muted py-4">No hay casos sociales registrados.</td>
                     </tr>
                     {% endfor %}
                 </tbody>

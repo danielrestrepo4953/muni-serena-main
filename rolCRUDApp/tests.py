@@ -108,6 +108,20 @@ class EscaladaPrivilegiosTests(TestCase):
         self.assertIn('Limitado', asignables)
         self.assertNotIn('Poderoso', asignables)
 
+    def test_alcance_global_del_tubo_cubre_solo_alcances_inferiores_al_asignar_roles(self):
+        funcionario = rol.objects.create(nombre='Funcionario')
+        delegado = rol.objects.create(nombre='Delegado')
+        funcionario.permisos.add(*_permisos(['agenda.view', 'agenda.manage_own']))
+        delegado.permisos.add(*_permisos(['agenda.view', 'agenda.manage_delegation']))
+        self.assertFalse(roles_asignables(self.actor).filter(pk__in=[funcionario.pk, delegado.pk]).exists())
+
+        self.rol_limitado.permisos.add(*_permisos(['agenda.manage_all']))
+        asignables = roles_asignables(self.actor)
+        self.assertEqual(asignables.filter(pk__in=[funcionario.pk, delegado.pk]).count(), 2)
+        self.assertFalse(asignables.filter(pk=self.rol_poderoso.pk).exists())
+        self.assertNotIn('agenda.manage_delegation', permisos_de_usuario(self.actor))
+        self.assertNotIn('agenda.manage_own', permisos_de_usuario(self.actor))
+
     def test_superusuario_puede_asignar_cualquier_rol(self):
         root = User.objects.create_superuser(
             username='root2', email='root2@example.org', password='Municipal@2026Segura',

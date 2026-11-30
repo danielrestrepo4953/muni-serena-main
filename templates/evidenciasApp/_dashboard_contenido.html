@@ -38,6 +38,7 @@
                                 {% if actividad.compromiso %}<p class="text-muted small mb-2">Compromiso: {{ actividad.compromiso }}</p>{% endif %}
                                 <h2 class="h5 card-title">{{ actividad.descripcion }}</h2>
                                 <p class="card-text text-muted mb-2">Actividad de: {{ actividad.funcionario.nombre }}</p>
+                                <p class="small"><span class="badge text-bg-light border">{{ actividad.delegacion.nombre|default:"Sin delegación" }}</span></p>
                                 <p class="card-text text-muted mb-4">Código: {{ actividad.codigo_evidencia }}</p>
                                 <div class="mt-auto">
                                     <p class="estado-actual small fw-semibold mb-2">Estado: {{ grupo.titulo }}</p>

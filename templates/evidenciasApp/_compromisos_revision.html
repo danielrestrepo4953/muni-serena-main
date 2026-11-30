@@ -13,7 +13,7 @@
                     <span class="badge text-bg-dark">Compromiso · COMP-{{ compromiso.pk }}</span>
                     <span class="badge text-bg-light border">{{ compromiso.revision }}</span>
                     <h3 class="h6 mt-2">{{ compromiso.descripcion }}</h3>
-                    <p class="small mb-2">{{ compromiso.territorio }} · {{ compromiso.nombre_responsable }}</p>
+                    <p class="small mb-2"><span class="badge text-bg-light border">{{ compromiso.territorio }}</span> · {{ compromiso.nombre_responsable }}</p>
                     <p class="small">Ítem: {{ compromiso.item.nombre|default:'Sin asignar' }}</p>
                     {% if compromiso.comentario_revision %}
                     <p class="small"><strong>Comentario del verificador:</strong> {{ compromiso.comentario_revision|linebreaksbr }}</p>

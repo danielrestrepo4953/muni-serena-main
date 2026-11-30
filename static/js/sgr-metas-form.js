@@ -48,7 +48,7 @@
                 var item = document.createElement('li');
                 item.className = 'badge text-wrap text-start ' + (total && total.valido && total.peso === 10000
                     ? 'text-bg-success' : 'text-bg-light border');
-                item.textContent = rol.labels[0].textContent.trim() + ' · ' + (total
+                item.textContent = rol.closest('.form-check').querySelector('label').textContent.trim() + ' · ' + (total
                     ? (total.valido ? (total.peso / 100).toLocaleString('es-CL', { maximumFractionDigits: 2 }) + ' %' : 'Incompleta')
                     : 'Sin medición') + (territorio && total && !propio ? ' (común)' : '');
                 lista.append(item);
@@ -83,6 +83,7 @@
             title: aviso ? 'La configuración está incompleta' : 'Revisa la programación',
             html: contenido,
             icon: aviso ? 'warning' : 'error',
+            target: marcador.closest('.modal') || document.body,
             showCancelButton: Boolean(aviso),
             confirmButtonText: aviso ? 'Guardar como borrador' : 'Aceptar',
             cancelButtonText: 'Seguir editando',
@@ -101,7 +102,7 @@
 
     function init(root) {
         var container = root.querySelector('#items-container');
-        var totalForms = root.querySelector('#id_form-TOTAL_FORMS');
+        var totalForms = root.querySelector('[name="form-TOTAL_FORMS"]');
         var templateEl = root.querySelector('#item-vacio');
         var agregar = root.querySelector('#agregar-item');
         if (!container || !totalForms || !templateEl || !agregar || container.dataset.sgrReady === '1') {
@@ -109,9 +110,72 @@
         }
         container.dataset.sgrReady = '1';
         var template = templateEl.innerHTML;
+        var opciones = templateEl.content.querySelector('[name$="-delegacion"]').options;
+        var carriles = new Map();
+        var tarjetas = container.querySelector('[data-tarjetas-periodo]');
+        Array.from(opciones).forEach(function (opcion) {
+            var carril = document.createElement('section');
+            carril.className = 'sgr-carril-periodo border rounded p-2';
+            var titulo = document.createElement('h3');
+            titulo.className = 'h6';
+            titulo.textContent = opcion.textContent.trim();
+            carril.append(titulo);
+            carril.dataset.territorio = opcion.value;
+            carriles.set(opcion.value, carril);
+            container.append(carril);
+        });
+        function ubicar(tarjeta) {
+            var selector = tarjeta.querySelector('[name$="-delegacion"]');
+            var carril = carriles.get(selector.value);
+            if (carril) carril.append(tarjeta);
+        }
+        var avisoMovimiento = container.closest('section').querySelector('[data-error-mover-item]');
+        function mover(tarjeta, destino) {
+            var selector = tarjeta.querySelector('[name$="-delegacion"]');
+            var anterior = tarjeta.closest('[data-territorio]').dataset.territorio;
+            var nombre = function (fila) {
+                return fila.querySelector('[name$="-nombre"]').value.normalize('NFKC').toLocaleLowerCase().trim().replace(/\s+/g, ' ');
+            };
+            var roles = Array.from(tarjeta.querySelectorAll('[name$="-roles"]:checked'), function (rol) { return rol.value; });
+            var duplicado = nombre(tarjeta) && tarjeta.querySelector('[name$="-estado"]').checked
+                && Array.from(carriles.get(destino).querySelectorAll('.item-row:not(.d-none)')).some(function (fila) {
+                    return fila !== tarjeta && fila.querySelector('[name$="-estado"]').checked
+                        && nombre(fila) === nombre(tarjeta)
+                        && Array.from(fila.querySelectorAll('[name$="-roles"]:checked')).some(function (rol) {
+                            return roles.includes(rol.value);
+                        });
+                });
+            avisoMovimiento.textContent = duplicado ? 'Ya existe un ítem con ese nombre para el mismo rol en esa delegación.' : '';
+            selector.value = duplicado ? anterior : destino;
+            if (!duplicado) ubicar(tarjeta);
+        }
+        Array.from(tarjetas.children).forEach(ubicar);
+        var arrastrada = null;
+        container.addEventListener('dragstart', function (evento) {
+            var asa = evento.target.closest('[data-arrastrar-item]');
+            if (!asa) return;
+            arrastrada = asa.closest('.item-row');
+            evento.dataTransfer.setData('text/plain', 'item-periodo');
+            evento.dataTransfer.effectAllowed = 'move';
+        });
+        container.addEventListener('dragend', function () { arrastrada = null; });
+        container.addEventListener('dragover', function (evento) {
+            if (arrastrada && evento.target.closest('[data-territorio]')) evento.preventDefault();
+        });
+        container.addEventListener('drop', function (evento) {
+            var carril = evento.target.closest('[data-territorio]');
+            if (!arrastrada || !carril) return;
+            evento.preventDefault();
+            mover(arrastrada, carril.dataset.territorio);
+            actualizarPonderaciones(container);
+        });
+        container.addEventListener('change', function (evento) {
+            if (evento.target.matches('[name$="-delegacion"]')) mover(evento.target.closest('.item-row'), evento.target.value);
+        });
 
         agregar.addEventListener('click', function () {
-            container.insertAdjacentHTML('beforeend', template.replaceAll('__prefix__', totalForms.value));
+            tarjetas.insertAdjacentHTML('beforeend', template.replaceAll('__prefix__', totalForms.value));
+            ubicar(tarjetas.lastElementChild);
             totalForms.value = Number(totalForms.value) + 1;
             actualizarPonderaciones(container);
         });
@@ -137,8 +201,8 @@
         if (!button) return;
 
         var form = button.closest('form') || document;
-        var inicio = form.querySelector('#id_fecha_inicio');
-        var fin = form.querySelector('#id_fecha_fin');
+        var inicio = form.querySelector('[name="fecha_inicio"]');
+        var fin = form.querySelector('[name="fecha_fin"]');
         if (!inicio || !fin || !inicio.value) {
             if (inicio) inicio.focus();
             return;

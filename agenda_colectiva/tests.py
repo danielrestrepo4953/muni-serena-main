@@ -33,6 +33,8 @@ class CompromisoFormValidationTests(TestCase):
             username='pedrorojas', email='pedro@example.org',
             password='Municipal@2026Segura', first_name='Pedro', last_name='Rojas',
         )
+        self.responsable.security_profile.delegacion = self.delegacion
+        self.responsable.security_profile.save(update_fields=['delegacion'])
 
     def _datos(self, **overrides):
         datos = {
@@ -71,6 +73,18 @@ class CompromisoFormValidationTests(TestCase):
         compromiso = Compromiso.objects.get(vecino='Juan Pérez')
         self.assertEqual(compromiso.creado_por, creador)
         self.assertEqual(compromiso.responsable, self.responsable)
+
+    def test_responsable_requiere_misma_delegacion_o_vista_global(self):
+        admin = User.objects.create_superuser('responsable-global', 'responsable-global@example.org')
+        ajeno = User.objects.create_user('responsable-ajeno')
+        otra = Delegacion.objects.create(nombre='Otro territorio', direccion='Calle Sur')
+        ajeno.security_profile.delegacion = otra
+        ajeno.security_profile.save(update_fields=['delegacion'])
+        form = CompromisoForm(data=self._datos(responsable=ajeno.pk), user=admin)
+        self.assertFalse(form.is_valid())
+        self.assertIn('responsable', form.errors)
+        form = CompromisoForm(data=self._datos(responsable=admin.pk), user=admin)
+        self.assertTrue(form.is_valid(), form.errors)
 
     def test_rechaza_nombre_con_numeros(self):
         form = CompromisoForm(data=self._datos(vecino='Juan 123'))

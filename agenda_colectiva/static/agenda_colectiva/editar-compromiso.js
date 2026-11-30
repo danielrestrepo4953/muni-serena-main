@@ -16,6 +16,19 @@
         var responsableSelect = form.querySelector('[name="responsable"]');
         var itemSelect = form.querySelector('[name="item"]');
         var areaSelect = form.querySelector('[name="area_apoyo"]');
+        if (territorioSelect && responsableSelect) {
+            function filtrarResponsables() {
+                Array.from(responsableSelect.options).forEach(function (opcion) {
+                    if (!opcion.value || !('global' in opcion.dataset)) return;
+                    opcion.hidden = opcion.dataset.global !== '1' || !territorioSelect.value;
+                    if (territorioSelect.value && opcion.dataset.delegacion === territorioSelect.value) opcion.hidden = false;
+                    opcion.disabled = opcion.hidden;
+                    if (opcion.selected && opcion.hidden) responsableSelect.value = '';
+                });
+            }
+            territorioSelect.addEventListener('change', filtrarResponsables);
+            filtrarResponsables();
+        }
         if (itemSelect && territorioSelect && responsableSelect) {
             var filtrarItems = function () {
                 Array.from(itemSelect.options).forEach(function (opcion) {

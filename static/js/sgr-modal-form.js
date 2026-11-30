@@ -38,13 +38,14 @@
         body.innerHTML = html;
         var modalEl = getModal();
         var modalDialog = modalEl && modalEl.querySelector('.modal-dialog');
+        var esPeriodo = Boolean(body.querySelector('form[data-periodo-edit-form]'));
         var esCompromiso = Boolean(body.querySelector('form[data-compromiso-edit-form]'));
         if (modalEl) {
             modalEl.classList.toggle('modal-compromiso', esCompromiso);
         }
         if (modalDialog) {
-            modalDialog.classList.toggle('modal-xl', esCompromiso);
-            modalDialog.classList.toggle('modal-lg', !esCompromiso);
+            modalDialog.classList.toggle('modal-xl', esCompromiso || esPeriodo);
+            modalDialog.classList.toggle('modal-lg', !esCompromiso && !esPeriodo);
         }
         document.dispatchEvent(new CustomEvent('sgr:modal-cargado', { detail: { container: body } }));
         var primero = body.querySelector('.text-danger, .is-invalid, input:not([type=hidden]), select, textarea');

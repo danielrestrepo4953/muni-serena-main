@@ -97,6 +97,34 @@ class ActividadesAppTests(TestCase):
             item=self.item, cantidad=3,
         )
 
+    def test_alta_global_preserva_autor_contacto_y_delegacion_destino(self):
+        from .forms import ActividadForm
+        from vecinosApp.models import Vecino
+
+        admin = User.objects.create_superuser('actividades-global', 'actividades-global@example.org')
+        territorio = Delegacion.objects.create(nombre='Destino actividades', direccion='Calle del destino')
+        cuenta = User.objects.create_user('funcionario-destino')
+        funcionario = Funcionario.objects.create(nombre='Funcionario Destino', cuenta=cuenta, delegacion=territorio)
+        vecino = Vecino.objects.create(
+            nombre='Vecina Destino', rut='11.111.111-1', telefono='+56912345678',
+            direccion='Calle Destino', territorio=territorio, estado=True,
+        )
+        datos = {'delegacion': territorio.pk, 'funcionario': funcionario.pk, 'vecino': vecino.pk,
+                 'fecha': timezone.localdate(), 'descripcion': 'Visita domiciliaria para orientar a la vecina',
+                 'contacto': 'Nombre Falsificado', 'telefono': '0000'}
+        form = ActividadForm(datos, user=admin, actor=admin)
+        self.assertTrue(form.is_valid(), form.errors)
+        actividad = form.save()
+        self.assertEqual(actividad.delegacion, territorio)
+        self.assertEqual(actividad.vecino, vecino)
+        self.assertEqual(actividad.registrado_por, admin)
+        self.assertEqual(actividad.cuenta, cuenta)
+        self.assertEqual((actividad.contacto, actividad.telefono), (vecino.nombre, vecino.telefono))
+        self.assertIsNone(actividad.item_id)
+        local = ActividadForm(datos, user=self.owner, actor=self.owner)
+        self.assertFalse(local.is_valid())
+        self.assertIn('vecino', local.errors)
+
     def _verificar(self, estado):
         return self.client.post(
             reverse('actividades_app_verificar', args=[self.actividad.pk]),

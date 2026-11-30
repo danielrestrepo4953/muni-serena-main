@@ -9,14 +9,27 @@
         </button>
     </div>
 
+    {% if items_inhabilitados %}
+    <details class="border rounded p-2 mb-3">
+        <summary>Ítems de delegaciones inhabilitadas (solo lectura)</summary>
+        <ul class="mb-0 mt-2">
+            {% for item in items_inhabilitados %}
+            <li>{{ item.delegacion.nombre }} · {{ item.nombre }} · Meta {{ item.meta }} · {{ item.ponderacion }} %
+                · {% for rol in item.roles.all %}{{ rol.nombre }}{% if not forloop.last %}, {% endif %}{% endfor %}</li>
+            {% endfor %}
+        </ul>
+    </details>
+    {% endif %}
+    <p class="text-danger small mb-2" data-error-mover-item role="alert"></p>
     {{ item_formset.management_form }}
     {% for error in item_formset.non_form_errors %}<div class="text-danger small mb-2">{{ error }}</div>{% endfor %}
-    <div id="items-container" class="d-grid gap-3">
+    <div id="items-container" class="sgr-carriles-periodo">
+        <div data-tarjetas-periodo>
         {% for item_form in item_formset %}
         <article class="item-row border rounded p-3{% if item_form.DELETE.value %} d-none{% endif %}">
             {{ item_form.id }}
             <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
-                <h3 class="h6 mb-0">Ítem {{ forloop.counter }}</h3>
+                <h3 class="h6 mb-0" data-arrastrar-item draggable="true">Ítem {{ forloop.counter }}</h3>
                 <button type="button" class="btn btn-outline-danger btn-sm quitar-item" aria-label="Quitar ítem {{ forloop.counter }}">
                     <i class="bi bi-trash" aria-hidden="true"></i><span class="ms-1">Quitar</span>
                 </button>
@@ -25,7 +38,7 @@
                 <div class="col-12 col-lg-6">
                     <label class="form-label fw-semibold" for="{{ item_form.nombre.id_for_label }}">{{ item_form.nombre.label }}</label>
                     {{ item_form.nombre }}
-                    {{ item_form.delegacion.label_tag }}
+                    <label class="form-label" for="{{ item_form.delegacion.id_for_label }}">Mover a…</label>
                     {{ item_form.delegacion }}
                     {{ item_form.delegacion.errors }}
                     {% for error in item_form.nombre.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
@@ -72,6 +85,7 @@
             {% for error in item_form.non_field_errors %}<div class="text-danger small mt-2">{{ error }}</div>{% endfor %}
         </article>
         {% endfor %}
+        </div>
     </div>
 </section>
 
@@ -79,7 +93,7 @@
     <article class="item-row border rounded p-3">
         {{ item_formset.empty_form.id }}
         <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
-            <h3 class="h6 mb-0">Nuevo ítem</h3>
+            <h3 class="h6 mb-0" data-arrastrar-item draggable="true">Nuevo ítem</h3>
             <button type="button" class="btn btn-outline-danger btn-sm quitar-item" aria-label="Quitar nuevo ítem">
                 <i class="bi bi-trash" aria-hidden="true"></i><span class="ms-1">Quitar</span>
             </button>
@@ -88,7 +102,7 @@
             <div class="col-12 col-lg-6">
                 <label class="form-label fw-semibold" for="{{ item_formset.empty_form.nombre.id_for_label }}">{{ item_formset.empty_form.nombre.label }}</label>
                 {{ item_formset.empty_form.nombre }}
-                {{ item_formset.empty_form.delegacion.label_tag }}
+                <label class="form-label" for="{{ item_formset.empty_form.delegacion.id_for_label }}">Mover a…</label>
                 {{ item_formset.empty_form.delegacion }}
                 {{ item_formset.empty_form.delegacion.errors }}
             </div>

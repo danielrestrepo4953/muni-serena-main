@@ -1263,3 +1263,22 @@ body:has(#modalCrear.show) #sgrModalForm.show {
     max-height: min(28vh, 12rem);
     overflow-y: auto;
 }
+
+.sgr-carriles-periodo {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    gap: .75rem;
+    align-items: start;
+}
+
+.sgr-carriles-periodo > [data-tarjetas-periodo]:empty { display: none; }
+.sgr-carril-periodo > .item-row + .item-row { margin-top: .75rem; }
+[data-arrastrar-item] { cursor: grab; }
+.sgr-programacion-form > .col-md-3 { display: flex; flex-direction: column; }
+.sgr-programacion-form > .col-md-3 > label { margin-bottom: auto; }
+form[data-periodo-edit-form] > .sgr-acciones-periodo {
+    position: sticky;
+    bottom: 0;
+    background: var(--bs-body-bg);
+    padding-block: .5rem;
+}

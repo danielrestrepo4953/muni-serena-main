@@ -2,11 +2,14 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator
 from django.utils import timezone
+from django.db.models import Q
 from PIL import Image, UnidentifiedImageError
 
 from agenda_colectiva.models import Compromiso
 from configurarMetasApp.models import periodo_cerrado_en
 from ficha_desempeno.models import Funcionario, ItemDesempeno
+from gestion_institucional.models import Delegacion
+from loginApp.security import es_vision_global
 from sgr_project.forms import SgrModelForm
 from vecinosApp.models import Vecino
 
@@ -61,6 +64,14 @@ class MultipleFileField(forms.FileField):
 class ActividadForm(SgrModelForm):
     """Registro de una actividad por el funcionario vinculado a la cuenta."""
 
+    delegacion = forms.ModelChoiceField(
+        label='Delegación de la actividad', queryset=Delegacion.objects.none(), required=False,
+        widget=forms.Select(attrs={'class': 'form-select', 'data-actividad-delegacion': ''}),
+    )
+    funcionario = forms.ModelChoiceField(
+        label='Funcionario que recibe el avance', queryset=Funcionario.objects.none(), required=False,
+        widget=forms.Select(attrs={'class': 'form-select', 'data-actividad-funcionario': ''}),
+    )
     vecino = forms.ModelChoiceField(
         label='Vecino solicitante',
         queryset=Vecino.objects.none(),
@@ -84,7 +95,7 @@ class ActividadForm(SgrModelForm):
 
     class Meta:
         model = Actividad
-        fields = ['fecha', 'descripcion', 'contacto', 'telefono', 'item', 'compromiso']
+        fields = ['fecha', 'descripcion', 'delegacion', 'funcionario', 'vecino', 'contacto', 'telefono', 'item', 'compromiso']
         labels = {
             'fecha': 'Fecha de la actividad',
             'descripcion': 'Actividad realizada',
@@ -114,67 +125,86 @@ class ActividadForm(SgrModelForm):
             'compromiso': forms.Select(attrs={'class': 'form-select'}),
         }
 
-    def __init__(self, *args, user=None, funcionario=None, **kwargs):
+    def __init__(self, *args, user=None, funcionario=None, actor=None, delegacion_activa=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.user = user or getattr(self.instance, 'cuenta', None)
-        self.funcionario = funcionario or (
-            Funcionario.objects.filter(cuenta=self.user).select_related('delegacion').first()
-            if self.user is not None else None
+        self.actor = actor or self.user
+        self.global_ = es_vision_global(self.actor)
+        self.funcionario_base = funcionario or (
+            self.instance.funcionario if self.instance.pk else
+            (Funcionario.objects.filter(cuenta=self.user).select_related('delegacion').first() if self.user else None)
         )
+        origen = self.initial.get('compromiso')
+        base_id = self.funcionario_base.delegacion_id if self.funcionario_base else None
+        self.delegacion_base_id = (
+            self.instance.delegacion_id if self.instance.pk else getattr(origen, 'territorio_id', None)
+        ) or getattr(delegacion_activa, 'pk', None) or base_id
+        delegaciones = Delegacion.objects.filter(activo=True)
+        if not self.global_:
+            delegaciones = delegaciones.filter(pk=self.delegacion_base_id)
+            self.fields['delegacion'].disabled = True
+            self.fields['funcionario'].disabled = True
+        self.fields['delegacion'].queryset = delegaciones
+        self.initial['delegacion'] = self.delegacion_base_id
+        destino = self.data.get(self.add_prefix('delegacion'), '') if self.is_bound and self.global_ else ''
+        territorio_id = int(destino) if str(destino).isascii() and str(destino).isdigit() and len(str(destino)) <= 18 else self.delegacion_base_id
+        if not delegaciones.filter(pk=territorio_id).exists():
+            territorio_id = None
 
-        hoy = timezone.localdate()
-        fecha_inicial = self.initial.get('fecha') or hoy
-        self.initial['fecha'] = fecha_inicial
-        self.fields['fecha'].initial = fecha_inicial
-        self.fields['fecha'].widget.attrs['max'] = hoy.isoformat()
-        self.fields['contacto'].required = False
-        self.fields['telefono'].required = False
+        funcionarios = Funcionario.objects.filter(delegacion_id=territorio_id, cuenta__is_active=True).order_by('nombre')
+        self.fields['funcionario'].queryset = funcionarios
+        if self.funcionario_base and funcionarios.filter(pk=self.funcionario_base.pk).exists():
+            self.initial['funcionario'] = self.funcionario_base.pk
+        recibido = self.data.get(self.add_prefix('funcionario')) if self.is_bound and self.global_ else None
+        funcionario_id = str(recibido or self.initial.get('funcionario') or '')
+        funcionario_elegido = funcionarios.filter(pk=int(funcionario_id)).first() if funcionario_id.isascii() and funcionario_id.isdigit() and len(funcionario_id) <= 18 else None
+        self.fields['item'].queryset = self.items_disponibles(funcionario_elegido)
         self.fields['item'].required = False
         self.fields['item'].empty_label = 'Sin ítem asignado aún'
-        self.fields['vecino'].queryset = Vecino.objects.none()
+        vecinos = Vecino.objects.filter(territorio_id=territorio_id)
+        vecino_inicial = self.instance.vecino_id or getattr(origen, 'vecino_padron_id', None)
+        admitidos = vecinos.filter(Q(estado=True) | Q(pk=vecino_inicial))
+        if self.actor is not None:
+            vecino_recibido = str(self.data.get(self.add_prefix('vecino'), '') if self.is_bound else vecino_inicial or '')
+            admitidos = admitidos.filter(pk=int(vecino_recibido)) if vecino_recibido.isascii() and vecino_recibido.isdigit() and len(vecino_recibido) <= 18 else admitidos.none()
+        self.fields['vecino'].queryset = admitidos
+        self.fields['compromiso'].queryset = Compromiso.objects.filter(
+            territorio_id=territorio_id, responsable_id=getattr(funcionario_elegido, 'cuenta_id', None),
+        ).order_by('fecha_compromiso', 'pk') if funcionario_elegido else Compromiso.objects.none()
 
-        if self.funcionario is not None:
-            items = self.funcionario.items.filter(estado=True)
-            from configurarMetasApp.models import periodo_vigente
-            from gestorPeriodosApp.models import ProgramacionPeriodo
-
-            periodo = periodo_vigente(delegacion=self.funcionario.delegacion)
-            if periodo is not None and getattr(periodo, 'programacion', None) is not None:
-                items = items.filter(programacion=periodo.programacion)
-            elif self.funcionario.delegacion_id and ProgramacionPeriodo.objects.filter(
-                delegacion_id=self.funcionario.delegacion_id,
-            ).exists():
-                items = items.none()
-            self.fields['item'].queryset = items.order_by('nombre')
-            if self.funcionario.delegacion_id is not None and self.user is not None:
-                self.fields['vecino'].queryset = Vecino.objects.filter(
-                    territorio_id=self.funcionario.delegacion_id,
-                    estado=True,
-                ).order_by('nombre')
-                self.fields['compromiso'].queryset = Compromiso.objects.filter(
-                    territorio_id=self.funcionario.delegacion_id,
-                    responsable=self.user,
-                ).select_related('territorio').order_by('fecha_compromiso', 'id')
-
+        hoy = timezone.localdate()
+        self.initial['fecha'] = self.initial.get('fecha') or hoy
+        self.fields['fecha'].widget.attrs['max'] = hoy.isoformat()
+        for campo in ('contacto', 'telefono'):
+            self.fields[campo].required = False
+            self.fields[campo].disabled = True
+            self.fields[campo].widget.attrs['readonly'] = True
         if self.instance.pk:
             self.fields['evidencias_eliminar'].queryset = self.instance.evidencias.order_by('-subido_en')
-            vecino_actual = self.fields['vecino'].queryset.filter(
-                nombre=self.instance.contacto,
-            ).first()
-            if vecino_actual is not None:
-                self.initial['vecino'] = vecino_actual.pk
+        if origen and getattr(origen, 'vecino_padron_id', None):
+            self.initial['vecino'] = origen.vecino_padron_id
 
-        self.instance.cuenta = self.user
-        self.instance.funcionario = self.funcionario
+    @staticmethod
+    def items_disponibles(funcionario):
+        from configurarMetasApp.models import periodo_vigente
+        from gestorPeriodosApp.models import ProgramacionPeriodo
+
+        if funcionario is None:
+            return ItemDesempeno.objects.none()
+        items = funcionario.items.filter(estado=True)
+        periodo = periodo_vigente(delegacion=funcionario.delegacion)
+        programacion = getattr(periodo, 'programacion', None)
+        if programacion:
+            items = items.filter(programacion=programacion)
+        elif ProgramacionPeriodo.objects.filter(delegacion_id=funcionario.delegacion_id).exists():
+            return items.none()
+        return items.order_by('nombre')
 
     def clean_fecha(self):
         fecha = self.cleaned_data['fecha']
 
         if fecha > timezone.localdate():
             raise ValidationError('La fecha no puede ser futura.')
-        delegacion = self.funcionario.delegacion if self.funcionario else None
-        if periodo_cerrado_en(fecha, delegacion=delegacion):
-            raise ValidationError('El período está cerrado: no se pueden registrar actividades en esa fecha.')
         return fecha
 
     def clean_descripcion(self):
@@ -187,30 +217,36 @@ class ActividadForm(SgrModelForm):
         return descripcion
 
     def clean(self):
-        cleaned_data = super().clean()
-        if self.funcionario is None:
-            raise ValidationError('La cuenta no tiene un funcionario asociado para registrar actividades.')
-
-        vecino = cleaned_data.get('vecino')
-        compromiso = cleaned_data.get('compromiso')
-        if compromiso is not None:
-            cleaned_data['contacto'] = compromiso.vecino
-            cleaned_data['telefono'] = compromiso.telefono
-            self.instance.contacto = compromiso.vecino
-            self.instance.telefono = compromiso.telefono
-        elif vecino is not None:
-            cleaned_data['contacto'] = vecino.nombre
-            cleaned_data['telefono'] = vecino.telefono
-            self.instance.contacto = vecino.nombre
-            self.instance.telefono = vecino.telefono
+        datos = super().clean()
+        delegacion = datos.get('delegacion')
+        funcionario = datos.get('funcionario') or self.funcionario_base
+        if delegacion is None:
+            self.add_error('delegacion', 'Selecciona una delegación activa.')
+        if funcionario is None:
+            self.add_error('funcionario', 'Selecciona un funcionario para registrar la actividad.')
+        elif datos.get('item') and (not delegacion or funcionario.delegacion_id != delegacion.pk):
+            self.add_error('item', 'El ítem debe pertenecer a un funcionario de la delegación seleccionada.')
+        if delegacion and datos.get('fecha') and periodo_cerrado_en(datos['fecha'], delegacion=delegacion):
+            self.add_error('fecha', 'El período está cerrado: no se pueden registrar actividades en esa fecha.')
+        vecino = datos.get('vecino')
+        compromiso = datos.get('compromiso')
+        if vecino or compromiso:
+            fuente = vecino or compromiso
+            datos['contacto'] = fuente.nombre if vecino else fuente.vecino
+            datos['telefono'] = fuente.telefono
+        elif self.instance.pk and not self.instance.vecino_id and self.instance.contacto:
+            datos['contacto'] = self.instance.contacto
+            datos['telefono'] = self.instance.telefono
         else:
-            self.add_error('vecino', 'Seleccione un vecino o un compromiso relacionado.')
-        return cleaned_data
+            self.add_error('vecino', 'Selecciona un vecino registrado.')
+        self.instance.funcionario = funcionario
+        self.instance.cuenta_id = getattr(funcionario, 'cuenta_id', None)
+        return datos
 
     def save(self, commit=True):
         actividad = super().save(commit=False)
-        actividad.cuenta = self.user
-        actividad.funcionario = self.funcionario
+        if actividad._state.adding:
+            actividad.registrado_por = self.actor
         if commit:
             actividad.full_clean()
             actividad.save()
@@ -221,6 +257,6 @@ class ActividadForm(SgrModelForm):
                 EvidenciaActividad.objects.create(
                     actividad=actividad,
                     archivo=archivo,
-                    subido_por=self.user,
+                    subido_por=self.actor,
                 )
         return actividad

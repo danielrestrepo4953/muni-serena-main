@@ -126,10 +126,11 @@ def dashboard_evidencias(request):
     actividades = actividades_visibles(request, prefetch_evidencias=False).prefetch_related(
         Prefetch('evidencias', queryset=EvidenciaActividad.objects.order_by('subido_en')),
     ).filter(compromiso_revision_directa__isnull=True)
-    actividades = filtrar_alcance_listado(request, actividades, 'funcionario__delegacion')
+    actividades = filtrar_alcance_listado(request, actividades, 'delegacion')
     if consulta:
         actividades = actividades.filter(
             Q(descripcion__icontains=consulta)
+            | Q(delegacion__nombre__icontains=consulta)
             | Q(codigo_evidencia__icontains=consulta)
             | Q(estado__icontains=consulta)
             | Q(funcionario__nombre__icontains=consulta)
@@ -184,7 +185,7 @@ def dashboard_evidencias(request):
     ).select_related('territorio', 'responsable', 'item', 'programacion').prefetch_related('actividades_app').order_by('-pk')
     compromisos = filtrar_alcance_listado(request, compromisos, 'territorio')
     if consulta:
-        filtro_compromisos = Q(descripcion__icontains=consulta) | Q(vecino__icontains=consulta)
+        filtro_compromisos = Q(descripcion__icontains=consulta) | Q(vecino__icontains=consulta) | Q(territorio__nombre__icontains=consulta)
         codigo = consulta.upper().removeprefix('COMP-')
         if codigo.isascii() and codigo.isdigit() and len(codigo) <= 18:
             filtro_compromisos |= Q(pk=int(codigo))

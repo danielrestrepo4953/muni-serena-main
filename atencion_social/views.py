@@ -36,10 +36,11 @@ def _casos_filtrados(request, consulta):
     El RUT parcial usa el índice ciego de prefijos del propio caso, por lo que
     también encuentra casos históricos sin vecino asociado.
     """
-    casos = _casos_visibles(request).prefetch_related('atenciones')
+    casos = _casos_visibles(request).select_related('delegacion').prefetch_related('atenciones')
     if consulta:
         filtro = (
             Q(nombre_vecino__icontains=consulta)
+            | Q(delegacion__nombre__icontains=consulta)
             | filtro_rut(consulta, 'rut_vecino_hash')
         )
         parcial = prefijo_rut(consulta)

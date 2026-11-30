@@ -98,7 +98,7 @@ class PeriodoForm(SgrForm):
 class ItemForm(SgrForm):
     delegacion = forms.ModelChoiceField(
         label='Delegación del ítem', required=False, empty_label='Configuración común',
-        queryset=Delegacion.objects.order_by('nombre'),
+        queryset=Delegacion.objects.filter(activo=True).order_by('nombre'),
         widget=forms.Select(attrs={'class': 'form-select'}),
     )
     id = forms.IntegerField(required=False, widget=forms.HiddenInput)

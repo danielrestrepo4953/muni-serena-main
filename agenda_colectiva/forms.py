@@ -161,6 +161,29 @@ class CompromisoForm(SgrModelForm):
             programacion__delegacion__in=self.fields['territorio'].queryset,
             funcionario__cuenta__in=self.fields['responsable'].queryset,
         )
+        if puede_reasignar:
+            from django.db.models import Exists, OuterRef, Q
+            from rolCRUDApp.models import UserRole
+
+            globales = UserRole.objects.filter(user_id=OuterRef('pk'), rol__tipo_rol='admin', rol__estado=True)
+            self.responsables_candidatos = User.objects.filter(is_active=True).annotate(
+                alcance_global=Exists(globales) | Q(is_superuser=True),
+            ).select_related('security_profile').order_by('first_name', 'last_name', 'username')
+            inicial_territorio = self.initial.get('territorio')
+            recibido = str(self.data.get(self.add_prefix('territorio'), '') if self.is_bound else getattr(inicial_territorio, 'pk', inicial_territorio) or '')
+            territorio_responsable = delegacion_fija.pk if delegacion_fija else None
+            if not territorio_responsable and recibido.isascii() and recibido.isdigit() and len(recibido) <= 18:
+                territorio_responsable = int(recibido)
+            if not territorio_responsable and self.instance.pk:
+                territorio_responsable = self.instance.territorio_id
+            candidatos = self.responsables_candidatos
+            if restringir:
+                candidatos = candidatos.filter(Q(security_profile__delegacion_id=territorio_responsable) | Q(alcance_global=True))
+                self.responsables_candidatos = candidatos
+            self.fields['responsable'].queryset = candidatos.filter(
+                Q(security_profile__delegacion_id=territorio_responsable) | Q(alcance_global=True),
+            )
+
         self.fields['item'].queryset = items
         self.fields['item'].help_text = 'Puedes asignarlo más adelante, antes de enviar a revisión.'
 
@@ -202,7 +225,7 @@ class CompromisoForm(SgrModelForm):
             ):
                 actividades = actividades.filter(
                     cuenta_id=responsable_id,
-                    funcionario__delegacion_id=territorio_id,
+                    delegacion_id=territorio_id,
                 )
             else:
                 actividades = actividades.none()
@@ -210,7 +233,7 @@ class CompromisoForm(SgrModelForm):
             if not puede_reasignar and user is not None:
                 actividades = actividades.filter(cuenta=user)
             if territorio_id:
-                actividades = actividades.filter(funcionario__delegacion_id=territorio_id)
+                actividades = actividades.filter(delegacion_id=territorio_id)
             elif restringir:
                 actividades = actividades.none()
         self.fields['actividad_origen'].queryset = actividades
@@ -328,7 +351,7 @@ class CompromisoForm(SgrModelForm):
             datos['telefono'] = caso_social.telefono
         elif actividad_origen:
             compromiso_origen = actividad_origen.compromiso
-            self.instance.vecino_padron_id = (
+            self.instance.vecino_padron_id = actividad_origen.vecino_id or (
                 compromiso_origen.vecino_padron_id or (
                     compromiso_origen.caso_social.vecino_id if compromiso_origen.caso_social_id else None
                 ) if compromiso_origen else None

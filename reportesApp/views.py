@@ -230,7 +230,7 @@ def buscar_global(request):
 
         if user_has_role_permission(request.user, 'actividades.view'):
             actividades = aplicar_filtro_delegacion(
-                request, Actividad.objects.all(), 'funcionario__delegacion',
+                request, Actividad.objects.all(), 'delegacion',
             )
             agregar('Actividades', [
                 {

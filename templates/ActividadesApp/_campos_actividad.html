@@ -1,0 +1,30 @@
+<div data-form-actividad data-opciones-url="{% url 'opciones_actividad' %}" data-alta-url="{% url 'crear_vecino_rapido' %}">
+    {{ form.non_field_errors }}
+    {% for field in form %}
+    <div class="mb-3">
+        {% if field.name == 'vecino' %}
+        <label class="form-label" for="buscar-vecino-actividad">Vecino solicitante</label>
+        <input id="buscar-vecino-actividad" type="search" class="form-control" autocomplete="off"
+               placeholder="Buscar por nombre o RUT" data-buscar-vecino-actividad>
+        <div data-resultados-vecino-actividad class="list-group mt-1" aria-live="polite"></div>
+        <div hidden>{{ field }}</div>
+        {% if 'create' in nav_actions.vecinos %}
+        <button type="button" class="btn btn-sm btn-outline-primary mt-2" data-nuevo-vecino-actividad>Nuevo vecino</button>
+        <div class="border rounded p-3 mt-2" data-alta-vecino-actividad hidden>
+            <div class="mb-2"><label for="actividad-alta-nombre" class="form-label">Nombre</label><input id="actividad-alta-nombre" type="text" class="form-control" data-campo="nombre"></div>
+            <div class="mb-2"><label for="actividad-alta-rut" class="form-label">RUT</label><input id="actividad-alta-rut" type="text" class="form-control" data-campo="rut"></div>
+            <div class="mb-2"><label for="actividad-alta-direccion" class="form-label">Dirección</label><input id="actividad-alta-direccion" type="text" class="form-control" data-campo="direccion"></div>
+            <div class="mb-2"><label for="actividad-alta-telefono" class="form-label">Teléfono</label><input id="actividad-alta-telefono" type="tel" class="form-control" data-campo="telefono"></div>
+            <button type="button" class="btn btn-primary btn-sm" data-guardar-vecino-actividad>Guardar y seleccionar</button>
+            <p class="text-danger small mb-0" data-error-alta-actividad role="alert"></p>
+        </div>
+        {% endif %}
+        {% else %}
+        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}</label>
+        {{ field }}
+        {% endif %}
+        {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+        {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+    </div>
+    {% endfor %}
+</div>

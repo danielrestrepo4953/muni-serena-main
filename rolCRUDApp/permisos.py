@@ -67,6 +67,8 @@ def roles_asignables(actor):
     if actor.is_superuser:
         return rol.objects.filter(estado=True)
     propios = permisos_de_usuario(actor)
+    if 'agenda.manage_all' in propios:
+        propios.update({'agenda.manage_own', 'agenda.manage_delegation'})
     pks = []
     for r in rol.objects.filter(estado=True).prefetch_related('asignaciones_permisos__permiso'):
         if permisos_de_rol(r) <= propios:

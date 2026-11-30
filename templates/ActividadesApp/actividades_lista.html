@@ -74,6 +74,7 @@
                 <td>{{ actividad.fecha|date:"d/m/Y" }}</td>
                 <td>
                     {{ actividad.descripcion }}
+                    {% if actividad.delegacion %}<span class="badge text-bg-light border">{{ actividad.delegacion.nombre }}</span>{% endif %}
                     {% if actividad.compromiso_id %}
                     <span class="badge text-bg-light border ms-1" title="Actividad basada en un compromiso de la agenda">
                         <i class="bi bi-kanban" aria-hidden="true"></i> COMP-{{ actividad.compromiso_id }}

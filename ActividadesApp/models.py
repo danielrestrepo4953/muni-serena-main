@@ -28,7 +28,7 @@ def actividad_en_periodo_cerrado(actividad):
 
 	return periodo_cerrado_en(
 		actividad.fecha,
-		delegacion=actividad.funcionario.delegacion,
+		delegacion=actividad.delegacion or actividad.funcionario.delegacion,
 	)
 
 
@@ -41,7 +41,7 @@ def periodo_de_actividad(actividad):
 			return item.programacion.periodo
 		if item.item_meta_id:
 			return item.item_meta.periodo
-	return periodo_en(actividad.fecha, delegacion=actividad.funcionario.delegacion)
+	return periodo_en(actividad.fecha, delegacion=actividad.delegacion or actividad.funcionario.delegacion)
 
 
 def programacion_de_actividad(actividad):
@@ -77,6 +77,15 @@ class Actividad(SoftDeleteModel):
 		on_delete=models.PROTECT,
 		related_name='actividades_app',
 		verbose_name='Funcionario',
+	)
+	delegacion = models.ForeignKey(
+		'gestion_institucional.Delegacion', on_delete=models.PROTECT, null=True, blank=True,
+		related_name='actividades_registradas',
+	)
+	vecino = models.ForeignKey('vecinosApp.Vecino', on_delete=models.SET_NULL, null=True, blank=True)
+	registrado_por = models.ForeignKey(
+		settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+		related_name='actividades_creadas',
 	)
 	fecha = models.DateField('Fecha', default=timezone.localdate)
 	descripcion = models.TextField('Actividad', validators=[validar_texto_coherente])
@@ -144,10 +153,14 @@ class Actividad(SoftDeleteModel):
 		if self.compromiso_id:
 			if self.compromiso.responsable_id != self.cuenta_id:
 				raise ValidationError({'compromiso': 'El compromiso debe pertenecer al funcionario que registra la actividad.'})
-			if self.compromiso.territorio_id != self.funcionario.delegacion_id:
+			if self.compromiso.territorio_id != (self.delegacion_id or self.funcionario.delegacion_id):
 				raise ValidationError({'compromiso': 'El compromiso debe pertenecer a la delegacion del funcionario.'})
 
 	def save(self, *args, **kwargs):
+		if self._state.adding and self.delegacion_id is None and self.funcionario_id:
+			self.delegacion_id = self.funcionario.delegacion_id
+		if self._state.adding and self.registrado_por_id is None:
+			self.registrado_por_id = self.cuenta_id
 		if not self.codigo_evidencia:
 			self.codigo_evidencia = generar_codigo('EVD')
 		super().save(*args, **kwargs)

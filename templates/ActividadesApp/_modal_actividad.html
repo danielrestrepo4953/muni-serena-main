@@ -1,0 +1,8 @@
+<form method="post" action="{{ form_action }}" enctype="multipart/form-data" novalidate data-modal-form>
+    {% csrf_token %}
+    {% include 'ActividadesApp/_campos_actividad.html' %}
+    <div class="d-flex justify-content-end gap-2">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+        <button type="submit" class="btn btn-primary">{{ button_label }}</button>
+    </div>
+</form>

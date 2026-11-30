@@ -1,5 +1,5 @@
 {% comment %}Cuerpo del modal para crear/editar un período de metas.{% endcomment %}
-<form method="post" action="{{ form_action }}" novalidate data-modal-form>
+<form method="post" action="{{ form_action }}" novalidate data-modal-form data-periodo-edit-form>
     {% csrf_token %}
     {% include 'configurarMetasApp/_errores_periodo.html' %}
     {% if periodo_form.non_field_errors %}
@@ -8,9 +8,9 @@
     </div>
     {% endif %}
     {% include 'configurarMetasApp/_periodo_form_fields.html' %}
-    <div class="d-flex flex-column flex-sm-row justify-content-end gap-2 mt-3">
+    {% include 'configurarMetasApp/_confirmar_borrador.html' with error_borrador=periodo_form.error_borrador %}
+    <div class="sgr-acciones-periodo d-flex flex-column flex-sm-row justify-content-end gap-2 mt-3">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
         <button type="submit" class="btn btn-primary">{% if periodo %}Guardar cambios{% else %}Crear período{% endif %}</button>
     </div>
-    {% include 'configurarMetasApp/_confirmar_borrador.html' with error_borrador=periodo_form.error_borrador %}
 </form>

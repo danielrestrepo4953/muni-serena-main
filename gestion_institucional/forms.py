@@ -1,6 +1,7 @@
 from django import forms
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 
 from catalogosApp.models import Cargo
 from ficha_desempeno.models import Funcionario
@@ -8,6 +9,7 @@ from ficha_desempeno.services import sincronizar_items_de_funcionario
 from gestorPeriodosApp.services import extender_programaciones_a_delegacion
 from loginApp.security import obtener_perfil
 from rolCRUDApp.models import UserRole, rol
+from rolCRUDApp.permisos import roles_asignables
 
 from sgr_project.forms import SgrModelForm
 
@@ -32,7 +34,17 @@ def delegados_disponibles():
     )
 
 
+class SelectorDelegado(forms.Select):
+    def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
+        opcion = super().create_option(name, value, label, selected, index, subindex, attrs)
+        cuenta = getattr(value, 'instance', None)
+        if cuenta and not cuenta.tiene_rol_delegado:
+            opcion['attrs']['data-cambiar-rol'] = '1'
+        return opcion
+
+
 class DelegacionForm(SgrModelForm):
+    confirmar_delegado = forms.IntegerField(required=False, widget=forms.HiddenInput)
     textos_coherentes = ('nombre', 'comuna')
 
     delegado = forms.ModelChoiceField(
@@ -40,12 +52,33 @@ class DelegacionForm(SgrModelForm):
         queryset=User.objects.none(),
         required=False,
         empty_label='Sin delegado asignado',
-        widget=forms.Select(attrs={'class': 'form-select'}),
-        help_text='Solo se listan cuentas de acceso con el rol Delegado.',
+        widget=SelectorDelegado(attrs={'class': 'form-select', 'data-selector-delegado': ''}),
+        help_text='Si eliges una cuenta con otro rol, se solicitará confirmación para cambiarlo a Delegado.',
     )
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, actor=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['delegado'].queryset = delegados_disponibles()
+        self.actor = actor
+        ocupados = Delegacion.objects.exclude(pk=self.instance.pk).filter(delegado_id=OuterRef('pk'))
+        roles = UserRole.objects.filter(user_id=OuterRef('pk'), rol__estado=True, rol__nombre__iexact=ROL_DELEGADO)
+        self.fields['delegado'].queryset = User.objects.filter(
+            is_active=True, is_superuser=False,
+        ).exclude(Exists(ocupados)).annotate(tiene_rol_delegado=Exists(roles)).order_by('first_name', 'last_name', 'username')
+
+    def rol_para_nombrar(self, delegado):
+        if delegado and not delegados_disponibles().filter(pk=delegado.pk).exists():
+            posibles = roles_asignables(self.actor) if self.actor is not None else rol.objects.none()
+            destino = posibles.filter(nombre__iexact=ROL_DELEGADO).order_by('pk').first()
+            if destino is None:
+                raise forms.ValidationError('Tu cuenta no puede otorgar el rol Delegado o el rol no está activo.')
+            if self.cleaned_data.get('confirmar_delegado') != delegado.pk:
+                raise forms.ValidationError('Confirma el cambio de rol a Delegado antes de guardar.')
+            return destino
+        return None
+
+    def clean(self):
+        datos = super().clean()
+        self.rol_para_nombrar(datos.get('delegado'))
+        return datos
 
     class Meta:
         model = Delegacion
@@ -99,8 +132,10 @@ class DelegacionForm(SgrModelForm):
         if delegado_anterior != delegacion.delegado_id:
             cuentas = [pk for pk in (delegado_anterior, delegacion.delegado_id) if pk]
             list(User.objects.select_for_update().filter(pk__in=cuentas).order_by('pk'))
-            if delegado and not delegados_disponibles().filter(pk=delegado.pk).exists():
-                raise forms.ValidationError('La cuenta seleccionada debe tener el rol Delegado.')
+            nuevo_rol = self.rol_para_nombrar(delegado)
+            if nuevo_rol:
+                UserRole.objects.filter(user=delegado).exclude(rol=nuevo_rol).delete()
+                UserRole.objects.get_or_create(user=delegado, rol=nuevo_rol, defaults={'asignado_por': self.actor})
             if delegado_anterior:
                 rol_funcionario = rol.objects.filter(nombre__iexact='Funcionario', estado=True).order_by('pk').first()
                 if rol_funcionario is None:

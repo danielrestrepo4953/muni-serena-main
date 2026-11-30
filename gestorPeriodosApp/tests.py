@@ -354,6 +354,32 @@ class ProgramacionPeriodoTests(TestCase):
 		self.assertEqual(periodo.umbral_minimo_cumplimiento, Decimal(85))
 		self.assertEqual(instancia.programaciones.get().fecha_fin, fin + timedelta(days=3))
 
+	def test_edicion_modal_muestra_confirmacion_de_borrador_y_preserva_item_inhabilitado(self):
+		admin = User.objects.create_superuser('modal-programa', 'modal-programa@example.org')
+		admin.security_profile.correo_verificado = True
+		admin.security_profile.save(update_fields=['correo_verificado'])
+		self.client.force_login(admin)
+		inicio = self.hoy + timedelta(days=5)
+		periodo = self.crear_periodo('Programación modal', inicio, inicio + timedelta(days=10))
+		programacion = self.crear_programacion(periodo, periodo.fecha_inicio, periodo.fecha_fin)
+		escondida = Delegacion.objects.create(nombre='Delegación inhabilitada', direccion='Calle Dos', activo=False)
+		item = ItemMeta.objects.create(periodo=periodo, delegacion=escondida, nombre='Meta territorial', meta=10, ponderacion=100)
+		item.roles.add(self.rol)
+		url = reverse('editar_programacion', args=[programacion.instancia_id])
+		headers = {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+		self.assertContains(self.client.get(url, **headers), 'data-periodo-edit-form')
+		datos = {
+			'nombre': periodo.nombre, 'fecha_inicio': periodo.fecha_inicio, 'fecha_fin': periodo.fecha_fin,
+			'maximo_computable': 150, 'umbral_minimo_cumplimiento': 80, 'semaforo_verde': 80, 'semaforo_ambar': 60,
+			'form-TOTAL_FORMS': 1, 'form-INITIAL_FORMS': 0, 'form-0-nombre': 'Meta para corregir',
+			'form-0-roles': self.rol.pk, 'form-0-meta': 10, 'form-0-ponderacion': 80, 'form-0-estado': 'on',
+		}
+		respuesta = self.client.post(url, datos, **headers)
+		self.assertContains(respuesta, 'data-confirmacion-borrador', status_code=400)
+		self.assertEqual(self.client.post(url, {**datos, 'guardar_borrador': '1'}, **headers).status_code, 200)
+		item.refresh_from_db()
+		self.assertTrue(item.estado)
+
 	def test_borrador_exige_confirmacion_y_fecha_vigente_antes_de_iniciar(self):
 		admin = User.objects.create_superuser(username='admin_borradores', email='borradores@example.org')
 		admin.security_profile.correo_verificado = True
