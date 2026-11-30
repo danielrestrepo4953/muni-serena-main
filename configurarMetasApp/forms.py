@@ -52,7 +52,7 @@ class PeriodoForm(SgrForm):
         if instancia is not None:
             from gestorPeriodosApp.models import ProgramacionPeriodo
 
-            filas = list(instancia.programaciones.order_by('pk'))
+            filas = list(instancia.programaciones.filter(delegacion__activo=True).order_by('pk'))
             primera = filas[0]
             for nombre, etiqueta in (('fecha_inicio', 'Inicio programado'), ('fecha_fin', 'Término programado')):
                 self.fields[nombre] = forms.DateField(
@@ -85,6 +85,7 @@ class PeriodoForm(SgrForm):
             from gestorPeriodosApp.models import ProgramacionPeriodo
 
             if ProgramacionPeriodo.objects.exclude(instancia=self.instancia).filter(
+                delegacion__activo=True,
                 estado__in=[ProgramacionPeriodo.ESTADO_PROGRAMADO, ProgramacionPeriodo.ESTADO_ACTIVO],
                 fecha_inicio__lte=datos['fecha_fin'], fecha_fin__gte=datos['fecha_inicio'],
             ).exists():

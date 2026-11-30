@@ -66,3 +66,31 @@ class ResumenAislamientoTests(TestCase):
 		kpis = {kpi['etiqueta']: kpi['valor'] for kpi in respuesta.context['kpis']}
 		self.assertEqual(kpis['Delegaciones monitoreadas'], 1)
 		self.assertEqual(kpis['Vecinos registrados'], 1)
+
+	def test_filtro_consulta_programacion_de_medicion(self):
+		from datetime import timedelta
+
+		from django.utils import timezone
+
+		from agenda_colectiva.models import Compromiso
+		from configurarMetasApp.models import Periodo
+		from gestorPeriodosApp.models import InstanciaProgramacion, ProgramacionPeriodo
+
+		hoy = timezone.localdate()
+		for indice in range(2):
+			inicio = hoy + timedelta(days=indice * 30)
+			periodo = Periodo.objects.create(
+				nombre=f'Medición {indice}', fecha_inicio=inicio, fecha_fin=inicio + timedelta(days=15),
+			)
+			instancia = InstanciaProgramacion.objects.create(periodo=periodo, numero=1)
+			programacion = ProgramacionPeriodo.objects.create(
+				periodo=periodo, instancia=instancia, delegacion=self.delegacion_a,
+				fecha_inicio=periodo.fecha_inicio, fecha_fin=periodo.fecha_fin,
+			)
+			Compromiso.objects.create(
+				territorio=self.delegacion_a, vecino='Vecino de prueba', descripcion='Compromiso de prueba',
+				fecha_compromiso=periodo.fecha_fin, programacion=programacion,
+			)
+		respuesta = self.client.get(reverse('resumen_general'), {'periodo': periodo.pk})
+		self.assertEqual(respuesta.context['periodo_actual'], periodo)
+		self.assertEqual(respuesta.context['filas'][0]['compromisos'], 1)

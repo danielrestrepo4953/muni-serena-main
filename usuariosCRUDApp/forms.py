@@ -5,6 +5,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
+from gestion_institucional.delegados import actualizar_titular, validar_delegados_legacy
 from gestion_institucional.models import Delegacion
 from loginApp.models import SecurityProfile
 from rolCRUDApp.models import UserRole, rol
@@ -124,6 +125,12 @@ class CuentaForm(SgrForm):
                 'delegacion',
                 'Asigna una delegación a la cuenta. Solo el Alcalde puede quedar sin delegación.',
             )
+        delegacion = datos.get('delegacion')
+        if delegacion and rol_elegido and rol_elegido.nombre.casefold() == 'delegado' and datos.get('is_active', True):
+            try:
+                validar_delegados_legacy(delegacion, self.instance.pk if self.instance else None)
+            except ValidationError as error:
+                self.add_error('delegacion', error)
         return datos
 
     @transaction.atomic
@@ -133,6 +140,12 @@ class CuentaForm(SgrForm):
         data = self.cleaned_data
         user = self.instance if self.instance is not None else User()
         es_nueva = user.pk is None
+        delegaciones = {d.pk: d for d in Delegacion.objects.select_for_update().order_by('pk')}
+        destino = data.get('delegacion')
+        destino = delegaciones[destino.pk] if destino else None
+        es_delegado = data['roles'].nombre.casefold() == 'delegado' and data.get('is_active', True)
+        if es_delegado:
+            validar_delegados_legacy(destino, user.pk)
         perfil_previo = getattr(user, 'security_profile', None) if user.pk else None
         delegacion_anterior = perfil_previo.delegacion_id if perfil_previo else None
         if es_nueva:
@@ -156,7 +169,8 @@ class CuentaForm(SgrForm):
             UserRole.objects.create(user=user, rol=rol_elegido, asignado_por=self.actor)
 
         perfil, _ = SecurityProfile.objects.get_or_create(user=user)
-        perfil.delegacion = data.get('delegacion')
+        actualizar_titular(user, destino if es_delegado else None)
+        perfil.delegacion = destino
         perfil.rut = data.get('rut', '')
         if es_nueva:
             perfil.correo_verificado = True

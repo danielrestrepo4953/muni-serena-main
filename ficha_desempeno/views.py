@@ -13,6 +13,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from agenda_colectiva.models import Compromiso
 from auditoriaApp.services import registrar_evento
 from configurarMetasApp.models import ItemMeta, Periodo, periodo_cerrado_en, periodo_vigente
+from loginApp.security import filtrar_alcance_listado
 from loginApp.security import (
     aplicar_filtro_delegacion, delegacion_activa_de, delegacion_filtro, periodo_medicion_activo,
 )
@@ -260,6 +261,7 @@ def vista_ficha_personal_lista(request):
         Funcionario.objects.select_related('delegacion', 'cuenta', 'cuenta__security_profile').all(),
         'delegacion',
     )
+    funcionarios = filtrar_alcance_listado(request, funcionarios)
     if consulta:
         funcionarios = funcionarios.filter(
             Q(nombre__icontains=consulta)
@@ -805,14 +807,14 @@ def _indicadores_delegacion(filas):
 def vista_tablero_delegacion(request):
     """Tablero de la delegación activa con resumen de rezago (RF-029, punto 53)."""
     delegacion = delegacion_activa_de(request) or delegacion_filtro(request)
-    periodo = None
+    periodo = periodo_medicion_activo(delegacion)
     consulta = request.GET.get('q', '').strip()
-    todas_filas, umbral = _filas_desempeno(request, periodo)
+    todas_filas, umbral = _filas_desempeno(request, periodo, delegacion=delegacion) if delegacion else ([], None)
     filas_filtradas = (
         [fila for fila in todas_filas if _coincide_busqueda_funcionario(fila, consulta)]
         if consulta else todas_filas
     )
-    rezago_todas = [fila for fila in filas_filtradas if fila['es_rezago']]
+    rezago_todas = [fila for fila in filas_filtradas if periodo and fila['es_rezago']]
     pagina_rezago, total_rezago = paginar(
         request, rezago_todas,
         parametro='page_rezago',

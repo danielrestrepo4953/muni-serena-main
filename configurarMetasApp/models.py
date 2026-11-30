@@ -115,11 +115,13 @@ class Periodo(models.Model):
 
 def periodo_vigente(hoy=None, delegacion=None):
     """Período activo de una programación, con respaldo para datos no migrados."""
+    if delegacion is not None and not delegacion.activo:
+        return None
     hoy = hoy or timezone.localdate()
     from gestorPeriodosApp.models import ProgramacionPeriodo
     from gestorPeriodosApp.services import periodo_con_programacion
 
-    programaciones = ProgramacionPeriodo.objects.filter(estado=ProgramacionPeriodo.ESTADO_ACTIVO)
+    programaciones = ProgramacionPeriodo.objects.filter(estado=ProgramacionPeriodo.ESTADO_ACTIVO, delegacion__activo=True)
     if delegacion is not None:
         programaciones = programaciones.filter(delegacion=delegacion)
     programacion = programaciones.filter(

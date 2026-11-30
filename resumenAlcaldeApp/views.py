@@ -1,13 +1,13 @@
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.shortcuts import render
 
 from agenda_colectiva.models import Compromiso
 from atencion_social.models import AtencionCaso, CasoSocial
 from atencionCiudadanaApp.models import AtencionCiudadana
-from calendarioApp.models import Trimestre
-from configurarMetasApp.models import periodo_vigente
+from configurarMetasApp.models import Periodo, periodo_vigente
+from gestorPeriodosApp.services import periodo_con_programacion
 from evidenciasApp.models import Evidencia
-from ficha_desempeno.models import Funcionario
+from ficha_desempeno.models import Funcionario, RendimientoPeriodoSnapshot
 from ficha_desempeno.views import _calcular_desempeno_comun
 from gestion_institucional.models import Delegacion
 from loginApp.security import delegacion_filtro
@@ -27,10 +27,10 @@ def _conteo_por_delegacion(queryset, campo):
 @role_permission_required('resumen.view')
 def resumen_general(request):
     consulta = request.GET.get('q', '').strip()
-    trimestre_id = request.GET.get('trimestre', '').strip()
-    trimestre_actual = (
-        Trimestre.objects.filter(pk=trimestre_id).first()
-        if trimestre_id.isdigit() else None
+    periodo_id = request.GET.get('periodo', '').strip()
+    periodo_actual = (
+        Periodo.objects.filter(pk=periodo_id).first()
+        if periodo_id.isascii() and periodo_id.isdigit() and len(periodo_id) <= 18 else None
     )
     delegaciones = Delegacion.objects.filter(activo=True)
     delegacion = delegacion_filtro(request)
@@ -60,8 +60,11 @@ def resumen_general(request):
         'delegacion_id',
     )
     compromisos_qs = Compromiso.objects.filter(territorio_id__in=ids)
-    if trimestre_actual is not None:
-        compromisos_qs = compromisos_qs.filter(trimestre=trimestre_actual)
+    if periodo_actual is not None:
+        compromisos_qs = compromisos_qs.filter(
+            Q(programacion__periodo=periodo_actual)
+            | Q(programacion__isnull=True, creado_en__date__range=(periodo_actual.fecha_inicio, periodo_actual.fecha_fin))
+        )
     compromisos = _conteo_por_delegacion(compromisos_qs, 'territorio_id')
     compromisos_realizados = _conteo_por_delegacion(
         compromisos_qs.filter(estado=Compromiso.ESTADO_REALIZADO),
@@ -74,6 +77,16 @@ def resumen_general(request):
         JuntaVecinal.objects.filter(territorio_id__in=ids), 'territorio_id',
     )
 
+    programaciones = {}
+    snapshots = {}
+    if periodo_actual:
+        for programacion in periodo_actual.programaciones.filter(delegacion_id__in=ids).order_by('fecha_inicio', 'pk'):
+            programaciones[programacion.delegacion_id] = programacion
+        for snapshot in RendimientoPeriodoSnapshot.objects.filter(programacion__in=programaciones.values()):
+            snapshots.setdefault(snapshot.programacion_id, []).append(
+                (float(snapshot.cumplimiento_total), float(snapshot.semaforo_esperado or 0)),
+            )
+
     funcionarios_por_delegacion = {}
     cumplimiento_por_delegacion = {}
     for funcionario in (
@@ -81,9 +94,14 @@ def resumen_general(request):
     ):
         delegacion_id = funcionario.delegacion_id
         funcionarios_por_delegacion[delegacion_id] = funcionarios_por_delegacion.get(delegacion_id, 0) + 1
+        seleccion = programaciones.get(delegacion_id)
+        if periodo_actual and seleccion is None:
+            continue
+        if seleccion and seleccion.estado != seleccion.ESTADO_ACTIVO:
+            continue
         desempeno = _calcular_desempeno_comun(
             funcionario,
-            periodo_vigente(delegacion=funcionario.delegacion),
+            periodo_con_programacion(seleccion) if seleccion else periodo_vigente(delegacion=funcionario.delegacion),
         )
         cumplimiento_por_delegacion.setdefault(delegacion_id, []).append(
             (desempeno['cumplimiento'], desempeno['esperado_hoy']),
@@ -91,7 +109,8 @@ def resumen_general(request):
 
     filas = []
     for delegacion in visibles:
-        resultados = cumplimiento_por_delegacion.get(delegacion.pk, [])
+        seleccion = programaciones.get(delegacion.pk)
+        resultados = snapshots.get(seleccion.pk, []) if seleccion and seleccion.estado == seleccion.ESTADO_CERRADO else cumplimiento_por_delegacion.get(delegacion.pk, [])
         cumplimiento_promedio = (
             round(sum(resultado[0] for resultado in resultados) / len(resultados), 1)
             if resultados else 0.0
@@ -149,6 +168,7 @@ def resumen_general(request):
         'total': total,
         'kpis': kpis,
         'q': consulta,
-        'trimestres': Trimestre.objects.order_by('-fecha_inicio'),
-        'trimestre_actual': trimestre_actual,
+        'periodos': Periodo.objects.order_by('-fecha_inicio'),
+        'periodo_actual': periodo_actual,
+        'periodo': periodo_actual or periodo_vigente(delegacion=delegacion),
     })

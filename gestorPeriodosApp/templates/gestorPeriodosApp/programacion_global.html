@@ -29,6 +29,7 @@
 <div class="card border-0 shadow-sm">
     <div class="card-body">
         <form method="post" class="row g-3" novalidate>
+            {% include 'configurarMetasApp/_ponderaciones_periodo.html' %}
             {% csrf_token %}
             <div id="sgr-form-errors" data-alerta-periodo class="d-none" aria-live="polite">
                 {% for campo in form %}{% for error in campo.errors %}<p data-kind="error">{{ campo.label }}: {{ error }}</p>{% endfor %}{% endfor %}
@@ -182,5 +183,5 @@
 
 {% block extra_js %}
 {% load static %}
-<script src="{% static 'js/sgr-metas-form.js' %}?v=6"></script>
+<script src="{% static 'js/sgr-metas-form.js' %}?v=7"></script>
 {% endblock %}

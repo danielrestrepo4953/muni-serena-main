@@ -12,6 +12,7 @@ from django.views.decorators.http import require_POST
 from auditoriaApp.services import registrar_evento
 from ficha_desempeno.services import sincronizar_items_del_periodo
 from gestion_institucional.models import Delegacion
+from gestorPeriodosApp.models import ProgramacionPeriodo
 from rolCRUDApp.decorators import capability_required, role_permission_required
 from sgr_project.codigos import generar_codigo
 from sgr_project.exportar import exportar_excel
@@ -79,8 +80,8 @@ def validar_items_para_guardar(formulario, items, confirmar_borrador=False, perm
             return False
     try:
         error = _error_ponderaciones_por_rol(activos, rechazar_duplicados=True)
-        if not any(not item.get('delegacion') for item in activos):
-            error = 'Agrega al menos un ítem activo a la configuración común.'
+        if not activos:
+            error = 'Agrega al menos un ítem activo al período.'
     except ValidationError as error:
         formulario.add_error(None, error)
         return False
@@ -148,13 +149,15 @@ def _guardar_periodo(request, periodo=None, instancia_programada=None):
                                            fecha_fin=periodo_form.cleaned_data['fecha_fin'])
                             for campo in ('fecha_inicio', 'fecha_fin'):
                                 setattr(periodo, campo, valores[campo])
-                            instancia_programada.programaciones.update(
+                            instancia_programada.programaciones.filter(
+                                estado__in=(ProgramacionPeriodo.ESTADO_ACTIVO, ProgramacionPeriodo.ESTADO_PROGRAMADO),
+                            ).update(
                                 fecha_inicio=periodo.fecha_inicio, fecha_fin=periodo.fecha_fin,
                             )
                         periodo.save(update_fields=list(valores))
                         mensaje = 'Período actualizado correctamente.'
                     delegaciones_nuevas = set(
-                        Delegacion.objects.values_list('pk', flat=True)
+                        Delegacion.objects.filter(activo=True).values_list('pk', flat=True)
                     )
                     periodo.delegaciones.set(delegaciones_nuevas)
 
@@ -313,7 +316,6 @@ def editar_periodo(request, periodo_id, instancia_programada=None):
         messages.error(request, 'El período está cerrado. Habilita la edición o reábrelo para modificarlo.')
         return redirect('periodos_lista')
     if instancia_programada is None and periodo.estado == Periodo.ESTADO_INACTIVO:
-        from gestorPeriodosApp.models import ProgramacionPeriodo
 
         programada = periodo.programaciones.filter(
             estado=ProgramacionPeriodo.ESTADO_PROGRAMADO,

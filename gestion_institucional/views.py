@@ -1,12 +1,15 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from gestorPeriodosApp.models import ProgramacionPeriodo
+from gestorPeriodosApp.services import extender_programaciones_a_delegacion, procesar_programaciones
 from rolCRUDApp.decorators import role_permission_required
 from sgr_project.exportar import exportar_excel
 from sgr_project.modal import eliminado_ok, es_peticion_ajax, guardado_ok, respuesta_formulario
@@ -142,9 +145,18 @@ def desactivar_delegacion(request, delegacion_id):
 
 @role_permission_required('delegaciones.edit')
 @require_POST
+@transaction.atomic
 def activar_delegacion(request, delegacion_id):
+    list(Delegacion.objects.select_for_update().order_by('pk'))
     delegacion = get_object_or_404(Delegacion, pk=delegacion_id)
-    delegacion.activo = True
-    delegacion.save(update_fields=['activo'])
+    if not delegacion.activo:
+        ProgramacionPeriodo.objects.filter(
+            delegacion=delegacion, estado=ProgramacionPeriodo.ESTADO_PROGRAMADO,
+            fecha_fin__lt=timezone.localdate(),
+        ).update(estado=ProgramacionPeriodo.ESTADO_CANCELADO)
+        delegacion.activo = True
+        delegacion.save(update_fields=['activo'])
+    extender_programaciones_a_delegacion(delegacion)
+    procesar_programaciones()
     messages.success(request, f'Delegación "{delegacion.nombre}" reactivada correctamente.')
     return eliminado_ok(request, reverse('delegaciones_lista'), f'Delegación "{delegacion.nombre}" reactivada correctamente.')

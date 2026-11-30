@@ -11,6 +11,7 @@ from rolCRUDApp.models import UserRole, rol
 
 from sgr_project.forms import SgrModelForm
 
+from .delegados import validar_titular
 from .models import Delegacion
 
 User = get_user_model()
@@ -68,6 +69,8 @@ class DelegacionForm(SgrModelForm):
 
     def clean_delegado(self):
         delegado = self.cleaned_data['delegado']
+        if delegado:
+            validar_titular(self.instance, delegado.pk)
         if delegado and Delegacion.objects.filter(delegado=delegado).exclude(pk=self.instance.pk).exists():
             raise forms.ValidationError('Este usuario ya está a cargo de otra delegación.')
         return delegado
@@ -84,6 +87,8 @@ class DelegacionForm(SgrModelForm):
         # El procesador de períodos toma primero los mismos bloqueos.
         anteriores = list(Delegacion.objects.select_for_update().order_by('pk').values_list('pk', 'delegado_id'))
         delegado_anterior = dict(anteriores).get(delegacion.pk)
+        if delegado and delegado_anterior not in (None, delegado.pk):
+            raise forms.ValidationError('Retira al titular antes de asignar otro delegado.')
         es_nueva = delegacion.pk is None
         if delegado and any(
             otro_id == delegado.pk and pk != delegacion.pk for pk, otro_id in anteriores

@@ -13,7 +13,6 @@ from django.utils import timezone
 
 from agenda_colectiva.models import Compromiso
 from atencion_social.models import CasoSocial
-from atencionCiudadanaApp.models import AtencionCiudadana
 from evidenciasApp.models import Evidencia
 from ActividadesApp.models import Actividad as ActividadApp
 from ficha_desempeno.models import Funcionario
@@ -70,7 +69,6 @@ ACCESOS = [
     ('vecinos', 'Vecinos', 'vecinos_lista', 'bi-person-lines-fill'),
     ('juntas', 'Juntas vecinales', 'juntas_lista', 'bi-diagram-3'),
     ('calificaciones', 'Calificaciones tributarias', 'calificaciones_lista', 'bi-calculator'),
-    ('atenciones', 'Ingreso de atención', 'lista_atenciones', 'bi-pencil-square'),
     ('usuarios', 'Usuarios', 'usuarios_lista', 'bi-person-badge'),
     ('roles', 'Roles y permisos', 'inicio_rolCRUD', 'bi-shield-lock'),
     ('auditoria', 'Auditoría', 'registros_auditoria', 'bi-clock-history'),
@@ -173,7 +171,6 @@ def _panel_direccion(request):
 
     metricas = _metricas([
         ('Delegaciones activas', _delegaciones_visibles(request).count(), 'bi-geo-alt'),
-        ('Atenciones ciudadanas', aplicar_filtro_delegacion(request, AtencionCiudadana.objects.all(), 'delegacion').count(), 'bi-pencil-square'),
         ('Casos sociales', casos.count(), 'bi-people'),
         ('Compromisos', total, 'bi-kanban'),
         ('Cumplimiento comunal', _porcentaje(realizados, total), 'bi-graph-up-arrow'),
@@ -223,7 +220,6 @@ def _panel_delegado(request):
     pendientes_validar = _evidencias(request).filter(estado=Evidencia.ESTADO_PENDIENTE).count()
 
     metricas = _metricas([
-        ('Atenciones ciudadanas', aplicar_filtro_delegacion(request, AtencionCiudadana.objects.all(), 'delegacion').count(), 'bi-pencil-square'),
         ('Casos sociales', casos.count(), 'bi-people'),
         ('Vecinos', aplicar_filtro_delegacion(request, Vecino.objects.all(), 'territorio').count(), 'bi-person-lines-fill'),
         ('Juntas vecinales', aplicar_filtro_delegacion(request, JuntaVecinal.objects.all(), 'territorio').count(), 'bi-diagram-3'),
@@ -253,7 +249,6 @@ def _panel_funcionario(request):
 
     metricas = _metricas([
         ('Actividades registradas', aplicar_filtro_delegacion(request, ActividadApp.objects.all(), 'funcionario__delegacion').count(), 'bi-list-check'),
-        ('Atenciones ciudadanas', aplicar_filtro_delegacion(request, AtencionCiudadana.objects.all(), 'delegacion').count(), 'bi-pencil-square'),
         ('Casos sociales', casos.count(), 'bi-people'),
         ('Mis compromisos pendientes', mis_compromisos.count(), 'bi-kanban'),
         ('Mi cumplimiento', cumplimiento, 'bi-graph-up-arrow'),

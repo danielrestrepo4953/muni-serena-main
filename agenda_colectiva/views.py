@@ -19,6 +19,7 @@ from auditoriaApp.services import registrar_evento
 from atencion_social.models import AtencionCaso, CasoSocial
 from atencion_social.services import puede_editar_etapa
 from ActividadesApp.models import Actividad as ActividadApp
+from loginApp.security import filtrar_alcance_listado
 from loginApp.security import (
     aplicar_filtro_delegacion,
     delegacion_activa_de,
@@ -266,8 +267,13 @@ def _form_compromiso_social(request, caso, etapa=None, datos=None):
 def _contexto_tubo(request, form=None, caso_origen=None, etapa_origen=None):
     consulta = request.GET.get('q', '').strip()
     vision_global = es_vision_global(request.user) or user_has_role_permission(request.user, 'agenda.manage_all')
-    delegacion = None if vision_global else delegacion_filtro(request)
-    compromisos = list(_compromisos_del_tablero(request))
+    alcance_global = vision_global
+    if vision_global and request.session.get('alcance_listados') == 'delegacion':
+        vision_global = False
+        delegacion = delegacion_activa_de(request)
+    else:
+        delegacion = None if vision_global else delegacion_filtro(request)
+    compromisos = list(filtrar_alcance_listado(request, _compromisos_del_tablero(request), 'territorio'))
     alcance_evidencias = alcance_adjuntos(request.user)
     for compromiso in compromisos:
         compromiso.puede_gestionar = puede_gestionar_compromiso(request, compromiso)
@@ -446,7 +452,7 @@ def _contexto_tubo(request, form=None, caso_origen=None, etapa_origen=None):
         'delegacion_actual': delegacion,
         'vision_global': vision_global,
         'vista': request.GET.get('vista', 'kanban').strip().lower(),
-        'usuarios_responsables': _usuarios_reasignables(request, delegacion, vision_global),
+        'usuarios_responsables': _usuarios_reasignables(request, delegacion, alcance_global),
     }
 
 

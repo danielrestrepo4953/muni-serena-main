@@ -11,6 +11,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from agenda_colectiva.models import Compromiso
 from auditoriaApp.services import registrar_evento
+from loginApp.security import filtrar_alcance_listado
 from loginApp.security import aplicar_filtro_delegacion, delegacion_activa_de, delegacion_de
 from rolCRUDApp.decorators import role_permission_required, user_has_role_permission
 from sgr_project.busqueda import filtro_rut, prefijo_rut
@@ -217,7 +218,7 @@ def organizaciones_presididas(request, vecino_id):
 @role_permission_required('social.view')
 def vista_lista_casos(request):
     consulta = request.GET.get('q', '').strip()
-    page_obj, total = paginar(request, _casos_filtrados(request, consulta))
+    page_obj, total = paginar(request, filtrar_alcance_listado(request, _casos_filtrados(request, consulta)))
     delegacion = delegacion_activa_de(request) or delegacion_de(request.user)
 
     parcial = es_peticion_ajax(request) and request.GET.get('social_fragmento') == '1'

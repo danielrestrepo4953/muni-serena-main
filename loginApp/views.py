@@ -965,3 +965,20 @@ def cambiar_delegacion(request):
     ):
         return redirect(next_url)
     return redirect('perfil')
+@login_required
+@require_POST
+def cambiar_alcance_listados(request):
+    from django.urls import Resolver404, resolve
+    from urllib.parse import urlsplit
+    from .security import MODULOS_CON_ALCANCE, puede_elegir_alcance
+
+    destino = request.POST.get('next', '')
+    if not url_has_allowed_host_and_scheme(destino, {request.get_host()}, require_https=request.is_secure()):
+        return redirect('perfil')
+    try:
+        modulo = resolve(urlsplit(destino).path).url_name
+    except Resolver404:
+        return redirect('perfil')
+    if modulo in MODULOS_CON_ALCANCE and puede_elegir_alcance(request.user, modulo):
+        request.session['alcance_listados'] = 'delegacion' if request.POST.get('local') else 'total'
+    return redirect(destino)

@@ -20,6 +20,7 @@ from agenda_colectiva.models import Compromiso, CompromisoAvance
 from agenda_colectiva.services import (ajustar_puntaje_compromiso, compromisos_para_adjuntar,
                                        puede_consultar_adjuntos, puede_gestionar_adjuntos_en_peticion, tiene_evidencia_anterior, validar_envio_compromiso)
 from gestorPeriodosApp.models import ProgramacionPeriodo
+from loginApp.security import filtrar_alcance_listado
 from loginApp.security import aplicar_filtro_delegacion, delegacion_filtro
 from ActividadesApp.views import actividades_visibles
 from rolCRUDApp.decorators import (
@@ -125,6 +126,7 @@ def dashboard_evidencias(request):
     actividades = actividades_visibles(request, prefetch_evidencias=False).prefetch_related(
         Prefetch('evidencias', queryset=EvidenciaActividad.objects.order_by('subido_en')),
     ).filter(compromiso_revision_directa__isnull=True)
+    actividades = filtrar_alcance_listado(request, actividades, 'funcionario__delegacion')
     if consulta:
         actividades = actividades.filter(
             Q(descripcion__icontains=consulta)
@@ -180,6 +182,7 @@ def dashboard_evidencias(request):
         request, Compromiso.objects.filter(estado=Compromiso.ESTADO_REALIZADO),
         'territorio',
     ).select_related('territorio', 'responsable', 'item', 'programacion').prefetch_related('actividades_app').order_by('-pk')
+    compromisos = filtrar_alcance_listado(request, compromisos, 'territorio')
     if consulta:
         filtro_compromisos = Q(descripcion__icontains=consulta) | Q(vecino__icontains=consulta)
         codigo = consulta.upper().removeprefix('COMP-')

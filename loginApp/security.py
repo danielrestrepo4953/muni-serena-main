@@ -139,6 +139,29 @@ def delegacion_filtro(request):
     return delegacion_activa_de(request) or delegacion_de(request.user)
 
 
+MODULOS_CON_ALCANCE = {
+    'tubo_tablero', 'lista_casos', 'dashboard_evidencias', 'actividades_app_lista',
+    'vecinos_lista', 'juntas_lista', 'ficha_personal_lista',
+}
+
+
+def puede_elegir_alcance(user, modulo):
+    from rolCRUDApp.decorators import user_has_role_permission
+
+    return es_vision_global(user) or (
+        modulo == 'tubo_tablero' and user_has_role_permission(user, 'agenda.manage_all')
+    )
+
+
+def filtrar_alcance_listado(request, queryset, campo='delegacion'):
+    modulo = getattr(getattr(request, 'resolver_match', None), 'url_name', None)
+    if (modulo in MODULOS_CON_ALCANCE and puede_elegir_alcance(request.user, modulo)
+            and request.session.get('alcance_listados') == 'delegacion'):
+        delegacion = delegacion_activa_de(request)
+        return queryset.filter(**{campo: delegacion}) if delegacion else queryset.none()
+    return queryset
+
+
 def aplicar_filtro_delegacion(request, queryset, campo='delegacion'):
     """Acota un queryset a la delegación del usuario.
 

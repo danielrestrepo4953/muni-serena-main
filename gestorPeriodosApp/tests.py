@@ -129,6 +129,82 @@ class ProgramacionPeriodoTests(TestCase):
 		self.assertEqual(self.funcionario.items.get(estado=True).item_meta, local)
 		self.assertEqual(ficha.items.get(estado=True).item_meta, comun)
 
+	def test_reconcilia_delegacion_faltante_con_items_territoriales_identicos(self):
+		hoy = self.hoy
+		costanera = Delegacion.objects.create(nombre='Costanera', direccion='Avenida Costera')
+		periodo = self.crear_periodo('Medición territorial', hoy, hoy + timedelta(days=10))
+		origen = self.crear_programacion(periodo, hoy, periodo.fecha_fin, ProgramacionPeriodo.ESTADO_ACTIVO)
+		for territorio in (self.delegacion, costanera):
+			meta = ItemMeta.objects.create(
+				periodo=periodo, delegacion=territorio, nombre='Meta idéntica', meta=10, ponderacion=100,
+			)
+			meta.roles.add(self.rol)
+		cuenta = User.objects.create_user('ficha_costanera')
+		UserRole.objects.create(user=cuenta, rol=self.rol)
+		ficha = Funcionario.objects.create(nombre='Funcionario Costanera', cuenta=cuenta, delegacion=costanera)
+		procesar_programaciones(hoy)
+		destino = origen.instancia.programaciones.get(delegacion=costanera)
+		item = ficha.items.get(programacion=destino)
+		self.assertEqual(item.item_meta.delegacion, costanera)
+		item.avance = 4
+		item.save(update_fields=['avance'])
+		costanera.activo = False
+		costanera.save(update_fields=['activo'])
+		procesar_programaciones(hoy)
+		self.assertIsNone(periodo_vigente(delegacion=costanera))
+		costanera.activo = True
+		costanera.save(update_fields=['activo'])
+		procesar_programaciones(hoy)
+		item.refresh_from_db()
+		self.assertEqual(item.avance, 4)
+		self.assertEqual(origen.instancia.programaciones.filter(delegacion=costanera).count(), 1)
+
+	def test_reactivacion_en_otro_periodo_hereda_solo_el_pendiente_del_territorio(self):
+		from .services import sincronizar_items_programacion
+
+		hoy = self.hoy
+		otra = Delegacion.objects.create(nombre='Delegación vecina', direccion='Calle vecina')
+		anterior = self.crear_periodo('Período medido antes de la pausa', hoy - timedelta(days=25), hoy - timedelta(days=15))
+		origen = self.crear_programacion(anterior, anterior.fecha_inicio, anterior.fecha_fin, ProgramacionPeriodo.ESTADO_ACTIVO)
+		for nombre in ('Meta pendiente', 'Meta completada'):
+			meta = ItemMeta.objects.create(
+				periodo=anterior, delegacion=self.delegacion, nombre=nombre, meta=10, ponderacion=50,
+			)
+			meta.roles.add(self.rol)
+		sincronizar_items_programacion(origen)
+		self.funcionario.items.filter(nombre='Meta pendiente').update(avance=3)
+		self.funcionario.items.filter(nombre='Meta completada').update(avance=10)
+		cerrar_programacion(origen, fecha=anterior.fecha_fin)
+		self.delegacion.activo = False
+		self.delegacion.save(update_fields=['activo'])
+
+		nuevo = self.crear_periodo('Período después de la pausa', hoy - timedelta(days=2), hoy + timedelta(days=10))
+		instancia = self.crear_instancia(nuevo)
+		ProgramacionPeriodo.objects.create(
+			periodo=nuevo, instancia=instancia, delegacion=otra, estado=ProgramacionPeriodo.ESTADO_ACTIVO,
+			fecha_inicio=nuevo.fecha_inicio, inicio_real=nuevo.fecha_inicio, fecha_fin=nuevo.fecha_fin,
+		)
+		for territorio in (self.delegacion, otra):
+			for nombre in ('Meta pendiente', 'Meta completada'):
+				meta = ItemMeta.objects.create(
+					periodo=nuevo, delegacion=territorio, nombre=nombre, meta=20, ponderacion=50,
+				)
+				meta.roles.add(self.rol)
+		procesar_programaciones(hoy)
+		self.assertFalse(instancia.programaciones.filter(delegacion=self.delegacion).exists())
+		admin = User.objects.create_superuser('admin-reactivar', 'admin-reactivar@example.test')
+		admin.security_profile.correo_verificado = True
+		admin.security_profile.save(update_fields=['correo_verificado'])
+		self.client.force_login(admin)
+		self.assertEqual(self.client.post(reverse('activar_delegacion', args=[self.delegacion.pk])).status_code, 302)
+		destino = instancia.programaciones.get(delegacion=self.delegacion)
+		pendiente = self.funcionario.items.get(programacion=destino, nombre='Meta pendiente')
+		completada = self.funcionario.items.get(programacion=destino, nombre='Meta completada')
+		self.assertEqual((pendiente.avance, pendiente.meta), (3, 10))
+		self.assertEqual(pendiente.item_meta.delegacion, self.delegacion)
+		self.assertEqual((completada.avance, completada.meta), (0, 20))
+		self.assertIsNone(completada.heredado_de_id)
+
 	def test_topes_se_recalculan_y_el_cierre_conserva_todos_los_ajustes(self):
 		from ficha_desempeno.views import _cumplimiento_ponderado
 
@@ -503,7 +579,7 @@ class ProgramacionPeriodoTests(TestCase):
 		self.assertTrue(all(fila['inconsistente'] for fila in variantes))
 		self.assertContains(respuesta, 'Se muestran sus variantes')
 
-	def test_programacion_general_aplica_a_todas_las_delegaciones(self):
+	def test_programacion_general_aplica_a_las_delegaciones_habilitadas(self):
 		admin = User.objects.create_superuser(
 			username='admin_programacion_global',
 			email='admin_programacion_global@example.org',
@@ -539,7 +615,7 @@ class ProgramacionPeriodoTests(TestCase):
 			self.assertEqual(periodo.items.get().meta, meta)
 			instancia = periodo.instancias_programacion.get()
 			self.assertEqual(set(instancia.programaciones.values_list('delegacion_id', flat=True)),
-			                 {self.delegacion.pk, segunda.pk})
+			                 {self.delegacion.pk})
 			self.assertEqual(self.client.get(reverse('editar_programacion', args=[instancia.pk])).status_code, 200)
 
 		primera = Periodo.objects.get(nombre='Primera medición general')

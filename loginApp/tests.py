@@ -1109,6 +1109,30 @@ class CumplimientoTests(TestCase):
         perfil.refresh_from_db()
         self.assertEqual(perfil.delegacion, centro)
 
+    def test_switch_de_alcance_conserva_la_preferencia_entre_listados(self):
+        centro = Delegacion.objects.create(nombre='Centro para alcance', direccion='Calle Centro 1')
+        norte = Delegacion.objects.create(nombre='Norte para alcance', direccion='Calle Norte 2')
+        perfil = self.user.security_profile
+        perfil.delegacion = centro
+        perfil.save(update_fields=['delegacion'])
+        for territorio, nombre in ((centro, 'Compromiso Centro'), (norte, 'Compromiso Norte')):
+            Compromiso.objects.create(
+                territorio=territorio, vecino=nombre, descripcion='Compromiso para prueba',
+                fecha_compromiso=timezone.localdate() + timedelta(days=5),
+            )
+            Funcionario.objects.create(delegacion=territorio, nombre=nombre)
+        self.client.force_login(self.user)
+        tablero = reverse('tubo_tablero')
+        fichas = reverse('ficha_personal_lista')
+        self.assertContains(self.client.get(tablero), 'Compromiso Norte')
+        switch = reverse('cambiar_alcance_listados')
+        self.assertRedirects(self.client.post(switch, {'next': tablero, 'local': '1'}), tablero)
+        self.assertNotContains(self.client.get(tablero), 'Compromiso Norte')
+        self.assertNotContains(self.client.get(fichas), 'Compromiso Norte')
+        self.assertContains(self.client.get(fichas), 'Compromiso Centro')
+        self.assertRedirects(self.client.post(switch, {'next': fichas}), fichas)
+        self.assertContains(self.client.get(tablero), 'Compromiso Norte')
+
     def test_delegaciones_paginadas_con_total(self):
         for i in range(15):
             Delegacion.objects.create(nombre=f'Delegación {i}', encargado='e', direccion=f'c{i}')

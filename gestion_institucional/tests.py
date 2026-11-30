@@ -108,6 +108,32 @@ class DelegacionFormDelegadoTests(TestCase):
         self.assertIsNone(delegacion.delegado)
         self.assertEqual(list(self.delegado.asignaciones_roles.values_list('rol_id', flat=True)), [funcionario.pk])
 
+    def test_reconciliacion_conserva_titular_y_reporta_casos_ambiguos(self):
+        funcionario = rol.objects.create(nombre='Funcionario', descripcion='Funcionario territorial')
+        oficial = Delegacion.objects.create(
+            nombre='Con titular', direccion='Calle Norte 1', delegado=self.delegado,
+        )
+        ambigua = Delegacion.objects.create(nombre='Sin titular', direccion='Calle Sur 2')
+        self.delegado.security_profile.delegacion = oficial
+        self.delegado.security_profile.save(update_fields=['delegacion'])
+
+        def duplicado(username, delegacion):
+            cuenta = User.objects.create_user(username)
+            cuenta.security_profile.delegacion = delegacion
+            cuenta.security_profile.save(update_fields=['delegacion'])
+            UserRole.objects.create(user=cuenta, rol=self.cargo_delegado)
+            return cuenta
+
+        extra = duplicado('extra-oficial', oficial)
+        ambiguos = [duplicado('ambiguo-uno', ambigua), duplicado('ambiguo-dos', ambigua)]
+        salida = StringIO()
+        call_command('reconciliar_delegados', '--apply', stdout=salida)
+        self.assertIn(f'Revisión manual: delegación {ambigua.pk}', salida.getvalue())
+        self.assertTrue(extra.asignaciones_roles.filter(rol=funcionario).exists())
+        for cuenta in (self.delegado, *ambiguos):
+            self.assertTrue(cuenta.asignaciones_roles.filter(rol=self.cargo_delegado).exists())
+        self.assertFalse(Delegacion.objects.filter(pk=ambigua.pk, delegado__isnull=False).exists())
+
     def test_el_encargado_de_texto_ya_no_se_envia_desde_el_formulario(self):
         self.assertNotIn('encargado', DelegacionForm().fields)
 

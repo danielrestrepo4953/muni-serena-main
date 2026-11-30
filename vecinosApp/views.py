@@ -15,6 +15,7 @@ from django.views.decorators.http import require_GET, require_POST
 from auditoriaApp.services import registrar_evento
 from gestion_institucional.models import Delegacion
 from sgr_project.busqueda import filtro_rut, prefijo_rut
+from loginApp.security import filtrar_alcance_listado
 from loginApp.security import (
     aplicar_filtro_delegacion, delegacion_activa_de, delegacion_de, es_vision_global,
 )
@@ -73,7 +74,7 @@ def _datos_opcion_vecino(vecino, incluir_telefono=True):
 @role_permission_required('vecinos.view')
 def vecinos_lista(request):
     consulta = request.GET.get('q', '').strip()
-    vecinos = _vecinos_visibles(request)
+    vecinos = filtrar_alcance_listado(request, _vecinos_visibles(request), 'territorio')
     if consulta:
         vecinos = vecinos.filter(_filtro_busqueda_vecinos(consulta))
     page_obj, total = paginar(request, vecinos)
@@ -322,7 +323,7 @@ def _guardar_junta_con_vecinos(form):
 @role_permission_required('juntas.view')
 def juntas_lista(request):
     consulta = request.GET.get('q', '').strip()
-    juntas = _juntas_visibles(request).order_by('territorio__nombre', 'nombre')
+    juntas = filtrar_alcance_listado(request, _juntas_visibles(request), 'territorio').order_by('territorio__nombre', 'nombre')
     if consulta:
         juntas = juntas.filter(
             Q(nombre__icontains=consulta)

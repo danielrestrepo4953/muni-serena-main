@@ -12,6 +12,7 @@ from django.views.decorators.http import require_POST
 from agenda_colectiva.models import Compromiso
 from auditoriaApp.services import registrar_evento
 from configurarMetasApp.models import Periodo, periodo_vigente
+from loginApp.security import filtrar_alcance_listado
 from loginApp.security import aplicar_filtro_delegacion, es_vision_global
 from rolCRUDApp.decorators import (
     capability_required,
@@ -132,7 +133,7 @@ def actividades_lista(request):
     vision_delegacion = _tiene_vision_delegacion(request.user)
     consulta = request.GET.get('q', '').strip()
     periodo_id = request.GET.get('periodo', '').strip()
-    actividades = actividades_visibles(request)
+    actividades = filtrar_alcance_listado(request, actividades_visibles(request), 'funcionario__delegacion')
     if vision_delegacion and periodo_id.isdigit():
         actividades = actividades.filter(
             Q(item__item_meta__periodo_id=periodo_id)

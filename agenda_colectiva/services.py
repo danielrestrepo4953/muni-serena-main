@@ -85,7 +85,8 @@ def programaciones_vigentes_compromisos():
 
     hoy = timezone.localdate()
     return ProgramacionPeriodo.objects.filter(
-        estado=ProgramacionPeriodo.ESTADO_ACTIVO, inicio_real__lte=hoy, fecha_fin__gte=hoy,
+        estado=ProgramacionPeriodo.ESTADO_ACTIVO, delegacion__activo=True,
+        inicio_real__lte=hoy, fecha_fin__gte=hoy,
     )
 
 

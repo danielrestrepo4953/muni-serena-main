@@ -1,7 +1,9 @@
 from datetime import date
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
+from django.urls import include, path
+from sgr_project.urls import urlpatterns as rutas_publicas
 from django.urls import reverse
 
 from agenda_colectiva.models import Compromiso
@@ -9,6 +11,18 @@ from gestion_institucional.models import Delegacion
 from .models import Trimestre
 
 
+urlpatterns = [*rutas_publicas, path('calendario/', include('calendarioApp.urls'))]
+
+
+class RutasRetiradasTests(TestCase):
+    def test_no_se_publica_el_modulo_deprecado(self):
+        from django.urls import Resolver404, resolve
+
+        with self.assertRaises(Resolver404):
+            resolve('/calendario/')
+
+
+@override_settings(ROOT_URLCONF=__name__)
 class TrimestreTests(TestCase):
     def setUp(self):
         admin = get_user_model().objects.create_superuser('admin-calendario', 'admin-calendario@example.test')

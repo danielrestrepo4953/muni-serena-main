@@ -16,7 +16,7 @@ from .models import InstanciaProgramacion, ProgramacionPeriodo
 from .services import iniciar_instancia_si_corresponde, validar_configuracion_inicio
 
 def _lista_programaciones_globales():
-	total_delegaciones = Delegacion.objects.count()
+	total_delegaciones = Delegacion.objects.filter(activo=True).count()
 	programaciones = list(
 		ProgramacionPeriodo.objects.select_related(
 			'periodo', 'instancia', 'delegacion',
@@ -42,8 +42,12 @@ def _lista_programaciones_globales():
 	inconsistencias = []
 	configuracion_por_periodo = {}
 	for filas_instancia in por_instancia.values():
+		vigentes_habilitadas = [
+			fila for fila in filas_instancia if fila.delegacion.activo
+			and fila.estado in (ProgramacionPeriodo.ESTADO_ACTIVO, ProgramacionPeriodo.ESTADO_PROGRAMADO)
+		]
 		variantes = {}
-		for programacion in filas_instancia:
+		for programacion in (vigentes_habilitadas or filas_instancia):
 			fecha_inicio = programacion.inicio_real or programacion.fecha_inicio
 			fecha_fin = (
 				programacion.cierre_real
@@ -60,7 +64,7 @@ def _lista_programaciones_globales():
 			ProgramacionPeriodo.ESTADO_ACTIVO, ProgramacionPeriodo.ESTADO_PROGRAMADO,
 		) for estado, _, _ in variantes)
 		inconsistente = len(variantes) > 1 or (
-			vigente_o_futura and len(filas_instancia) != total_delegaciones
+			vigente_o_futura and len(vigentes_habilitadas) != total_delegaciones
 		)
 		instancia = filas_instancia[0].instancia
 		if inconsistente:
@@ -93,8 +97,8 @@ def _lista_programaciones_globales():
 				'fecha_inicio': fecha_inicio,
 				'fecha_fin': fecha_fin,
 				'delegaciones': [fila.delegacion for fila in filas],
-				'cantidad_delegaciones': len(filas),
-				'total_delegaciones': total_delegaciones,
+				'cantidad_delegaciones': sum(fila.delegacion.activo for fila in filas) if vigente_o_futura else len(filas),
+				'total_delegaciones': total_delegaciones if vigente_o_futura else len(filas_instancia),
 				'inconsistente': inconsistente,
 				'variante': indice,
 				'total_variantes': len(variantes),
@@ -134,7 +138,7 @@ def programacion_global(request):
 
 		try:
 			with transaction.atomic():
-				delegaciones = list(Delegacion.objects.select_for_update().order_by('pk'))
+				delegaciones = [d for d in Delegacion.objects.select_for_update().order_by('pk') if d.activo]
 				programaciones = list(
 					ProgramacionPeriodo.objects.select_for_update()
 					.filter(delegacion_id__in=[delegacion.pk for delegacion in delegaciones])
@@ -244,7 +248,7 @@ def programacion_global(request):
 		'puede_editar': puede_editar,
 		'item_formset': item_formset,
 		'delegaciones_activas': delegaciones_activas,
-		'total_delegaciones': Delegacion.objects.count(),
+		'total_delegaciones': delegaciones_activas.count(),
 		'programaciones_timeline': programaciones_timeline,
 		'inconsistencias_programacion': inconsistencias_programacion,
 	})
@@ -257,7 +261,7 @@ def programacion_global(request):
 def editar_programacion_global(request, programacion_id):
 	list(Delegacion.objects.select_for_update().order_by('pk'))
 	instancia = get_object_or_404(InstanciaProgramacion.objects.select_related('periodo'), pk=programacion_id)
-	filas = list(instancia.programaciones.select_for_update().order_by('pk'))
+	filas = list(instancia.programaciones.select_for_update().filter(delegacion__activo=True).order_by('pk'))
 	estados_editables = (ProgramacionPeriodo.ESTADO_PROGRAMADO, ProgramacionPeriodo.ESTADO_ACTIVO)
 	if (not filas or any(fila.estado not in estados_editables for fila in filas)
 			or len({(fila.estado, fila.fecha_inicio, fila.fecha_fin) for fila in filas}) != 1

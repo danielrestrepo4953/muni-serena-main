@@ -23,11 +23,9 @@ urlpatterns = [
     path('usuarios/', include('usuariosCRUDApp.urls')),
     path('roles/', include('rolCRUDApp.urls')),  # App 11
     path('catalogos/', include('catalogosApp.urls')),
-    path('atencion/', include('atencionCiudadanaApp.urls')),
     path('vecinos/', include('vecinosApp.urls')),
     path('reportes/', include('reportesApp.urls')),
     path('cartas/', include('correspondenciaApp.urls')),
-    path('calendario/', include('calendarioApp.urls')),
     path('api/', include('apiApp.urls')),
     path('calificaciones/', include('calificacionesApp.urls')),
     # MEDIA sirve evidencias/adjuntos solo a cuentas autenticadas y de la misma delegación.

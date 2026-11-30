@@ -70,6 +70,22 @@ class CuentaFormDelegacionTests(TestCase):
         self.assertEqual(profile.delegacion, delegacion)
         self.assertIn(delegacion, profile.delegaciones_autorizadas.all())
 
+    def test_registra_titular_y_rechaza_un_segundo_delegado(self):
+        cargo = rol.objects.create(nombre='Delegado', descripcion='Delegado territorial')
+        delegacion = Delegacion.objects.create(nombre='Delegación titular', direccion='Calle Norte 7')
+        datos = {
+            'email': 'titular@example.org', 'first_name': 'Ana', 'last_name': 'Rojas',
+            'roles': cargo.pk, 'delegacion': delegacion.pk, 'is_active': 'on',
+        }
+        titular = CuentaForm(data=datos)
+        self.assertTrue(titular.is_valid(), titular.errors)
+        cuenta = titular.save()
+        delegacion.refresh_from_db()
+        self.assertEqual(delegacion.delegado_id, cuenta.pk)
+        duplicado = CuentaForm(data={**datos, 'email': 'duplicado@example.org'})
+        self.assertFalse(duplicado.is_valid())
+        self.assertIn('delegacion', duplicado.errors)
+
     def test_cuenta_form_exige_delegacion_salvo_alcalde(self):
         cargo = rol.objects.create(nombre='Funcionario sin delegación', descripcion='Para test')
         form = CuentaForm(data={

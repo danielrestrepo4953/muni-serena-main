@@ -9,35 +9,54 @@
         var formulario = container.closest('form');
         var indicador = formulario.querySelector('[data-ponderaciones-roles]');
         if (!indicador) return;
-        var totales = new Map();
+        var plantilla = formulario.querySelector('#item-vacio');
+        var territorios = plantilla.content.querySelector('[name$="-delegacion"]').options;
+        var roles = plantilla.content.querySelectorAll('[name$="-roles"]');
+        var grupos = new Map(Array.from(territorios, function (opcion) {
+            return [opcion.value, { nombre: opcion.textContent.trim(), roles: new Map() }];
+        }));
         container.querySelectorAll('.item-row').forEach(function (fila) {
             if (!fila.querySelector('[name$="-estado"]').checked || fila.querySelector('[name$="-DELETE"]').value === 'on') return;
+            var territorio = fila.querySelector('[name$="-delegacion"]').value;
             var valor = fila.querySelector('[name$="-ponderacion"]').value;
             var partes = /^(?:(\d+)(?:\.(\d{0,2}))?|\.(\d{1,2}))$/.exec(valor);
             var centesimas = partes ? Number(partes[1] || 0) * 100 + Number((partes[2] || partes[3] || '').padEnd(2, '0')) : null;
             fila.querySelectorAll('[name$="-roles"]:checked').forEach(function (rol) {
-                var territorio = fila.querySelector('[name$="-delegacion"]');
-                var clave = (territorio ? territorio.value : '') + ':' + rol.value;
-                var etiqueta = territorio ? territorio.selectedOptions[0].textContent.trim() + ' · ' : '';
-                var total = totales.get(clave) || { nombre: etiqueta + rol.labels[0].textContent.trim(), peso: 0, valido: true };
+                var totales = grupos.get(territorio).roles;
+                var total = totales.get(rol.value) || { peso: 0, valido: true };
                 total.valido = total.valido && centesimas !== null && centesimas <= 10000;
                 total.peso += centesimas || 0;
-                totales.set(clave, total);
+                totales.set(rol.value, total);
             });
         });
-        var lista = indicador.querySelector('ul');
-        lista.replaceChildren();
-        Array.from(totales.values()).sort(function (a, b) {
-            return a.nombre.localeCompare(b.nombre, 'es');
-        }).forEach(function (total) {
-            var item = document.createElement('li');
-            item.className = 'badge ' + (total.valido && total.peso === 10000 ? 'text-bg-success' : 'text-bg-light border');
-            item.textContent = total.nombre + ' · ' + (total.valido
-                ? (total.peso / 100).toLocaleString('es-CL', { maximumFractionDigits: 2 }) + ' %'
-                : 'Ponderación incompleta');
-            lista.appendChild(item);
+        var destino = indicador.querySelector('[data-grupos-ponderaciones]');
+        destino.replaceChildren();
+        var comunes = grupos.get('').roles;
+        grupos.forEach(function (grupo, territorio) {
+            if (!territorio && !comunes.size) return;
+            var seccion = document.createElement('section');
+            seccion.className = 'border rounded p-2';
+            var titulo = document.createElement('h3');
+            titulo.className = 'h6 mb-1';
+            titulo.textContent = grupo.nombre;
+            seccion.append(titulo);
+            var lista = document.createElement('ul');
+            lista.className = 'list-unstyled mb-0 d-flex flex-wrap gap-1';
+            roles.forEach(function (rol) {
+                var propio = grupo.roles.get(rol.value);
+                var total = propio || comunes.get(rol.value);
+                var item = document.createElement('li');
+                item.className = 'badge text-wrap text-start ' + (total && total.valido && total.peso === 10000
+                    ? 'text-bg-success' : 'text-bg-light border');
+                item.textContent = rol.labels[0].textContent.trim() + ' · ' + (total
+                    ? (total.valido ? (total.peso / 100).toLocaleString('es-CL', { maximumFractionDigits: 2 }) + ' %' : 'Incompleta')
+                    : 'Sin medición') + (territorio && total && !propio ? ' (común)' : '');
+                lista.append(item);
+            });
+            seccion.append(lista);
+            destino.append(seccion);
         });
-        indicador.hidden = !totales.size;
+        indicador.hidden = !destino.children.length;
     }
 
     function confirmarBorrador(root) {
@@ -142,6 +161,13 @@
         fin.dispatchEvent(new Event('input', { bubbles: true }));
         fin.dispatchEvent(new Event('change', { bubbles: true }));
     });
+
+    var cabecera = document.querySelector('.sgr-topbar');
+    if (cabecera && window.ResizeObserver) {
+        new ResizeObserver(function () {
+            document.documentElement.style.setProperty('--sgr-altura-cabecera', cabecera.offsetHeight + 'px');
+        }).observe(cabecera);
+    }
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', function () { init(document); confirmarBorrador(document); });

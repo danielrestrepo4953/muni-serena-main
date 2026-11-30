@@ -1245,3 +1245,21 @@ tr.sgr-compromiso-destacado {
 body:has(#modalCrear.show) #sgrModalForm.show {
     background-color: rgba(0, 0, 0, 0.38);
 }
+
+.sgr-ponderaciones-periodo {
+    position: sticky;
+    top: var(--sgr-altura-cabecera, 64px);
+    z-index: 5;
+}
+
+.modal-body .sgr-ponderaciones-periodo {
+    top: 0;
+}
+
+.sgr-ponderaciones-grupos {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: .5rem;
+    max-height: min(28vh, 12rem);
+    overflow-y: auto;
+}

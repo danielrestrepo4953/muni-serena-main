@@ -341,6 +341,11 @@ class TableroDelegacionPaginacionTests(TestCase):
         )
         admin.security_profile.correo_verificado = True
         admin.security_profile.save(update_fields=['correo_verificado'])
+        hoy = timezone.localdate()
+        Periodo.objects.create(
+            nombre='Período de paginación', fecha_inicio=hoy, fecha_fin=hoy + timedelta(days=10),
+            estado=Periodo.ESTADO_ACTIVO,
+        ).delegaciones.add(delegacion)
         funcionarios = [
             Funcionario(
                 nombre=f'Funcionario Rezago {indice:02}',
@@ -527,6 +532,14 @@ class TableroDelegacionIndicadoresTests(TestCase):
         self.assertEqual(respuesta_filtrada.context['cumplimiento_total_delegacion'], 50.0)
         self.assertEqual(respuesta_filtrada.context['total_funcionarios'], 1)
 
+    def test_sin_periodo_muestra_funcionarios_sin_metricas(self):
+        self.periodo.estado = Periodo.ESTADO_INACTIVO
+        self.periodo.save(update_fields=['estado'])
+        respuesta = self.client.get(reverse('tablero_delegacion'), {'panel_funcionarios': '1'})
+        self.assertContains(respuesta, 'Sin período activo', count=2)
+        self.assertContains(respuesta, 'N/A', count=12)
+        self.assertEqual(respuesta.context['total_rezago'], 0)
+
     def test_muestra_sin_base_cuando_no_hay_funcionarios_elegibles(self):
         ItemDesempeno.objects.all().delete()
 
@@ -538,7 +551,7 @@ class TableroDelegacionIndicadoresTests(TestCase):
         self.assertContains(respuesta, 'Cumplimiento total de la delegación')
         self.assertContains(respuesta, '—')
 
-    def test_vision_global_agrega_delegaciones_y_delegado_solo_ve_la_suya(self):
+    def test_administrador_y_delegado_ven_solo_la_delegacion_seleccionada(self):
         otra_delegacion = Delegacion.objects.create(
             nombre='Otra delegación indicadores', encargado='Encargado',
             direccion='Calle Otra 1', tipo=Delegacion.TIPO_URBANA,
@@ -559,8 +572,8 @@ class TableroDelegacionIndicadoresTests(TestCase):
         )
 
         respuesta_global = self.client.get(reverse('tablero_delegacion'))
-        self.assertEqual(respuesta_global.context['total_funcionarios'], 4)
-        self.assertEqual(respuesta_global.context['cumplimiento_total_delegacion'], 33.33)
+        self.assertEqual(respuesta_global.context['total_funcionarios'], 3)
+        self.assertEqual(respuesta_global.context['cumplimiento_total_delegacion'], 50.0)
 
         self.client.force_login(self._crear_delegado())
         respuesta_delegado = self.client.get(reverse('tablero_delegacion'))

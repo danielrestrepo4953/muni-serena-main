@@ -2,6 +2,7 @@ from unicodedata import normalize
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from configurarMetasApp.models import Periodo
@@ -159,7 +160,11 @@ def _transferir_pendientes(origen, destino):
 	historicos = {}
 	traspasados = 0
 	funcionarios_afectados = set()
-	items_origen = ItemDesempeno.objects.filter(programacion=origen)
+	if origen.delegacion_id != destino.delegacion_id:
+		return 0, set()
+	items_origen = ItemDesempeno.objects.filter(
+		programacion=origen, funcionario__delegacion_id=destino.delegacion_id,
+	)
 	if origen.estado == ProgramacionPeriodo.ESTADO_ACTIVO:
 		items_origen = items_origen.filter(estado=True)
 	else:
@@ -173,7 +178,7 @@ def _transferir_pendientes(origen, destino):
 	for anterior in items_origen:
 		meta_origen = _meta_origen(anterior)
 		valores = historicos.get(anterior.pk, anterior)
-		if (meta_origen is None or not valores.meta
+		if (meta_origen is None or meta_origen.delegacion_id not in (None, origen.delegacion_id) or not valores.meta
 				or valores.avance * 100 >= valores.meta * origen.periodo.umbral_minimo_cumplimiento):
 			continue
 		roles_funcionario = _roles_funcionario(anterior.funcionario)
@@ -319,7 +324,7 @@ def validar_configuracion_inicio(periodo):
 			identidades.add(clave)
 			alcance = (item.delegacion_id, rol.pk)
 			totales[alcance] = totales.get(alcance, 0) + item.ponderacion
-	if not any(delegacion is None for delegacion, _ in totales) or any(total != 100 for total in totales.values()):
+	if not totales or any(total != 100 for total in totales.values()):
 		raise ValidationError('Cada rol configurado debe tener ítems activos con ponderación total de 100%.')
 
 
@@ -413,15 +418,17 @@ def iniciar_instancia_si_corresponde(instancia, fecha_inicio, usuario):
 	"""El llamador mantiene bloqueadas las delegaciones durante el guardado."""
 	hoy = timezone.localdate()
 	if fecha_inicio != hoy or ProgramacionPeriodo.objects.filter(
-		estado=ProgramacionPeriodo.ESTADO_ACTIVO,
+		estado=ProgramacionPeriodo.ESTADO_ACTIVO, delegacion__activo=True,
 	).exists() or Periodo.objects.filter(estado=Periodo.ESTADO_ACTIVO, programaciones__isnull=True).exists():
 		return False
 
 	from gestion_institucional.models import Delegacion
 
-	filas = list(instancia.programaciones.order_by('delegacion_id'))
+	filas = list(instancia.programaciones.filter(delegacion__activo=True).order_by('delegacion_id'))
+	if not filas:
+		return False
 	primera = filas[0]
-	faltantes = set(Delegacion.objects.values_list('pk', flat=True)) - {fila.delegacion_id for fila in filas}
+	faltantes = set(Delegacion.objects.filter(activo=True).values_list('pk', flat=True)) - {fila.delegacion_id for fila in filas}
 	for delegacion_id in sorted(faltantes):
 		orden = ProgramacionPeriodo.objects.filter(delegacion_id=delegacion_id).order_by('-orden').values_list('orden', flat=True).first() or 0
 		filas.append(ProgramacionPeriodo.objects.create(
@@ -444,16 +451,20 @@ def procesar_programaciones(hoy=None):
 		delegacion_ids = list(
 			Delegacion.objects.select_for_update().order_by('pk').values_list('pk', flat=True)
 		)
+		habilitadas = list(Delegacion.objects.filter(pk__in=delegacion_ids, activo=True))
+		delegacion_ids = {delegacion.pk for delegacion in habilitadas}
+		for delegacion in habilitadas:
+			extender_programaciones_a_delegacion(delegacion, hoy=hoy, solo_activas=True)
 		programaciones = list(
 			ProgramacionPeriodo.objects.select_for_update()
-			.filter(delegacion_id__in=delegacion_ids)
+			.filter(Q(delegacion_id__in=delegacion_ids) | Q(estado=ProgramacionPeriodo.ESTADO_ACTIVO))
 			.select_related('periodo', 'delegacion')
 			.order_by('fecha_inicio', 'instancia_id', 'delegacion_id', 'pk')
 		)
 
 		por_delegacion = {}
 		for programacion in programaciones:
-			if programacion.estado in (
+			if not programacion.delegacion.activo or programacion.estado in (
 				ProgramacionPeriodo.ESTADO_CERRADO,
 				ProgramacionPeriodo.ESTADO_CANCELADO,
 			):
@@ -482,7 +493,8 @@ def procesar_programaciones(hoy=None):
 		# Una delegación agregada entre la programación y el inicio también queda cubierta.
 		instancias = {}
 		for fila in programaciones:
-			instancias.setdefault(fila.instancia_id, []).append(fila)
+			if fila.delegacion.activo:
+				instancias.setdefault(fila.instancia_id, []).append(fila)
 		for filas in instancias.values():
 			primera = next((fila for fila in filas if fila.estado == ProgramacionPeriodo.ESTADO_PROGRAMADO
 			                and fila.fecha_inicio <= hoy), None)
@@ -546,26 +558,43 @@ def procesar_programaciones(hoy=None):
 		resultado['borradores_bloqueados'] = len(bloqueadas)
 	return resultado
 
-def extender_programaciones_a_delegacion(delegacion):
-	"""Incorpora el territorio a las instancias vigentes o futuras dentro de la transacción de alta."""
-	hoy = timezone.localdate()
-	origenes = (ProgramacionPeriodo.objects.select_for_update().filter(
-		estado__in=(ProgramacionPeriodo.ESTADO_ACTIVO, ProgramacionPeriodo.ESTADO_PROGRAMADO),
-		fecha_fin__gte=hoy,
-	).exclude(delegacion=delegacion).order_by('fecha_inicio', 'instancia_id', 'pk'))
+def extender_programaciones_a_delegacion(delegacion, *, hoy=None, solo_activas=False):
+	"""Reconcilia cobertura sin sobrescribir una programación que ya tiene avances."""
+	if not delegacion.activo:
+		return
+	hoy = hoy or timezone.localdate()
+	estados = [ProgramacionPeriodo.ESTADO_ACTIVO]
+	if not solo_activas:
+		estados.append(ProgramacionPeriodo.ESTADO_PROGRAMADO)
+	programaciones = ProgramacionPeriodo.objects.select_for_update()
+	origenes = list(programaciones.filter(estado__in=estados, fecha_fin__gte=hoy)
+		.exclude(delegacion=delegacion).order_by('fecha_inicio', 'instancia_id', 'pk'))
+	propias = programaciones.filter(delegacion=delegacion)
+	orden = propias.order_by('-orden').values_list('orden', flat=True).first() or 0
 	vistas = set()
 	for origen in origenes:
 		if origen.instancia_id in vistas:
 			continue
 		vistas.add(origen.instancia_id)
-		programacion, creada = ProgramacionPeriodo.objects.get_or_create(
-			delegacion=delegacion, instancia=origen.instancia,
-			defaults={
-				'periodo': origen.periodo, 'fecha_inicio': origen.fecha_inicio,
-				'fecha_fin': origen.fecha_fin, 'orden': len(vistas), 'estado': origen.estado,
-				'inicio_real': origen.inicio_real, 'creado_por': origen.creado_por,
-			},
-		)
+		programacion = propias.filter(instancia=origen.instancia).first()
+		if propias.exclude(instancia=origen.instancia).filter(
+			estado__in=estados, fecha_fin__gte=origen.fecha_inicio,
+			fecha_inicio__lte=origen.fecha_fin,
+		).exists():
+			continue
+		if programacion is None:
+			orden += 1
+			programacion = ProgramacionPeriodo.objects.create(
+				delegacion=delegacion, instancia=origen.instancia, periodo=origen.periodo,
+				fecha_inicio=origen.fecha_inicio, fecha_fin=origen.fecha_fin,
+				orden=orden, creado_por=origen.creado_por,
+			)
 		origen.periodo.delegaciones.add(delegacion)
-		if creada and origen.estado == ProgramacionPeriodo.ESTADO_ACTIVO:
-			sincronizar_items_programacion(programacion)
+		if (origen.estado == ProgramacionPeriodo.ESTADO_ACTIVO
+				and programacion.estado == ProgramacionPeriodo.ESTADO_PROGRAMADO):
+			propias.filter(
+				estado=ProgramacionPeriodo.ESTADO_PROGRAMADO, fecha_fin__lt=origen.fecha_inicio,
+			).update(estado=ProgramacionPeriodo.ESTADO_CANCELADO)
+			for vencida in propias.filter(estado=ProgramacionPeriodo.ESTADO_ACTIVO, fecha_fin__lt=origen.fecha_inicio):
+				cerrar_programacion(vencida, fecha=vencida.fecha_fin)
+			iniciar_programacion(programacion, fecha=origen.inicio_real or origen.fecha_inicio)

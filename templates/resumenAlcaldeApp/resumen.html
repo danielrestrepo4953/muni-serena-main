@@ -7,14 +7,14 @@
 
 <form method="get" class="mb-3 d-flex flex-wrap align-items-center gap-2">
     {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
-    <label class="form-label mb-0" for="filtro-trimestre">Trimestre</label>
-    <select id="filtro-trimestre" name="trimestre" class="form-select w-auto" data-auto-submit>
-        <option value="">Todos los trimestres</option>
-        {% for trimestre in trimestres %}
-        <option value="{{ trimestre.pk }}"{% if trimestre_actual and trimestre.pk == trimestre_actual.pk %} selected{% endif %}>{{ trimestre.nombre }}</option>
+    <label class="form-label mb-0" for="filtro-periodo">Período</label>
+    <select id="filtro-periodo" name="periodo" class="form-select w-auto" data-auto-submit>
+        <option value="">Todos los períodos</option>
+        {% for periodo in periodos %}
+        <option value="{{ periodo.pk }}"{% if periodo_actual and periodo.pk == periodo_actual.pk %} selected{% endif %}>{{ periodo.nombre }}</option>
         {% endfor %}
     </select>
-    {% if trimestre_actual %}<span class="badge text-bg-secondary">Compromisos del trimestre: {{ trimestre_actual.nombre }}</span>{% endif %}
+    {% if periodo_actual %}<span class="badge text-bg-secondary">Compromisos del período: {{ periodo_actual.nombre }}</span>{% endif %}
 </form>
 
 <section class="resumen-hero text-white p-4 p-md-5 mb-4 shadow-sm">
@@ -22,7 +22,9 @@
         <div>
             <p class="text-uppercase small fw-semibold mb-2 opacity-75">Panel ejecutivo municipal</p>
             <h1 class="display-6 fw-bold mb-2">Resumen general de la ciudad</h1>
-            {% if periodo %}
+            {% if periodo_actual %}
+            <p class="mb-0 opacity-75">Período seleccionado: {{ periodo_actual.nombre }}</p>
+            {% elif periodo %}
             <p class="mb-0 opacity-75">
                 Seguimiento territorial del período: {{ periodo.nombre }} ·
                 día {{ periodo.dias_transcurridos|default:"—" }} de {{ periodo.dias_totales|default:"—" }}
@@ -32,7 +34,7 @@
             <p class="mb-0 opacity-75">Sin período de medición activo. Los indicadores se calculan con los datos registrados.</p>
             {% endif %}
         </div>
-        <span class="badge bg-light text-primary fs-6 px-3 py-2">Datos en tiempo real</span>
+        <span class="badge bg-light text-primary fs-6 px-3 py-2">{% if periodo_actual %}Datos del período{% else %}Datos en tiempo real{% endif %}</span>
     </div>
 </section>
 

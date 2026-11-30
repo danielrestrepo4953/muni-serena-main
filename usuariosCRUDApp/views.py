@@ -3,6 +3,7 @@ from smtplib import SMTPException
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core.mail import BadHeaderError
+from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -108,38 +109,42 @@ def _enviar_credenciales(cuenta, password, request):
 def crear_cuenta(request):
     form = CuentaForm(request.POST or None, actor=request.user)
     if request.method == 'POST' and form.is_valid():
-        cuenta = form.save()
-        from ficha_desempeno.models import Funcionario
-        from catalogosApp.models import Cargo
-
-        perfil = getattr(cuenta, 'security_profile', None)
-        if (
-            not cuenta.is_superuser
-            and perfil is not None
-            and perfil.delegacion_id
-            and not Funcionario.objects.filter(cuenta=cuenta).exists()
-        ):
-            Funcionario.objects.create(
-                cuenta=cuenta,
-                nombre=cuenta.get_full_name() or cuenta.get_username(),
-                cargo='Funcionario',
-                cargo_ref=Cargo.objects.filter(nombre__iexact='Funcionario').first(),
-                delegacion=perfil.delegacion,
-            )
-        if _enviar_credenciales(cuenta, form.password_generada, request):
-            messages.success(
-                request,
-                f'Cuenta creada con el usuario "{cuenta.username}". '
-                'Se envió la contraseña temporal al correo; al ingresar se pedirá un código de 6 dígitos '
-                'y el cambio obligatorio de contraseña.',
-            )
+        try:
+            cuenta = form.save()
+        except ValidationError as error:
+            form.add_error('delegacion', error)
         else:
-            messages.warning(
-                request,
-                f'Cuenta creada con el usuario "{cuenta.username}". No se pudo enviar el correo; '
-                'pide al usuario que use "Recuperar contraseña" para definir una nueva.',
-            )
-        return guardado_ok(request, reverse('cuentas_lista'))
+            from ficha_desempeno.models import Funcionario
+            from catalogosApp.models import Cargo
+
+            perfil = getattr(cuenta, 'security_profile', None)
+            if (
+                not cuenta.is_superuser
+                and perfil is not None
+                and perfil.delegacion_id
+                and not Funcionario.objects.filter(cuenta=cuenta).exists()
+            ):
+                Funcionario.objects.create(
+                    cuenta=cuenta,
+                    nombre=cuenta.get_full_name() or cuenta.get_username(),
+                    cargo='Funcionario',
+                    cargo_ref=Cargo.objects.filter(nombre__iexact='Funcionario').first(),
+                    delegacion=perfil.delegacion,
+                )
+            if _enviar_credenciales(cuenta, form.password_generada, request):
+                messages.success(
+                    request,
+                    f'Cuenta creada con el usuario "{cuenta.username}". '
+                    'Se envió la contraseña temporal al correo; al ingresar se pedirá un código de 6 dígitos '
+                    'y el cambio obligatorio de contraseña.',
+                )
+            else:
+                messages.warning(
+                    request,
+                    f'Cuenta creada con el usuario "{cuenta.username}". No se pudo enviar el correo; '
+                    'pide al usuario que use "Recuperar contraseña" para definir una nueva.',
+                )
+            return guardado_ok(request, reverse('cuentas_lista'))
     if es_peticion_ajax(request):
         return respuesta_formulario(request, 'partials/modal_form_body.html', {
             'form': form, 'form_action': request.path, 'button_label': 'Crear cuenta',
@@ -172,9 +177,13 @@ def editar_cuenta(request, user_id):
         return redirect('cuentas_lista')
     form = CuentaForm(request.POST or None, user=cuenta, actor=request.user)
     if request.method == 'POST' and form.is_valid():
-        form.save()
-        messages.success(request, 'Cuenta actualizada correctamente.')
-        return guardado_ok(request, reverse('cuentas_lista'))
+        try:
+            form.save()
+        except ValidationError as error:
+            form.add_error('delegacion', error)
+        else:
+            messages.success(request, 'Cuenta actualizada correctamente.')
+            return guardado_ok(request, reverse('cuentas_lista'))
     if es_peticion_ajax(request):
         return respuesta_formulario(request, 'partials/modal_form_body.html', {
             'form': form, 'form_action': request.path, 'button_label': 'Guardar cambios',

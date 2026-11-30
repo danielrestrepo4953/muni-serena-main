@@ -2,7 +2,8 @@ from django.conf import settings
 
 from rolCRUDApp.models import UserRole
 
-from .security import delegacion_activa_de, delegaciones_para_sesion, es_vision_global, periodo_medicion_activo
+from .security import (MODULOS_CON_ALCANCE, delegacion_activa_de, delegaciones_para_sesion,
+                       es_vision_global, periodo_medicion_activo, puede_elegir_alcance)
 
 
 def contexto_delegacion(request):
@@ -28,7 +29,7 @@ def contexto_delegacion(request):
     autorizadas = list(delegaciones_para_sesion(user))
 
     delegacion_activa = delegacion_activa_de(request)
-    from calendarioApp.models import trimestre_vigente
+    modulo = getattr(getattr(request, 'resolver_match', None), 'url_name', None)
 
     return {
         'delegacion_activa': delegacion_activa,
@@ -36,7 +37,8 @@ def contexto_delegacion(request):
         'puede_cambiar_delegacion_global': es_vision_global(user),
         'roles_usuario': [r.rol.nombre for r in roles],
         'periodo_medicion_actual': periodo_medicion_activo(delegacion_activa),
-        'trimestre_actual': trimestre_vigente(),
+        'mostrar_alcance_listado': modulo in MODULOS_CON_ALCANCE and puede_elegir_alcance(user, modulo),
+        'alcance_listado_local': request.session.get('alcance_listados') == 'delegacion',
         'mostrar_tour': not profile.tour_completado and not profile.debe_cambiar_contrasena,
         'passkey_rp_id': settings.PASSKEY_RP_ID,
     }

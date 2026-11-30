@@ -15,7 +15,7 @@
         {
             selector: '.sgr-topbar-context',
             titulo: 'Tu delegación y tu rol',
-            texto: 'Aquí ves la delegación activa, tu nombre y tu rol. El botón de trimestre te lleva al calendario y el perfil está al final del menú lateral.',
+            texto: 'Aquí ves la delegación activa, tu nombre y tu rol. El indicador muestra el período de medición vigente y el perfil está al final del menú lateral.',
             posicion: 'abajo',
         },
         {
@@ -39,7 +39,7 @@
         {
             selector: '#sgrSidebar [data-bs-target="#sgr-nav-transacciones"]',
             titulo: 'Transacciones',
-            texto: 'Reúne el ingreso de atenciones, el tubo de cartas y el calendario trimestral.',
+            texto: 'Desde aquí puedes acceder al tubo de cartas.',
             posicion: 'derecha',
         },
         {

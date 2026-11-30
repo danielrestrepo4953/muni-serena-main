@@ -23,7 +23,7 @@
         <section class="border rounded p-3 h-100" aria-labelledby="avance-diario-delegacion">
             <h3 class="h6 text-muted mb-2" id="avance-diario-delegacion">Promedio de avance diario</h3>
             <p class="h2 mb-1">
-                {% if promedio_avance_diario is not None %}{{ promedio_avance_diario }}%{% else %}—{% endif %}
+                {% if not periodo %}Sin período activo{% elif promedio_avance_diario is not None %}{{ promedio_avance_diario }}%{% else %}—{% endif %}
             </p>
             <p class="small text-muted mb-0">Promedio simple del avance esperado de funcionarios con período e ítems activos.</p>
         </section>
@@ -32,7 +32,7 @@
         <section class="border rounded p-3 h-100" aria-labelledby="cumplimiento-delegacion">
             <h3 class="h6 text-muted mb-2" id="cumplimiento-delegacion">Cumplimiento total de la delegación</h3>
             <p class="h2 mb-1">
-                {% if cumplimiento_total_delegacion is not None %}{{ cumplimiento_total_delegacion }}%{% else %}—{% endif %}
+                {% if not periodo %}Sin período activo{% elif cumplimiento_total_delegacion is not None %}{{ cumplimiento_total_delegacion }}%{% else %}—{% endif %}
             </p>
             <p class="small text-muted mb-0">Promedio simple del cumplimiento actual de los mismos funcionarios.</p>
         </section>
@@ -58,8 +58,8 @@
                         <td>{{ f.funcionario.nombre }}</td>
                         <td>{{ f.periodo.nombre|default:"—" }}</td>
                         <td>{{ f.roles|default:"—" }}</td>
-                        <td class="text-end">{{ f.cumplimiento }}%</td>
-                        <td class="text-end">{{ f.umbral }}%</td>
+                        <td class="text-end">{% if periodo %}{{ f.cumplimiento }}%{% else %}N/A{% endif %}</td>
+                        <td class="text-end">{% if periodo %}{{ f.umbral }}%{% else %}N/A{% endif %}</td>
                         <td class="text-end"><a class="btn btn-sm btn-outline-dark" href="{% url 'ficha_personal_detalle' f.funcionario.pk %}">Metas y avances</a></td>
                     </tr>
                     {% empty %}
@@ -91,10 +91,10 @@
                         <td>{{ f.funcionario.nombre }}</td>
                         <td>{{ f.periodo.nombre|default:"—" }}</td>
                         <td>{{ f.roles|default:"—" }}</td>
-                        <td class="text-end">{{ f.esperado_hoy }}%</td>
-                        <td class="text-end">{{ f.cumplimiento }}%</td>
-                        <td class="text-end">{{ f.umbral }}%</td>
-                        <td><span class="badge bg-{{ f.color }}">{{ f.color_label }}</span></td>
+                        <td class="text-end">{% if periodo %}{{ f.esperado_hoy }}%{% else %}N/A{% endif %}</td>
+                        <td class="text-end">{% if periodo %}{{ f.cumplimiento }}%{% else %}N/A{% endif %}</td>
+                        <td class="text-end">{% if periodo %}{{ f.umbral }}%{% else %}N/A{% endif %}</td>
+                        <td>{% if periodo %}<span class="badge bg-{{ f.color }}">{{ f.color_label }}</span>{% else %}N/A{% endif %}</td>
                         <td class="text-end"><a class="btn btn-sm btn-outline-dark" href="{% url 'ficha_personal_detalle' f.funcionario.pk %}">Metas y avances</a></td>
                     </tr>
                     {% empty %}

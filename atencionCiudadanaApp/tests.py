@@ -1,5 +1,7 @@
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
+from django.urls import include, path
+from sgr_project.urls import urlpatterns as rutas_publicas
 
 from catalogosApp.models import SubAtencion, TipoAtencion
 from gestion_institucional.models import Delegacion
@@ -8,6 +10,18 @@ from .models import AtencionCiudadana
 User = get_user_model()
 
 
+urlpatterns = [*rutas_publicas, path('atencion/', include('atencionCiudadanaApp.urls'))]
+
+
+class RutasRetiradasTests(TestCase):
+    def test_no_se_publica_el_modulo_deprecado(self):
+        from django.urls import Resolver404, resolve
+
+        with self.assertRaises(Resolver404):
+            resolve('/atencion/')
+
+
+@override_settings(ROOT_URLCONF=__name__)
 class AtencionCiudadanaTests(TestCase):
     password = 'Municipal@2026Segura'
 

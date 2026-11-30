@@ -10,7 +10,6 @@ from django.utils import timezone
 
 from ActividadesApp.models import Actividad
 from agenda_colectiva.models import Compromiso
-from atencionCiudadanaApp.models import AtencionCiudadana
 from atencion_social.models import CasoSocial
 from catalogosApp.models import SubAtencion, TipoAtencion
 from configurarMetasApp.models import Periodo
@@ -288,17 +287,6 @@ def buscar_global(request):
                     'numero_registro_directorio', 'presidente',
                     'presidente_vecino__nombre', 'secretario__nombre', 'tesorero__nombre',
                 )).distinct()[:10]
-            ])
-
-        if user_has_role_permission(request.user, 'atenciones.view'):
-            atenciones = aplicar_filtro_delegacion(
-                request, AtencionCiudadana.objects.all(), 'delegacion',
-            )
-            agregar('Atenciones ciudadanas', [
-                {'texto': f'{a.solicitante} — {a.descripcion[:60]}', 'url': url_lista('lista_atenciones')}
-                for a in atenciones.filter(
-                    filtro_texto(consulta, 'solicitante', 'descripcion')
-                ).distinct()[:10]
             ])
 
     return render(request, 'reportesApp/buscar_global.html', {
