@@ -255,3 +255,28 @@ class EvidenciaAislamientoTests(TestCase):
         )
         self.assertRedirects(respuesta, reverse('dashboard_evidencias'))
         self.assertFalse(Evidencia.objects.filter(titulo='Evidencia falsa').exists())
+
+
+class EvidenciasExcelTests(TestCase):
+    def test_actividades_y_compromisos_admiten_excel(self):
+        from io import BytesIO
+        from zipfile import ZipFile
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from ActividadesApp.forms import ActividadForm
+        from .forms import validar_adjunto_compromiso
+
+        libro = BytesIO()
+        with ZipFile(libro, 'w') as archivo:
+            archivo.writestr('[Content_Types].xml', '<Types/>')
+            archivo.writestr('xl/workbook.xml', '<workbook/>')
+        contenido = libro.getvalue()
+        formato_binario = bytes.fromhex('D0CF11E0A1B11AE1') + 'Workbook'.encode('utf-16-le')
+        for nombre, datos in (('libro.xlsx', contenido), ('libro.xls', formato_binario)):
+            with self.subTest(nombre=nombre):
+                archivo = SimpleUploadedFile(nombre, datos)
+                validar_adjunto_compromiso(archivo)
+                self.assertEqual(archivo.tell(), 0)
+                campo = ActividadForm.base_fields['evidencias']
+                self.assertEqual(campo.clean([archivo])[0].name, nombre)

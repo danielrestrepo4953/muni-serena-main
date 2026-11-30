@@ -15,12 +15,7 @@
             <a class="btn btn-outline-secondary" href="{% url 'programacion_global' %}">Volver</a>
         </div>
 
-        <div id="sgr-form-errors" class="d-none" aria-live="polite">
-            {% for field in periodo_form %}{% for error in field.errors %}<p data-kind="error">{{ field.label }}: {{ error }}</p>{% endfor %}{% endfor %}
-            {% for error in periodo_form.non_field_errors %}<p data-kind="error">{{ error }}</p>{% endfor %}
-            {% for item_form in item_formset %}{% for field in item_form %}{% for error in field.errors %}<p data-kind="error">{{ field.label }}: {{ error }}</p>{% endfor %}{% endfor %}{% endfor %}
-            {% for error in item_formset.non_form_errors %}<p data-kind="error">{{ error }}</p>{% endfor %}
-        </div>
+        {% include 'configurarMetasApp/_errores_periodo.html' %}
         <form method="post" class="card shadow-sm border-0">
             {% csrf_token %}
             <div class="card-body p-4">
@@ -37,5 +32,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/sgr-metas-form.js' %}?v=5"></script>
+<script src="{% static 'js/sgr-metas-form.js' %}?v=6"></script>
 {% endblock %}

@@ -943,20 +943,14 @@ def logout_view(request):
 @login_required
 @require_POST
 def cambiar_delegacion(request):
-    from gestion_institucional.models import Delegacion
+    from .security import delegaciones_para_sesion
 
-    profile = obtener_perfil(request.user)
     try:
         delegacion_id = int(request.POST.get('delegacion_id') or 0)
     except (TypeError, ValueError):
         delegacion_id = 0
 
-    if request.user.is_superuser:
-        autorizadas = Delegacion.objects.filter(activo=True)
-    else:
-        autorizadas = profile.delegaciones_autorizadas.filter(activo=True)
-        if not autorizadas.exists() and profile.delegacion_id:
-            autorizadas = Delegacion.objects.filter(pk=profile.delegacion_id)
+    autorizadas = delegaciones_para_sesion(request.user)
 
     if delegacion_id and autorizadas.filter(pk=delegacion_id).exists():
         request.session['delegacion_activa_id'] = delegacion_id

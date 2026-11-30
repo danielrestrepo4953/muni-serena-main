@@ -309,6 +309,7 @@ class AjusteDesempenoSnapshot(models.Model):
     )
     tipo = models.CharField('Tipo', max_length=20, choices=Reconocimiento.TIPOS)
     valor = models.DecimalField('Valor aplicado (%)', max_digits=5, decimal_places=2)
+    afecta_puntaje = models.BooleanField(default=True)
     motivo = models.TextField('Motivo')
     efecto = models.TextField('Descripción del efecto', blank=True)
     fecha = models.DateField('Fecha del ajuste')

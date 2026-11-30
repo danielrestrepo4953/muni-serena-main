@@ -2,7 +2,7 @@ from django.conf import settings
 
 from rolCRUDApp.models import UserRole
 
-from .security import delegacion_activa_de, periodo_medicion_activo
+from .security import delegacion_activa_de, delegaciones_para_sesion, es_vision_global, periodo_medicion_activo
 
 
 def contexto_delegacion(request):
@@ -25,13 +25,7 @@ def contexto_delegacion(request):
 
     roles = UserRole.objects.filter(user=user, rol__estado=True).select_related('rol')
 
-    if user.is_superuser:
-        from gestion_institucional.models import Delegacion
-        autorizadas = list(Delegacion.objects.filter(activo=True))
-    else:
-        autorizadas = list(profile.delegaciones_autorizadas.filter(activo=True))
-        if not autorizadas and profile.delegacion_id:
-            autorizadas = [profile.delegacion]
+    autorizadas = list(delegaciones_para_sesion(user))
 
     delegacion_activa = delegacion_activa_de(request)
     from calendarioApp.models import trimestre_vigente
@@ -39,6 +33,7 @@ def contexto_delegacion(request):
     return {
         'delegacion_activa': delegacion_activa,
         'delegaciones_autorizadas': autorizadas,
+        'puede_cambiar_delegacion_global': es_vision_global(user),
         'roles_usuario': [r.rol.nombre for r in roles],
         'periodo_medicion_actual': periodo_medicion_activo(delegacion_activa),
         'trimestre_actual': trimestre_vigente(),

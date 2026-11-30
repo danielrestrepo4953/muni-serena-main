@@ -90,9 +90,23 @@ def _cumplimiento_ponderado(funcionario, periodo=None):
         reconocimientos = _reconocimientos_en_periodo(funcionario, periodo).filter(
             revertido_en__isnull=True,
         )
-        acumulado += sum(float(r.valor or 0) for r in reconocimientos)
+        from .services import reconocimientos_con_efecto_en_puntaje
+
+        acumulado += sum(float(r.valor or 0) for r in reconocimientos_con_efecto_en_puntaje(
+            reconocimientos, periodo,
+        ))
         acumulado = max(0.0, min(acumulado, float(periodo.maximo_computable)))
     return acumulado
+
+
+def _ids_reconocimientos_sin_puntaje(funcionario, periodo):
+    if periodo is None:
+        return set()
+    from .services import reconocimientos_con_efecto_en_puntaje
+
+    ajustes = list(_reconocimientos_en_periodo(funcionario, periodo).filter(revertido_en__isnull=True))
+    aplicados = reconocimientos_con_efecto_en_puntaje(ajustes, periodo)
+    return {ajuste.pk for ajuste in ajustes} - {ajuste.pk for ajuste in aplicados}
 
 
 def _reconocimientos_en_periodo(funcionario, periodo):
@@ -373,6 +387,7 @@ def vista_ficha_personal(request, funcionario_id):
         'dias_totales_base': desempeno['dias_totales_base'],
         'ausencias': desempeno['ausencias'],
         'roles_cuenta': _roles_de(funcionario),
+        'reconocimientos_sin_puntaje': _ids_reconocimientos_sin_puntaje(funcionario, periodo),
         'reconocimientos': funcionario.reconocimientos.select_related(
             'registrado_por', 'revertido_por', 'periodo', 'programacion__periodo',
         ),

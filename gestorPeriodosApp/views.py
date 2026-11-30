@@ -56,8 +56,11 @@ def _lista_programaciones_globales():
 			clave = (programacion.estado, fecha_inicio, fecha_fin)
 			variantes.setdefault(clave, []).append(programacion)
 
-		inconsistente = (
-			len(variantes) > 1 or len(filas_instancia) != total_delegaciones
+		vigente_o_futura = any(estado in (
+			ProgramacionPeriodo.ESTADO_ACTIVO, ProgramacionPeriodo.ESTADO_PROGRAMADO,
+		) for estado, _, _ in variantes)
+		inconsistente = len(variantes) > 1 or (
+			vigente_o_futura and len(filas_instancia) != total_delegaciones
 		)
 		instancia = filas_instancia[0].instancia
 		if inconsistente:
@@ -179,10 +182,12 @@ def programacion_global(request):
 						maximo_computable=form.cleaned_data['maximo_computable'],
 						semaforo_verde=form.cleaned_data['semaforo_verde'],
 						semaforo_ambar=form.cleaned_data['semaforo_ambar'],
+						limite_felicitaciones=form.cleaned_data['limite_felicitaciones'],
+						limite_penalizaciones=form.cleaned_data['limite_penalizaciones'],
 					)
 					for datos in items:
 						item = ItemMeta.objects.create(periodo=periodo, **{
-							campo: datos[campo] for campo in ('nombre', 'descripcion', 'meta', 'ponderacion', 'estado')
+							campo: datos[campo] for campo in ('nombre', 'descripcion', 'meta', 'ponderacion', 'estado', 'delegacion')
 						})
 						item.roles.set(datos['roles'])
 					registrar_evento(

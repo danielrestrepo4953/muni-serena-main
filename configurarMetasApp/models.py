@@ -8,6 +8,8 @@ from sgr_project.validators import validar_texto_coherente
 
 
 class Periodo(models.Model):
+    limite_felicitaciones = models.PositiveIntegerField(null=True, blank=True)
+    limite_penalizaciones = models.PositiveIntegerField(null=True, blank=True)
     ESTADO_ACTIVO = 'Activo'
     ESTADO_INACTIVO = 'Inactivo'
     ESTADO_CERRADO = 'Cerrado'
@@ -184,6 +186,10 @@ def periodo_cerrado_en(fecha, delegacion=None):
 
 
 class ItemMeta(models.Model):
+    delegacion = models.ForeignKey(
+        'gestion_institucional.Delegacion', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='metas_especificas',
+    )
     codigo = models.CharField('Código', max_length=40, blank=True, editable=False, default='')
     periodo = models.ForeignKey(
         Periodo,

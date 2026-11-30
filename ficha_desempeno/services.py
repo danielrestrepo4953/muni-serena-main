@@ -61,6 +61,25 @@ from .models import (
 )
 
 
+def reconocimientos_con_efecto_en_puntaje(reconocimientos, periodo):
+    limites = {
+        Reconocimiento.TIPO_FELICITACION: periodo.limite_felicitaciones,
+        Reconocimiento.TIPO_PENALIZACION: periodo.limite_penalizaciones,
+    }
+    usados = dict.fromkeys(limites, 0)
+    aplicados = []
+    for ajuste in sorted(reconocimientos, key=lambda ajuste: (ajuste.fecha, ajuste.pk)):
+        if ajuste.revertido_en is not None:
+            continue
+        limite = limites.get(ajuste.tipo)
+        if limite is not None and usados[ajuste.tipo] >= limite:
+            continue
+        if ajuste.tipo in usados:
+            usados[ajuste.tipo] += 1
+        aplicados.append(ajuste)
+    return aplicados
+
+
 def calcular_ponderadores_normalizados(items):
     """Devuelve pesos proporcionales con dos decimales y suma exacta de 100%."""
     items = list(items)
@@ -200,8 +219,10 @@ def crear_snapshots_cierre(programacion, fecha_cierre):
             aportes_por_item[item.pk] = aporte
             aporte_items += aporte
 
+        aplicados = reconocimientos_con_efecto_en_puntaje(reconocimientos, programacion.periodo)
+        aplicados_ids = {ajuste.pk for ajuste in aplicados}
         ajustes_total = sum(
-            (Decimal(reconocimiento.valor or 0) for reconocimiento in reconocimientos),
+            (Decimal(reconocimiento.valor or 0) for reconocimiento in aplicados),
             Decimal('0'),
         )
         sin_tope = aporte_items + ajustes_total
@@ -265,6 +286,7 @@ def crear_snapshots_cierre(programacion, fecha_cierre):
                 reconocimiento_origen=reconocimiento,
                 tipo=reconocimiento.tipo,
                 valor=reconocimiento.valor,
+                afecta_puntaje=reconocimiento.pk in aplicados_ids,
                 motivo=reconocimiento.motivo,
                 efecto=reconocimiento.efecto,
                 fecha=reconocimiento.fecha,
@@ -318,7 +340,7 @@ def sincronizar_items_del_periodo(
 ):
     """Alinea los ítems de las fichas con los ítems y roles vigentes del período."""
     from gestorPeriodosApp.models import ProgramacionPeriodo
-    from gestorPeriodosApp.services import sincronizar_items_programacion
+    from gestorPeriodosApp.services import _items_del_periodo_para_roles, sincronizar_items_programacion
 
     if ProgramacionPeriodo.objects.filter(periodo=periodo).exists():
         return sum(
@@ -339,34 +361,33 @@ def sincronizar_items_del_periodo(
         return 0
 
     creados = 0
-    items_periodo = {
-        item.pk: item for item in periodo.items.filter(estado=True).prefetch_related('roles')
-    }
     funcionarios = Funcionario.objects.select_related('cuenta')
     if funcionarios_ids is not None:
         funcionarios = funcionarios.filter(pk__in=funcionarios_ids)
     else:
         funcionarios = funcionarios.filter(delegacion_id__in=delegaciones_afectadas)
     for funcionario in funcionarios:
-        item_ids = set()
+        items_periodo = {}
         if (
             periodo.estado == periodo.ESTADO_ACTIVO
             and funcionario.delegacion_id in delegaciones_actuales
             and funcionario.cuenta_id
         ):
-            item_ids = set(
-                UserRole.objects.filter(user=funcionario.cuenta, rol__estado=True)
-                .values_list('rol__items__pk', flat=True)
-            ) - {None}
-            item_ids &= set(items_periodo)
+            roles_ids = set(UserRole.objects.filter(
+                user=funcionario.cuenta, rol__estado=True,
+            ).values_list('rol_id', flat=True))
+            items_periodo = {
+                item.pk: item for item in _items_del_periodo_para_roles(
+                    periodo, roles_ids, funcionario.delegacion_id,
+                )
+            }
         existentes = {
             item.item_meta_id: item
             for item in ItemDesempeno.objects.filter(
                 funcionario=funcionario, item_meta__periodo=periodo,
             )
         }
-        for item_id in item_ids:
-            item = items_periodo[item_id]
+        for item_id, item in items_periodo.items():
             desempeno = existentes.get(item_id)
             if desempeno is None:
                 ItemDesempeno.objects.create(
@@ -393,7 +414,7 @@ def sincronizar_items_del_periodo(
                 desempeno.save(update_fields=list(cambios))
 
         for item_id, desempeno in existentes.items():
-            if item_id not in item_ids and desempeno.estado:
+            if item_id not in items_periodo and desempeno.estado:
                 desempeno.estado = False
                 desempeno.save(update_fields=['estado'])
         if periodo.estado == Periodo.ESTADO_ACTIVO:

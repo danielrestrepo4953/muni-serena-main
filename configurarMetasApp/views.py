@@ -45,7 +45,8 @@ def _error_ponderaciones_por_rol(items, rechazar_duplicados=False):
         if not item.get('estado', True):
             continue
         for rol_asignado in item['roles']:
-            rol_id = rol_asignado.pk
+            delegacion = item.get('delegacion')
+            rol_id = (delegacion.pk if delegacion else None, rol_asignado.pk)
             clave = (rol_id, normalizar_nombre_item(item['nombre']))
             if clave in identidades:
                 mensaje = f'El rol «{rol_asignado.nombre}» tiene ítems repetidos: «{item["nombre"]}».'
@@ -54,7 +55,7 @@ def _error_ponderaciones_por_rol(items, rechazar_duplicados=False):
                 return mensaje
             identidades.add(clave)
             totales[rol_id] = totales.get(rol_id, Decimal('0')) + item['ponderacion']
-            nombres[rol_id] = rol_asignado.nombre
+            nombres[rol_id] = f"{delegacion.nombre if delegacion else 'Común'} · {rol_asignado.nombre}"
 
     desajustes = [
         f'{nombres[rol_id]}: {total}%'
@@ -77,8 +78,9 @@ def validar_items_para_guardar(formulario, items, confirmar_borrador=False, perm
             formulario.add_error(None, 'Los ítems activos solo pueden asociarse a roles activos.')
             return False
     try:
-        error = (_error_ponderaciones_por_rol(activos, rechazar_duplicados=True)
-                 if activos else 'Agrega al menos un ítem activo al período.')
+        error = _error_ponderaciones_por_rol(activos, rechazar_duplicados=True)
+        if not any(not item.get('delegacion') for item in activos):
+            error = 'Agrega al menos un ítem activo a la configuración común.'
     except ValidationError as error:
         formulario.add_error(None, error)
         return False
@@ -101,6 +103,7 @@ def _guardar_periodo(request, periodo=None, instancia_programada=None):
             {
                 'id': form.cleaned_data.get('id'),
                 'roles': form.cleaned_data['roles'],
+                'delegacion': form.cleaned_data['delegacion'],
                 'nombre': form.cleaned_data['nombre'],
                 'descripcion': form.cleaned_data.get('descripcion', ''),
                 'meta': form.cleaned_data['meta'],
@@ -121,6 +124,8 @@ def _guardar_periodo(request, periodo=None, instancia_programada=None):
                 'maximo_computable': periodo_form.cleaned_data.get('maximo_computable'),
                 'semaforo_verde': periodo_form.cleaned_data.get('semaforo_verde'),
                 'semaforo_ambar': periodo_form.cleaned_data.get('semaforo_ambar'),
+                'limite_felicitaciones': periodo_form.cleaned_data['limite_felicitaciones'],
+                'limite_penalizaciones': periodo_form.cleaned_data['limite_penalizaciones'],
             }
             items_modificados = False
             try:
@@ -321,6 +326,7 @@ def editar_periodo(request, periodo_id, instancia_programada=None):
         {
             'id': item.pk,
             'roles': list(item.roles.all()),
+            'delegacion': item.delegacion_id,
             'nombre': item.nombre,
             'descripcion': item.descripcion,
             'meta': item.meta,
@@ -335,6 +341,8 @@ def editar_periodo(request, periodo_id, instancia_programada=None):
         'maximo_computable': periodo.maximo_computable,
         'semaforo_verde': periodo.semaforo_verde,
         'semaforo_ambar': periodo.semaforo_ambar,
+        'limite_felicitaciones': periodo.limite_felicitaciones,
+        'limite_penalizaciones': periodo.limite_penalizaciones,
     }
     if es_peticion_ajax(request):
         return respuesta_formulario(request, PLANTILLA_MODAL, _contexto_modal(
@@ -357,11 +365,16 @@ def agregar_item(request, periodo_id):
     form = ItemForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
         items = [
-            {'ponderacion': item.ponderacion, 'roles': item.roles.all()}
+            {
+                'nombre': item.nombre, 'ponderacion': item.ponderacion,
+                'roles': item.roles.all(), 'delegacion': item.delegacion,
+            }
             for item in periodo.items.filter(estado=True).prefetch_related('roles').all()
         ]
         items.append({
+            'nombre': form.cleaned_data['nombre'],
             'ponderacion': form.cleaned_data['ponderacion'],
+            'delegacion': form.cleaned_data['delegacion'],
             'roles': form.cleaned_data['roles'],
         })
         error_ponderaciones = _error_ponderaciones_por_rol(items)
@@ -370,6 +383,7 @@ def agregar_item(request, periodo_id):
         else:
             item = ItemMeta.objects.create(
                 periodo=periodo,
+                delegacion=form.cleaned_data['delegacion'],
                 codigo=generar_codigo('ITM'),
                 nombre=form.cleaned_data['nombre'],
                 descripcion=form.cleaned_data.get('descripcion', ''),

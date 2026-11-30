@@ -116,15 +116,18 @@ def validar_adjunto_compromiso(archivo):
             return
         if extension == 'pdf' and archivo.read(5) == b'%PDF-':
             return
-        if extension == 'doc' and archivo.read(8) == bytes.fromhex('D0CF11E0A1B11AE1'):
-            if 'WordDocument'.encode('utf-16-le') in archivo.read():
+        if extension in ('doc', 'xls') and archivo.read(8) == bytes.fromhex('D0CF11E0A1B11AE1'):
+            flujos = ('WordDocument',) if extension == 'doc' else ('Workbook', 'Book')
+            contenido = archivo.read()
+            if any(flujo.encode('utf-16-le') in contenido for flujo in flujos):
                 return
-        if extension == 'docx':
+        entrada = {'docx': 'word/document.xml', 'xlsx': 'xl/workbook.xml'}.get(extension)
+        if entrada:
             with ZipFile(archivo) as documento:
-                if {'[Content_Types].xml', 'word/document.xml'}.issubset(documento.namelist()):
+                if {'[Content_Types].xml', entrada}.issubset(documento.namelist()):
                     return
     except (BadZipFile, UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
         pass
     finally:
         archivo.seek(0)
-    raise forms.ValidationError('Selecciona una imagen válida, PDF, DOC o DOCX.')
+    raise forms.ValidationError('Selecciona una imagen válida, PDF, DOC, DOCX, XLS o XLSX.')

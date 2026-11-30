@@ -1,9 +1,15 @@
 (async function () {
     const BRAND = '#990000';
+    let pendientes = Promise.resolve();
+    window.sgrEncolarAlerta = function (opciones) {
+        const resultado = pendientes.then(() => Swal.fire(opciones));
+        pendientes = resultado.catch(() => {});
+        return resultado;
+    };
 
     if (document.body.dataset.inactividad === '1') {
         const minutos = document.body.dataset.inactividadMinutos || '10';
-        await Swal.fire({
+        await window.sgrEncolarAlerta({
             title: 'Sesión cerrada por inactividad',
             text: `Por seguridad, tu sesión se cerró tras ${minutos} minutos sin actividad. Vuelve a iniciar sesión.`,
             icon: 'warning',
@@ -12,7 +18,16 @@
         });
     }
 
-    const messages = document.querySelectorAll('#sgr-messages [data-kind], #sgr-form-errors [data-kind]');
+    const formularioPeriodo = document.querySelector('[data-alerta-periodo]');
+    const erroresPeriodo = formularioPeriodo
+        ? [...document.querySelectorAll('#sgr-messages [data-kind="error"], #sgr-messages [data-kind="danger"], [data-alerta-periodo] [data-kind]')]
+        : [];
+    erroresPeriodo.forEach((mensaje) => {
+        formularioPeriodo.append(mensaje);
+    });
+    const messages = document.querySelectorAll(
+        '#sgr-messages [data-kind], #sgr-form-errors:not([data-alerta-periodo]) [data-kind]'
+    );
     const configurations = {
         success: { title: 'Operación Exitosa', icon: 'success' },
         error: { title: 'Error', icon: 'error' },
@@ -23,7 +38,7 @@
 
     for (const message of messages) {
         const config = configurations[message.dataset.kind] || configurations.info;
-        await Swal.fire({
+        await window.sgrEncolarAlerta({
             ...config,
             text: message.textContent.trim(),
             confirmButtonText: 'Aceptar',

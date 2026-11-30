@@ -147,11 +147,12 @@ def crear_vecino_rapido(request):
 
 def _form_vecino(request, data=None, instance=None):
     permitir_delegacion = puede_seleccionar_delegacion(request.user)
-    delegacion = None if permitir_delegacion else (delegacion_activa_de(request) or delegacion_de(request.user))
+    delegacion = delegacion_activa_de(request) or delegacion_de(request.user)
     return VecinoForm(
         data,
         instance=instance,
-        delegacion_fija=delegacion,
+        initial={'territorio': delegacion.pk} if permitir_delegacion and delegacion and not instance else None,
+        delegacion_fija=None if permitir_delegacion else delegacion,
         permitir_delegacion=permitir_delegacion,
     )
 
@@ -344,8 +345,10 @@ def juntas_lista(request):
 
 @role_permission_required('juntas.create')
 def crear_junta(request):
+    activa = delegacion_activa_de(request) if es_vision_global(request.user) else None
     form = JuntaVecinalForm(
         request.POST or None, territorios_permitidos=_territorios_juntas_permitidos(request),
+        initial={'territorio': activa.pk} if activa else None,
     )
     if request.method == 'POST' and form.is_valid():
         junta = _guardar_junta_con_vecinos(form)

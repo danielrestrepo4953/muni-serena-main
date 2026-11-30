@@ -39,13 +39,16 @@ def _roles_funcionario(funcionario):
 	)
 
 
-def _items_del_periodo_para_roles(periodo, roles_ids):
+def _items_del_periodo_para_roles(periodo, roles_ids, delegacion_id=None):
 	if not roles_ids:
 		return []
-	return list(
-		periodo.items.filter(estado=True, roles__pk__in=roles_ids)
-		.distinct().prefetch_related('roles')
-	)
+	metas = periodo.items.filter(estado=True, roles__pk__in=roles_ids)
+	locales = list(metas.filter(delegacion_id=delegacion_id).distinct()) if delegacion_id else []
+	roles_locales = set()
+	for meta in locales:
+		roles_locales.update(meta.roles.values_list('pk', flat=True))
+	comunes = metas.filter(delegacion__isnull=True, roles__pk__in=set(roles_ids) - roles_locales)
+	return locales + list(comunes.distinct().prefetch_related('roles'))
 
 
 def _meta_origen(item_desempeno):
@@ -76,7 +79,7 @@ def sincronizar_items_programacion(
 		funcionarios = funcionarios.filter(pk=funcionario_id)
 	for funcionario in funcionarios:
 		roles_ids = _roles_funcionario(funcionario)
-		metas = _items_del_periodo_para_roles(programacion.periodo, roles_ids)
+		metas = _items_del_periodo_para_roles(programacion.periodo, roles_ids, programacion.delegacion_id)
 		metas_por_id = {meta.pk: meta for meta in metas}
 		existentes = {
 			item.item_meta_id: item
@@ -88,6 +91,17 @@ def sincronizar_items_programacion(
 		}
 		for meta in metas:
 			desempeno = existentes.get(meta.pk)
+			if desempeno is None:
+				equivalentes = [
+					item for item in existentes.values()
+					if item.estado and item.item_meta_id not in metas_por_id
+					and normalizar_nombre_item(item.nombre) == normalizar_nombre_item(meta.nombre)
+				]
+				if len(equivalentes) == 1:
+					desempeno = equivalentes[0]
+					existentes.pop(desempeno.item_meta_id)
+					desempeno.item_meta = meta
+					desempeno.save(update_fields=['item_meta'])
 			if desempeno is None:
 				ItemDesempeno.objects.create(
 					funcionario=funcionario,
@@ -166,7 +180,7 @@ def _transferir_pendientes(origen, destino):
 		roles_origen = set(meta_origen.roles.values_list('pk', flat=True))
 		if not roles_origen.intersection(roles_funcionario):
 			continue
-		metas_nuevas = _items_del_periodo_para_roles(destino.periodo, roles_funcionario)
+		metas_nuevas = _items_del_periodo_para_roles(destino.periodo, roles_funcionario, destino.delegacion_id)
 		coincidencias = [
 			meta for meta in metas_nuevas
 			if normalizar_nombre_item(meta.nombre) == normalizar_nombre_item(anterior.nombre)
@@ -299,12 +313,13 @@ def validar_configuracion_inicio(periodo):
 		if not roles:
 			raise ValidationError(f'El ítem «{item.nombre}» necesita un rol activo.')
 		for rol in roles:
-			clave = (rol.pk, normalizar_nombre_item(item.nombre))
+			clave = (item.delegacion_id, rol.pk, normalizar_nombre_item(item.nombre))
 			if clave in identidades:
 				raise ValidationError(f'El rol «{rol.nombre}» tiene ítems repetidos: «{item.nombre}».')
 			identidades.add(clave)
-			totales[rol.pk] = totales.get(rol.pk, 0) + item.ponderacion
-	if not totales or any(total != 100 for total in totales.values()):
+			alcance = (item.delegacion_id, rol.pk)
+			totales[alcance] = totales.get(alcance, 0) + item.ponderacion
+	if not any(delegacion is None for delegacion, _ in totales) or any(total != 100 for total in totales.values()):
 		raise ValidationError('Cada rol configurado debe tener ítems activos con ponderación total de 100%.')
 
 
@@ -530,3 +545,27 @@ def procesar_programaciones(hoy=None):
 	if bloqueadas:
 		resultado['borradores_bloqueados'] = len(bloqueadas)
 	return resultado
+
+def extender_programaciones_a_delegacion(delegacion):
+	"""Incorpora el territorio a las instancias vigentes o futuras dentro de la transacción de alta."""
+	hoy = timezone.localdate()
+	origenes = (ProgramacionPeriodo.objects.select_for_update().filter(
+		estado__in=(ProgramacionPeriodo.ESTADO_ACTIVO, ProgramacionPeriodo.ESTADO_PROGRAMADO),
+		fecha_fin__gte=hoy,
+	).exclude(delegacion=delegacion).order_by('fecha_inicio', 'instancia_id', 'pk'))
+	vistas = set()
+	for origen in origenes:
+		if origen.instancia_id in vistas:
+			continue
+		vistas.add(origen.instancia_id)
+		programacion, creada = ProgramacionPeriodo.objects.get_or_create(
+			delegacion=delegacion, instancia=origen.instancia,
+			defaults={
+				'periodo': origen.periodo, 'fecha_inicio': origen.fecha_inicio,
+				'fecha_fin': origen.fecha_fin, 'orden': len(vistas), 'estado': origen.estado,
+				'inicio_real': origen.inicio_real, 'creado_por': origen.creado_por,
+			},
+		)
+		origen.periodo.delegaciones.add(delegacion)
+		if creada and origen.estado == ProgramacionPeriodo.ESTADO_ACTIVO:
+			sincronizar_items_programacion(programacion)

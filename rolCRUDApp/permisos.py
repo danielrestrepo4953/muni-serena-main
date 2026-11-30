@@ -8,7 +8,7 @@ MODULOS_DISPONIBLES = [
     ('delegaciones', 'Delegaciones'),
     ('desempeno', 'Desempeño'),
     ('actividades', 'Registro de Actividades'),
-    ('agenda', 'Agenda colectiva'),
+    ('agenda', 'Tubo'),
     ('social', 'Atención social'),
     ('evidencias', 'Evidencias'),
     ('metas', 'Metas'),

@@ -33,7 +33,7 @@ def _sincronizar_items_de_rol(rol_obj, periodos_anteriores=()):
 MODULO_ETIQUETAS = {
     'delegaciones': 'Delegaciones',
     'desempeno': 'Desempeño',
-    'agenda': 'Agenda colectiva',
+    'agenda': 'Tubo',
     'social': 'Atención social',
     'evidencias': 'Evidencias',
     'metas': 'Metas',

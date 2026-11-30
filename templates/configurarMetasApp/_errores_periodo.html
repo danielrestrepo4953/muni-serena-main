@@ -1,0 +1,6 @@
+<div data-alerta-periodo class="d-none" aria-live="polite">
+    {% for field in periodo_form %}{% for error in field.errors %}<p data-kind="error">{{ field.label }}: {{ error }}</p>{% endfor %}{% endfor %}
+    {% for error in periodo_form.non_field_errors %}<p data-kind="error">{{ error }}</p>{% endfor %}
+    {% for item_form in item_formset %}{% for field in item_form %}{% for error in field.errors %}<p data-kind="error">{{ field.label }}: {{ error }}</p>{% endfor %}{% endfor %}{% endfor %}
+    {% for error in item_formset.non_form_errors %}<p data-kind="error">{{ error }}</p>{% endfor %}
+</div>

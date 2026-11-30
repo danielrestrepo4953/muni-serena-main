@@ -1,11 +1,20 @@
 from django import forms
 from django.utils import timezone
 from rolCRUDApp.models import rol
+from gestion_institucional.models import Delegacion
 from sgr_project.forms import SgrForm
 from .models import Periodo
 
 
 class PeriodoForm(SgrForm):
+    limite_felicitaciones = forms.IntegerField(
+        label='Felicitaciones que afectan el puntaje', min_value=0, required=False,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'placeholder': 'Sin límite'}),
+    )
+    limite_penalizaciones = forms.IntegerField(
+        label='Penalizaciones que afectan el puntaje', min_value=0, required=False,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'placeholder': 'Sin límite'}),
+    )
     nombre = forms.CharField(
         label='Nombre del período',
         min_length=3,
@@ -86,6 +95,11 @@ class PeriodoForm(SgrForm):
 
 
 class ItemForm(SgrForm):
+    delegacion = forms.ModelChoiceField(
+        label='Delegación del ítem', required=False, empty_label='Configuración común',
+        queryset=Delegacion.objects.order_by('nombre'),
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
     id = forms.IntegerField(required=False, widget=forms.HiddenInput)
     roles = forms.ModelMultipleChoiceField(
         label='Roles asignados',

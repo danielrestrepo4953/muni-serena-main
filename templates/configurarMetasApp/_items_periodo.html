@@ -6,7 +6,7 @@
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
             <h2 id="items-periodo-titulo" class="h5 mb-1">Ítems del período</h2>
-            <p class="text-muted small mb-0">Cada rol debe sumar 100% en sus ítems activos.</p>
+            <p class="text-muted small mb-0">Cada rol debe sumar 100% en la configuración común y en cada delegación donde tenga ítems propios.</p>
         </div>
         <button type="button" class="btn btn-outline-primary btn-sm" id="agregar-item">
             <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Ítem
@@ -29,6 +29,9 @@
                 <div class="col-12 col-lg-6">
                     <label class="form-label fw-semibold" for="{{ item_form.nombre.id_for_label }}">{{ item_form.nombre.label }}</label>
                     {{ item_form.nombre }}
+                    {{ item_form.delegacion.label_tag }}
+                    {{ item_form.delegacion }}
+                    {{ item_form.delegacion.errors }}
                     {% for error in item_form.nombre.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
                 </div>
                 <div class="col-12 col-lg-6">
@@ -89,6 +92,9 @@
             <div class="col-12 col-lg-6">
                 <label class="form-label fw-semibold" for="{{ item_formset.empty_form.nombre.id_for_label }}">{{ item_formset.empty_form.nombre.label }}</label>
                 {{ item_formset.empty_form.nombre }}
+                {{ item_formset.empty_form.delegacion.label_tag }}
+                {{ item_formset.empty_form.delegacion }}
+                {{ item_formset.empty_form.delegacion.errors }}
             </div>
             <div class="col-12 col-lg-6">
                 <fieldset class="border-0 p-0 m-0">

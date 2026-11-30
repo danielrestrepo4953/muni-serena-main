@@ -30,7 +30,7 @@
     <div class="card-body">
         <form method="post" class="row g-3" novalidate>
             {% csrf_token %}
-            <div id="sgr-form-errors" class="d-none" aria-live="polite">
+            <div id="sgr-form-errors" data-alerta-periodo class="d-none" aria-live="polite">
                 {% for campo in form %}{% for error in campo.errors %}<p data-kind="error">{{ campo.label }}: {{ error }}</p>{% endfor %}{% endfor %}
                 {% for error in form.non_field_errors %}<p data-kind="error">{{ error }}</p>{% endfor %}
                 {% for fila in item_formset %}{% if not fila.DELETE.value %}{% for campo in fila.visible_fields %}{% for error in campo.errors %}<p data-kind="error">Ítems · {{ campo.label }}: {{ error }}</p>{% endfor %}{% endfor %}{% endif %}{% endfor %}
@@ -68,6 +68,18 @@
                 {{ form.semaforo_ambar }}
                 {% for error in form.semaforo_ambar.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
             </div>
+        <div class="col-12 col-sm-6">
+            {{ form.limite_felicitaciones.label_tag }}
+            {{ form.limite_felicitaciones }}
+            {{ form.limite_felicitaciones.errors }}
+        </div>
+
+        <div class="col-12 col-sm-6">
+            {{ form.limite_penalizaciones.label_tag }}
+            {{ form.limite_penalizaciones }}
+            {{ form.limite_penalizaciones.errors }}
+        </div>
+
             <div class="col-12 col-md-6 col-lg-3">
                 <label class="form-label" for="{{ form.fecha_inicio.id_for_label }}">{{ form.fecha_inicio.label }}</label>
                 {{ form.fecha_inicio }}
@@ -170,5 +182,5 @@
 
 {% block extra_js %}
 {% load static %}
-<script src="{% static 'js/sgr-metas-form.js' %}?v=5"></script>
+<script src="{% static 'js/sgr-metas-form.js' %}?v=6"></script>
 {% endblock %}

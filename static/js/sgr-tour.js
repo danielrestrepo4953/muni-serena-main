@@ -33,7 +33,7 @@
         {
             selector: '#sgrSidebar [data-bs-target="#sgr-nav-mantenedores"]',
             titulo: 'Mantenedores',
-            texto: 'Agrupa delegaciones, fichas de desempeño, actividades, agenda colectiva, atención social, evidencias, metas y catálogos. Pulsa para desplegar el grupo.',
+            texto: 'Agrupa delegaciones, fichas de desempeño, actividades, Tubo, atención social, evidencias, metas y catálogos. Pulsa para desplegar el grupo.',
             posicion: 'derecha',
         },
         {

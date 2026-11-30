@@ -5,7 +5,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
-from agenda_colectiva.models import Compromiso, CompromisoAvance
+from agenda_colectiva.models import ComentarioCompromiso, Compromiso, CompromisoAvance
 from atencion_social.models import AtencionCaso, CasoSocial
 from ActividadesApp.models import Actividad, VerificacionActividad
 from correspondenciaApp.models import Carta
@@ -23,6 +23,7 @@ MODELOS = [
     {'modelo': CasoSocial, 'campos': ['rut_vecino', 'direccion', 'telefono'], 'hash': ('rut_vecino', 'rut_vecino_hash')},
     {'modelo': AtencionCaso, 'campos': ['observacion'], 'hash': None},
     {'modelo': Compromiso, 'campos': ['telefono', 'comentario_revision'], 'hash': None},
+    {'modelo': ComentarioCompromiso, 'campos': ['contenido'], 'hash': None},
     {'modelo': CompromisoAvance, 'campos': ['observacion'], 'hash': None},
     {'modelo': Carta, 'campos': ['fono_contacto', 'observacion'], 'hash': None},
     {'modelo': Evidencia, 'campos': ['observacion'], 'hash': None},

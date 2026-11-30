@@ -1,5 +1,13 @@
 from django import forms
 from django.contrib.auth import get_user_model
+from django.db import transaction
+
+from catalogosApp.models import Cargo
+from ficha_desempeno.models import Funcionario
+from ficha_desempeno.services import sincronizar_items_de_funcionario
+from gestorPeriodosApp.services import extender_programaciones_a_delegacion
+from loginApp.security import obtener_perfil
+from rolCRUDApp.models import UserRole, rol
 
 from sgr_project.forms import SgrModelForm
 
@@ -58,12 +66,69 @@ class DelegacionForm(SgrModelForm):
             }),
         }
 
+    def clean_delegado(self):
+        delegado = self.cleaned_data['delegado']
+        if delegado and Delegacion.objects.filter(delegado=delegado).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError('Este usuario ya está a cargo de otra delegación.')
+        return delegado
+
+    @transaction.atomic
     def save(self, commit=True):
         delegacion = super().save(commit=False)
         delegado = self.cleaned_data.get('delegado')
         if delegado is not None:
             delegacion.encargado = delegado.get_full_name() or delegado.get_username()
-        if commit:
-            delegacion.save()
+        if not commit:
+            return delegacion
+
+        # El procesador de períodos toma primero los mismos bloqueos.
+        anteriores = list(Delegacion.objects.select_for_update().order_by('pk').values_list('pk', 'delegado_id'))
+        delegado_anterior = dict(anteriores).get(delegacion.pk)
+        es_nueva = delegacion.pk is None
+        if delegado and any(
+            otro_id == delegado.pk and pk != delegacion.pk for pk, otro_id in anteriores
+        ):
+            raise forms.ValidationError('Este usuario ya está a cargo de otra delegación.')
+
+        rol_funcionario = None
+        if delegado_anterior != delegacion.delegado_id:
+            cuentas = [pk for pk in (delegado_anterior, delegacion.delegado_id) if pk]
+            list(User.objects.select_for_update().filter(pk__in=cuentas).order_by('pk'))
+            if delegado and not delegados_disponibles().filter(pk=delegado.pk).exists():
+                raise forms.ValidationError('La cuenta seleccionada debe tener el rol Delegado.')
+            if delegado_anterior:
+                rol_funcionario = rol.objects.filter(nombre__iexact='Funcionario', estado=True).order_by('pk').first()
+                if rol_funcionario is None:
+                    raise forms.ValidationError('Debe existir un rol Funcionario activo para retirar al delegado.')
+                UserRole.objects.filter(user_id=delegado_anterior).exclude(rol=rol_funcionario).delete()
+                UserRole.objects.get_or_create(user_id=delegado_anterior, rol=rol_funcionario)
+                if not delegado:
+                    delegacion.encargado = ''
+
+        delegacion.save()
+        if delegado and delegado.pk != delegado_anterior:
+            perfil = obtener_perfil(delegado)
+            perfil.delegacion = delegacion
+            perfil.save(update_fields=['delegacion'])
+            perfil.delegaciones_autorizadas.set([delegacion])
+        if es_nueva:
+            extender_programaciones_a_delegacion(delegacion)
+        if delegado and delegado.pk != delegado_anterior:
+            self._sincronizar_ficha(delegado.pk, ROL_DELEGADO, delegacion)
+        if rol_funcionario:
+            self._sincronizar_ficha(delegado_anterior, rol_funcionario.nombre)
         return delegacion
+
+    @staticmethod
+    def _sincronizar_ficha(cuenta_id, nombre_rol, delegacion=None):
+        ficha = Funcionario.objects.select_for_update().filter(cuenta_id=cuenta_id).first()
+        if ficha is None:
+            return
+        delegacion_anterior = ficha.delegacion_id
+        ficha.cargo = nombre_rol
+        ficha.cargo_ref = Cargo.objects.filter(nombre__iexact=nombre_rol).first()
+        if delegacion:
+            ficha.delegacion = delegacion
+        ficha.save(update_fields=['cargo', 'cargo_ref', 'delegacion'])
+        sincronizar_items_de_funcionario(ficha, delegacion_anterior=delegacion_anterior)
 

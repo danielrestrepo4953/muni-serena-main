@@ -96,6 +96,66 @@ class ProgramacionPeriodoTests(TestCase):
 			inicio_real=inicio if estado == ProgramacionPeriodo.ESTADO_ACTIVO else None,
 		)
 
+	def test_alta_de_delegacion_extiende_periodo_activo_y_aplica_items_por_territorio(self):
+		from gestion_institucional.forms import DelegacionForm
+		from .services import sincronizar_items_programacion
+
+		periodo = self.crear_periodo('Período territorial', self.hoy, self.hoy + timedelta(days=10))
+		origen = self.crear_programacion(
+			periodo, periodo.fecha_inicio, periodo.fecha_fin, estado=ProgramacionPeriodo.ESTADO_ACTIVO,
+		)
+		comun = ItemMeta.objects.create(periodo=periodo, nombre='Meta común', meta=5, ponderacion=100)
+		comun.roles.add(self.rol)
+		form = DelegacionForm({
+			'nombre': 'Nueva delegación', 'comuna': 'La Serena', 'tipo': Delegacion.TIPO_URBANA,
+			'direccion': 'Calle Nueva 1', 'color': '#c62828',
+		})
+		self.assertTrue(form.is_valid(), form.errors)
+		nueva = form.save()
+		copia = ProgramacionPeriodo.objects.get(delegacion=nueva, instancia=origen.instancia)
+		self.assertEqual(copia.estado, ProgramacionPeriodo.ESTADO_ACTIVO)
+		self.assertEqual(copia.inicio_real, origen.inicio_real)
+		self.assertIn(nueva, periodo.delegaciones.all())
+		local = ItemMeta.objects.create(
+			periodo=periodo, nombre='Meta territorial', meta=7, ponderacion=100, delegacion=self.delegacion,
+		)
+		local.roles.add(self.rol)
+		sincronizar_items_programacion(origen)
+		ficha = Funcionario.objects.create(
+			nombre='Vecina nueva', cuenta=User.objects.create_user(username='ficha_nueva'), delegacion=nueva,
+		)
+		UserRole.objects.create(user=ficha.cuenta, rol=self.rol)
+		sincronizar_items_programacion(copia)
+		self.assertEqual(self.funcionario.items.get(estado=True).item_meta, local)
+		self.assertEqual(ficha.items.get(estado=True).item_meta, comun)
+
+	def test_topes_se_recalculan_y_el_cierre_conserva_todos_los_ajustes(self):
+		from ficha_desempeno.views import _cumplimiento_ponderado
+
+		periodo = self.crear_periodo('Período con topes', self.hoy, self.hoy + timedelta(days=10))
+		programacion = self.crear_programacion(
+			periodo, periodo.fecha_inicio, periodo.fecha_fin, estado=ProgramacionPeriodo.ESTADO_ACTIVO,
+		)
+		periodo.programacion = programacion
+		for tipo, valor in (
+			(Reconocimiento.TIPO_FELICITACION, 10),
+			(Reconocimiento.TIPO_FELICITACION, 15),
+			(Reconocimiento.TIPO_PENALIZACION, -5),
+		):
+			Reconocimiento.objects.create(
+				funcionario=self.funcionario, periodo=periodo, programacion=programacion,
+				tipo=tipo, valor=valor, motivo='Ajuste de prueba', fecha=self.hoy,
+			)
+		self.assertEqual(_cumplimiento_ponderado(self.funcionario, periodo), 20)
+		periodo.limite_felicitaciones = 1
+		periodo.limite_penalizaciones = 0
+		periodo.save()
+		self.assertEqual(_cumplimiento_ponderado(self.funcionario, periodo), 10)
+		self.assertTrue(cerrar_programacion(programacion, fecha=self.hoy, user=self.usuario))
+		snapshot = RendimientoPeriodoSnapshot.objects.get(programacion=programacion, funcionario=self.funcionario)
+		self.assertEqual(snapshot.ajustes_total, Decimal('10'))
+		self.assertEqual(list(snapshot.ajustes.values_list('afecta_puntaje', flat=True)), [True, False, False])
+
 	def test_programaciones_de_una_delegacion_no_se_superponen(self):
 		inicio = self.hoy + timedelta(days=1)
 		primero = self.crear_periodo('Período uno', inicio, inicio + timedelta(days=9))

@@ -154,7 +154,7 @@
                     <td>{{ ajuste.tipo }}</td>
                     <td>{{ ajuste.motivo }}</td>
                     <td>{{ ajuste.efecto|default:'—' }}</td>
-                    <td class="text-end">{{ ajuste.valor }}%</td>
+                    <td class="text-end">{{ ajuste.valor }}%{% if not ajuste.afecta_puntaje %}<small class="d-block text-muted">Sin efecto en el puntaje</small>{% endif %}</td>
                 </tr>
                 {% empty %}
                 <tr><td colspan="5" class="text-center text-muted">Sin reconocimientos ni penalizaciones en este período.</td></tr>

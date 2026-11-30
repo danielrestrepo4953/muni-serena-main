@@ -40,8 +40,8 @@
     {% csrf_token %}
     <label class="form-label" for="archivos-compromiso">Adjuntar archivos a COMP-{{ compromiso.pk }}</label>
     <input type="file" class="form-control" id="archivos-compromiso" name="imagen" multiple required
-           accept=".jpg,.jpeg,.png,.webp,.gif,.bmp,.tiff,.pdf,.doc,.docx">
-    <div class="form-text">Hasta 10 archivos por tanda, de hasta 10 MB cada uno. Imágenes, PDF y Word.</div>
+           accept=".jpg,.jpeg,.png,.webp,.gif,.bmp,.tiff,.pdf,.doc,.docx,.xls,.xlsx">
+    <div class="form-text">Hasta 10 archivos por tanda, de hasta 10 MB cada uno. Imágenes, PDF, Word y Excel.</div>
     <span data-cargando-adjuntos role="status" hidden>Adjuntando archivos…</span>
 </form>
 {% endif %}

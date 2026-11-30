@@ -96,6 +96,7 @@
                     </small>
                 </div>
                 <p class="mb-0">{{ r.motivo }}</p>
+                {% if r.pk in reconocimientos_sin_puntaje %}<p class="small text-muted mb-0">Sin efecto en el puntaje por el límite del período.</p>{% endif %}
                 {% if r.efecto %}<p class="small text-muted mb-0">Efecto: {{ r.efecto }}</p>{% endif %}
                 {% if r.revertido_en %}
                 <p class="small text-danger mb-0">Revertido el {{ r.revertido_en|date:'d/m/Y H:i' }} por {{ r.revertido_por }}. {{ r.motivo_reversion }}</p>

@@ -634,6 +634,34 @@ class RevisionCompromisoTests(TestCase):
         self.admin.security_profile.save(update_fields=['correo_verificado'])
         self.client.force_login(self.admin)
 
+    def test_comentarios_territoriales_y_retiro_del_autor(self):
+        rol_local = rol.objects.create(nombre='Rol local para comentarios')
+        rol_local.permisos.add(permiso.objects.get_or_create(
+            codigo='agenda.view', defaults={'nombre': 'Ver Tubo'},
+        )[0])
+        UserRole.objects.create(user=self.usuario, rol=rol_local)
+        compromiso = Compromiso.objects.create(
+            vecino='Vecina de prueba', territorio=self.delegacion,
+            descripcion='Consulta vecinal pendiente', responsable=self.admin,
+            fecha_compromiso=timezone.localdate() + timedelta(days=5),
+        )
+        otra = Delegacion.objects.create(nombre='Otro territorio', direccion='Calle Sur 5')
+        externo = Compromiso.objects.create(
+            vecino='Vecina de prueba', territorio=otra,
+            descripcion='Consulta de otra delegación', responsable=self.admin,
+            fecha_compromiso=compromiso.fecha_compromiso,
+        )
+        url = reverse('comentarios_compromiso', args=[compromiso.pk])
+        ajeno = compromiso.comentarios.create(autor=self.admin, contenido='Comentario inicial')
+        self.client.force_login(self.usuario)
+        respuesta = self.client.post(url, {'accion': 'agregar', 'contenido': 'Actualización del vecino'})
+        self.assertContains(respuesta, 'Actualización del vecino')
+        propio = compromiso.comentarios.get(autor=self.usuario)
+        self.assertEqual(self.client.post(url, {'accion': 'eliminar', 'comentario': ajeno.pk}).status_code, 403)
+        self.assertEqual(self.client.post(url, {'accion': 'eliminar', 'comentario': propio.pk}).status_code, 200)
+        self.assertFalse(compromiso.comentarios.filter(pk=propio.pk).exists())
+        self.assertEqual(self.client.get(reverse('comentarios_compromiso', args=[externo.pk])).status_code, 404)
+
     def _crear_actividad_compromiso(self, compromiso, descripcion):
         return Actividad.objects.create(
             cuenta=self.usuario,
@@ -1244,7 +1272,7 @@ class CambioEstadoCompromisoTests(TestCase):
         })
 
         self.assertEqual(respuesta.status_code, 200)
-        self.assertContains(respuesta, 'Calendario de la agenda colectiva')
+        self.assertContains(respuesta, 'Calendario del Tubo')
         self.assertContains(respuesta, 'Vecino Flujo')
 
     def test_tarjetas_mantienen_diseno_compacto_en_todos_los_estados(self):

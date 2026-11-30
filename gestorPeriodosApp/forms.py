@@ -1,10 +1,13 @@
 from django import forms
 from django.utils import timezone
 
+from configurarMetasApp.forms import PeriodoForm
 from sgr_project.validators import validar_texto_coherente
 
 
 class ProgramacionGlobalForm(forms.Form):
+	limite_felicitaciones = PeriodoForm.base_fields['limite_felicitaciones']
+	limite_penalizaciones = PeriodoForm.base_fields['limite_penalizaciones']
 	nuevo_periodo_nombre = forms.CharField(
 		label='Nombre del período',
 		validators=[validar_texto_coherente],

@@ -416,7 +416,7 @@ def cerrar_actividad(request, actividad_id):
         messages.info(request, mensaje)
         return redirect(request.META.get('HTTP_REFERER') or reverse('actividades_app_lista'))
 
-    observacion = (request.POST.get('observacion') or '').strip() or 'Actividad cerrada desde la agenda colectiva.'
+    observacion = (request.POST.get('observacion') or '').strip() or 'Actividad cerrada desdel Tubo.'
     with transaction.atomic():
         actividad.estado = Actividad.ESTADO_CERRADA
         actividad.verificador = request.user

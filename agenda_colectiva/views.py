@@ -21,6 +21,7 @@ from atencion_social.services import puede_editar_etapa
 from ActividadesApp.models import Actividad as ActividadApp
 from loginApp.security import (
     aplicar_filtro_delegacion,
+    delegacion_activa_de,
     delegacion_filtro,
     es_vision_global,
     obtener_perfil,
@@ -31,11 +32,12 @@ from sgr_project.modal import (
 )
 from sgr_project.paginacion import paginar
 from .forms import CompromisoForm, etiqueta_gestion
-from .models import Compromiso, CompromisoAvance
-from .services import (ajustar_puntaje_compromiso, alcance_adjuntos, filtrar_revision_vigente,
+from .models import ComentarioCompromiso, Compromiso, CompromisoAvance
+from .services import (ajustar_puntaje_compromiso, alcance_adjuntos, delegaciones_gestion_compromiso,
+                       filtrar_revision_vigente,
                        items_compromiso, limitar_compromisos_por_delegacion, puede_gestionar_adjuntos, puede_gestionar_compromiso,
                        programaciones_vigentes_compromisos, validar_envio_compromiso)
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 User = get_user_model()
 
@@ -53,6 +55,62 @@ def _compromisos_visibles(request):
 
 def _compromisos_del_tablero(request):
     return filtrar_revision_vigente(_compromisos_visibles(request))
+
+
+@role_permission_required('agenda.view')
+@require_http_methods(('GET', 'POST'))
+@transaction.atomic
+def comentarios_compromiso(request, compromiso_id):
+    visibles = _compromisos_del_tablero(request).filter(pk=compromiso_id)
+    queryset = Compromiso.objects.filter(pk__in=visibles.values('pk'))
+    if request.method == 'POST':
+        queryset = queryset.select_for_update()
+    compromiso = get_object_or_404(queryset)
+    global_ = user_has_role_permission(request.user, 'agenda.manage_all')
+    territorios = delegaciones_gestion_compromiso(request)
+    activa = delegacion_activa_de(request)
+    if activa:
+        territorios.add(activa.pk)
+    local = compromiso.territorio_id in territorios
+    escribir = not compromiso.es_historico and (global_ or local)
+    moderar = escribir and (
+        global_ or user_has_role_permission(request.user, 'agenda.manage_delegation')
+    )
+    error = ''
+    contenido = ''
+    if request.method == 'POST':
+        accion = request.POST.get('accion')
+        if accion == 'eliminar':
+            comentario_id = request.POST.get('comentario', '')
+            if not re.fullmatch(r'[0-9]{1,18}', comentario_id):
+                raise Http404
+            comentario = get_object_or_404(compromiso.comentarios, pk=int(comentario_id))
+            if compromiso.es_historico or not (moderar or comentario.autor_id == request.user.pk):
+                raise PermissionDenied
+            comentario.delete(user=request.user)
+            registrar_evento('Comentario de compromiso retirado', request=request,
+                             identificador_objetivo=str(compromiso.pk))
+        elif accion == 'agregar':
+            if not escribir:
+                raise PermissionDenied
+            contenido = request.POST.get('contenido', '').strip()
+            if not 1 <= len(contenido) <= 2000:
+                error = 'Escribe un comentario de entre 1 y 2000 caracteres.'
+            else:
+                compromiso.comentarios.create(autor=request.user, contenido=contenido)
+                registrar_evento('Comentario de compromiso agregado', request=request,
+                                 identificador_objetivo=str(compromiso.pk))
+                contenido = ''
+        else:
+            error = 'Selecciona una acción válida.'
+    return respuesta_formulario(request, 'agenda_colectiva/_comentarios_compromiso.html', {
+        'compromiso': compromiso,
+        'comentarios': compromiso.comentarios.select_related('autor'),
+        'escribir': escribir,
+        'moderar': moderar,
+        'contenido': contenido,
+        'error': error,
+    }, ok=not error)
 
 
 def _consulta_folio(consulta):
@@ -174,8 +232,8 @@ def _origen_social(request, parametros):
 
 
 def _form_compromiso_social(request, caso, etapa=None, datos=None):
-    perfil = obtener_perfil(request.user)
-    inicial = {'territorio': perfil.delegacion_id if perfil else None}
+    delegacion = delegacion_activa_de(request)
+    inicial = {'territorio': delegacion.pk if delegacion else None}
     if caso:
         gestion = etapa or caso.atenciones.order_by('-etapa').first()
         descripcion = ''

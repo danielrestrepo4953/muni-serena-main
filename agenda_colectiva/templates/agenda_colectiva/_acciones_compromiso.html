@@ -41,6 +41,12 @@
             <span class="d-none d-sm-inline">Evidencia</span>
         </button>
         {% endif %}
+        {% if 'view' in nav_actions.agenda %}
+        <button type="button" class="btn btn-sm btn-outline-secondary"
+                data-modal-url="{% url 'comentarios_compromiso' task.pk %}" data-modal-title="Comentarios de COMP-{{ task.pk }}">
+            <i class="bi bi-chat-text" aria-hidden="true"></i> Comentarios
+        </button>
+        {% endif %}
         {% if 'view' in nav_actions.actividades %}
         <button type="button" class="btn btn-link btn-sm p-0 text-success text-decoration-none" title="Actividades del compromiso" aria-label="Ver actividades del compromiso"
                 data-modal-url="{% url 'compromisos_actividades' task.id %}" data-modal-title="Actividades del compromiso COMP-{{ task.pk }}">

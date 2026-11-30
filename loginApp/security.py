@@ -91,28 +91,36 @@ def es_vision_global(user):
     return UserRole.objects.filter(user=user, rol__estado=True, rol__tipo_rol='admin').exists()
 
 
+def delegaciones_para_sesion(user):
+    from gestion_institucional.models import Delegacion
+
+    if es_vision_global(user):
+        return Delegacion.objects.filter(activo=True)
+    perfil = getattr(user, 'security_profile', None)
+    if perfil is None:
+        return Delegacion.objects.none()
+    autorizadas = perfil.delegaciones_autorizadas.filter(activo=True)
+    if not autorizadas.exists() and perfil.delegacion_id:
+        return Delegacion.objects.filter(pk=perfil.delegacion_id)
+    return autorizadas
+
+
 def delegacion_activa_de(request):
     """Delegación activa de la sesión (la que el usuario eligió en la cabecera)."""
     user = request.user
     perfil = getattr(user, 'security_profile', None)
     if perfil is None:
         return None
-    if user.is_superuser:
-        from gestion_institucional.models import Delegacion
-
-        autorizadas = list(Delegacion.objects.filter(activo=True))
-    else:
-        autorizadas = list(perfil.delegaciones_autorizadas.filter(activo=True))
-        if not autorizadas and perfil.delegacion_id:
-            autorizadas = [perfil.delegacion]
+    autorizadas = list(delegaciones_para_sesion(user))
 
     activa_id = request.session.get('delegacion_activa_id')
     if activa_id:
         activa = next((d for d in autorizadas if d.pk == activa_id), None)
         if activa is not None:
             return activa
+    principal = next((d for d in autorizadas if d.pk == perfil.delegacion_id), None)
     if autorizadas:
-        return autorizadas[0]
+        return principal or autorizadas[0]
     return perfil.delegacion
 
 

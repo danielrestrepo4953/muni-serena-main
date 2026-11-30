@@ -1,5 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -67,9 +69,18 @@ def exportar_delegaciones(request):
 def crear_delegacion(request):
     form = DelegacionForm(request.POST or None)
     if request.method == 'POST' and form.is_valid():
-        form.save()
-        messages.success(request, 'Delegación creada correctamente.')
-        return guardado_ok(request, reverse('delegaciones_lista'))
+        try:
+            form.save()
+        except ValidationError as error:
+            form.add_error('delegado', error)
+        except IntegrityError:
+            delegado = form.cleaned_data.get('delegado')
+            if not delegado or not Delegacion.objects.filter(delegado=delegado).exclude(pk=form.instance.pk).exists():
+                raise
+            form.add_error('delegado', 'Este usuario ya está a cargo de otra delegación.')
+        else:
+            messages.success(request, 'Delegación creada correctamente.')
+            return guardado_ok(request, reverse('delegaciones_lista'))
     if es_peticion_ajax(request):
         return respuesta_formulario(request, 'partials/modal_form_body.html', {
             'form': form,
@@ -91,9 +102,18 @@ def editar_delegacion(request, delegacion_id):
     delegacion = get_object_or_404(Delegacion, pk=delegacion_id)
     form = DelegacionForm(request.POST or None, instance=delegacion)
     if request.method == 'POST' and form.is_valid():
-        form.save()
-        messages.success(request, 'Delegación actualizada correctamente.')
-        return guardado_ok(request, reverse('delegaciones_lista'))
+        try:
+            form.save()
+        except ValidationError as error:
+            form.add_error('delegado', error)
+        except IntegrityError:
+            delegado = form.cleaned_data.get('delegado')
+            if not delegado or not Delegacion.objects.filter(delegado=delegado).exclude(pk=form.instance.pk).exists():
+                raise
+            form.add_error('delegado', 'Este usuario ya está a cargo de otra delegación.')
+        else:
+            messages.success(request, 'Delegación actualizada correctamente.')
+            return guardado_ok(request, reverse('delegaciones_lista'))
     if es_peticion_ajax(request):
         return respuesta_formulario(request, 'partials/modal_form_body.html', {
             'form': form,

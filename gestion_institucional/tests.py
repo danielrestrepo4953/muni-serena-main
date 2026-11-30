@@ -90,6 +90,24 @@ class DelegacionFormDelegadoTests(TestCase):
         self.assertEqual(delegacion.encargado, 'Dele Uno')
         self.assertEqual(delegacion.nombre_delegado, 'Dele Uno')
 
+    def test_delegado_unico_y_descenso_a_funcionario(self):
+        funcionario = rol.objects.create(nombre='Funcionario', descripcion='Funcionario territorial')
+        form = DelegacionForm(data=self._datos(delegado=self.delegado.pk))
+        self.assertTrue(form.is_valid(), form.errors)
+        delegacion = form.save()
+        self.delegado.security_profile.refresh_from_db()
+        self.assertEqual(self.delegado.security_profile.delegacion, delegacion)
+        duplicado = DelegacionForm(data=self._datos(nombre='Otra delegación', delegado=self.delegado.pk))
+        self.assertFalse(duplicado.is_valid())
+        self.assertIn('delegado', duplicado.errors)
+
+        retiro = DelegacionForm(instance=delegacion, data=self._datos())
+        self.assertTrue(retiro.is_valid(), retiro.errors)
+        retiro.save()
+        delegacion.refresh_from_db()
+        self.assertIsNone(delegacion.delegado)
+        self.assertEqual(list(self.delegado.asignaciones_roles.values_list('rol_id', flat=True)), [funcionario.pk])
+
     def test_el_encargado_de_texto_ya_no_se_envia_desde_el_formulario(self):
         self.assertNotIn('encargado', DelegacionForm().fields)
 

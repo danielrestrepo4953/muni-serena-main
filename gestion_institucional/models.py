@@ -91,6 +91,9 @@ class Delegacion(models.Model):
         verbose_name = 'Delegación'
         verbose_name_plural = 'Delegaciones'
         ordering = ['nombre']
+        constraints = [
+            models.UniqueConstraint(fields=['delegado'], name='delegacion_delegado_unico'),
+        ]
 
     def save(self, *args, **kwargs):
         if not self.codigo:

@@ -62,7 +62,7 @@ ACCESOS = [
     ('delegaciones', 'Delegaciones', 'delegaciones_lista', 'bi-geo-alt'),
     ('desempeno', 'Fichas de desempeño', 'ficha_personal_lista', 'bi-clipboard-data'),
     ('actividades', 'Actividades', 'actividades_app_lista', 'bi-list-check'),
-    ('agenda', 'Agenda colectiva', 'tubo_tablero', 'bi-kanban'),
+    ('agenda', 'Tubo', 'tubo_tablero', 'bi-kanban'),
     ('social', 'Atención social', 'lista_casos', 'bi-people'),
     ('evidencias', 'Evidencias', 'dashboard_evidencias', 'bi-image'),
     ('metas', 'Metas', 'periodos_lista', 'bi-bullseye'),

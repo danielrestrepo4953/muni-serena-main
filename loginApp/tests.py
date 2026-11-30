@@ -1079,6 +1079,36 @@ class CumplimientoTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(self.client.session['delegacion_activa_id'], d2.pk)
 
+    def test_administrador_cambia_contexto_sin_perder_vision_global_del_tubo(self):
+        from agenda_colectiva.views import _form_compromiso_social
+        from loginApp.security import delegacion_filtro
+
+        centro = Delegacion.objects.create(nombre='Centro', direccion='Calle Centro 1')
+        norte = Delegacion.objects.create(nombre='Norte', direccion='Calle Norte 2')
+        admin = User.objects.create_user(username='admin_territorial')
+        perfil = admin.security_profile
+        perfil.correo_verificado = True
+        perfil.delegacion = centro
+        perfil.save(update_fields=['correo_verificado', 'delegacion'])
+        perfil.delegaciones_autorizadas.add(centro)
+        administrador = rol.objects.create(nombre='Administrador', tipo_rol='admin')
+        UserRole.objects.create(user=admin, rol=administrador)
+        self.client.force_login(admin)
+        perfil_url = reverse('perfil')
+        self.assertContains(self.client.get(perfil_url), 'modal-delegacion-sesion')
+        self.assertRedirects(self.client.post(reverse('cambiar_delegacion'), {
+            'delegacion_id': norte.pk, 'next': perfil_url,
+        }), perfil_url)
+        self.assertEqual(self.client.session['delegacion_activa_id'], norte.pk)
+
+        request = RequestFactory().get('/')
+        request.user = admin
+        request.session = self.client.session
+        self.assertIsNone(delegacion_filtro(request))
+        self.assertEqual(_form_compromiso_social(request, None).initial['territorio'], norte.pk)
+        perfil.refresh_from_db()
+        self.assertEqual(perfil.delegacion, centro)
+
     def test_delegaciones_paginadas_con_total(self):
         for i in range(15):
             Delegacion.objects.create(nombre=f'Delegación {i}', encargado='e', direccion=f'c{i}')

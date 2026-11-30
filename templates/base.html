@@ -48,7 +48,12 @@
             </a>
             {% if request.user.is_authenticated and security_email_verified %}
             <div class="sgr-topbar-context ms-auto">
-                {% if delegaciones_autorizadas|length > 1 %}
+                {% if puede_cambiar_delegacion_global and delegaciones_autorizadas %}
+                <button type="button" class="sgr-chip" data-bs-toggle="modal" data-bs-target="#modal-delegacion-sesion">
+                    <i class="bi bi-geo-alt" aria-hidden="true"></i> Delegación: {{ delegacion_activa.nombre }}
+                    <i class="bi bi-chevron-down" aria-hidden="true"></i>
+                </button>
+                {% elif delegaciones_autorizadas|length > 1 %}
                 <form method="post" action="{% url 'cambiar_delegacion' %}" class="d-flex align-items-center gap-1 mb-0">
                     {% csrf_token %}
                     <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -133,7 +138,7 @@
                         {% if 'desempeno' in nav_modules %}<a class="sgr-side-link" href="{% url 'tablero_delegacion' %}"{% if request.path|slice:':27' == '/desempeno/tablero-delegaci' %} aria-current="page"{% endif %}><i class="bi bi-grid-1x2" aria-hidden="true"></i> Tablero de delegación</a>{% endif %}
                         {% if 'desempeno' in nav_modules %}<a class="sgr-side-link" href="{% url 'vista_global' %}"{% if request.path|slice:':22' == '/desempeno/vista-global' %} aria-current="page"{% endif %}><i class="bi bi-globe-americas" aria-hidden="true"></i> Vista global</a>{% endif %}
                         {% if 'actividades' in nav_modules %}<a class="sgr-side-link" href="{% url 'actividades_app_lista' %}"{% if request.path|slice:':17' == '/actividades-app/' %} aria-current="page"{% endif %}><i class="bi bi-list-check" aria-hidden="true"></i> Registro de Actividades</a>{% endif %}
-                        {% if 'agenda' in nav_modules %}<a class="sgr-side-link" href="{% url 'tubo_tablero' %}"{% if request.path|slice:':8' == '/agenda/' %} aria-current="page"{% endif %}><i class="bi bi-kanban" aria-hidden="true"></i> Agenda colectiva</a>{% endif %}
+                        {% if 'agenda' in nav_modules %}<a class="sgr-side-link" href="{% url 'tubo_tablero' %}"{% if request.path|slice:':8' == '/agenda/' %} aria-current="page"{% endif %}><i class="bi bi-kanban" aria-hidden="true"></i> Tubo</a>{% endif %}
                         {% if 'social' in nav_modules %}<a class="sgr-side-link" href="{% url 'lista_casos' %}"{% if request.path|slice:':8' == '/social/' %} aria-current="page"{% endif %}><i class="bi bi-people" aria-hidden="true"></i> Atención social</a>{% endif %}
                         {% if 'evidencias' in nav_modules %}<a class="sgr-side-link" href="{% url 'dashboard_evidencias' %}"{% if request.path|slice:':12' == '/evidencias/' %} aria-current="page"{% endif %}><i class="bi bi-images" aria-hidden="true"></i> Evidencias</a>{% endif %}
                         {% if 'metas' in nav_modules %}<a class="sgr-side-link" href="{% url 'programacion_global' %}"{% if request.path|slice:':20' == '/metas/programacion/' %} aria-current="page"{% endif %}><i class="bi bi-calendar-range" aria-hidden="true"></i> Programar períodos</a>{% endif %}
@@ -259,10 +264,34 @@
     </div>
     {% endif %}
 
-    <!-- Bootstrap JS Bundle Local -->
+    {% if puede_cambiar_delegacion_global and delegaciones_autorizadas %}
+    <div class="modal fade" id="modal-delegacion-sesion" tabindex="-1" aria-labelledby="titulo-delegacion-sesion" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" action="{% url 'cambiar_delegacion' %}">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="titulo-delegacion-sesion">Cambiar delegación</h2>
+                    <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <label class="form-label" for="delegacion-modal-select">Delegación activa</label>
+                    <select id="delegacion-modal-select" name="delegacion_id" class="form-select" required>
+                        {% for d in delegaciones_autorizadas %}
+                        <option value="{{ d.pk }}"{% if delegacion_activa.pk == d.pk %} selected{% endif %}>{{ d.codigo }} · {{ d.nombre }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-primary" type="submit">Cambiar delegación</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    {% endif %}
     <script src="{% static 'js/bootstrap.bundle.min.js' %}"></script>
     {% if periodo_medicion_actual %}<script src="{% static 'js/sgr-periodo-actual.js' %}"></script>{% endif %}
-    <script src="{% static 'js/sgr-alerts.js' %}"></script>
+    <script src="{% static 'js/sgr-alerts.js' %}?v=2"></script>
     <script src="{% static 'js/sgr-search.js' %}?v=20261129-3"></script>
     <script src="{% static 'js/sgr-nav.js' %}"></script>
     <script src="{% static 'js/sgr-password-toggle.js' %}"></script>
@@ -276,7 +305,7 @@
     <script src="{% static 'js/sgr-session-keepalive.js' %}?v=20261123-3"></script>
     <script src="{% static 'js/sgr-forms.js' %}?v=20261129-3"></script>
     <script src="{% static 'js/sgr-dynamic-styles.js' %}"></script>
-    {% if mostrar_tour %}<script src="{% static 'js/sgr-tour.js' %}?v=20261123-6"></script>{% endif %}
+    {% if mostrar_tour %}<script src="{% static 'js/sgr-tour.js' %}?v=20261130-1"></script>{% endif %}
     <script nonce="{{ request.csp_nonce }}">
         (function () {
             var parametros = new URLSearchParams(window.location.search);

@@ -16,10 +16,13 @@
             var partes = /^(?:(\d+)(?:\.(\d{0,2}))?|\.(\d{1,2}))$/.exec(valor);
             var centesimas = partes ? Number(partes[1] || 0) * 100 + Number((partes[2] || partes[3] || '').padEnd(2, '0')) : null;
             fila.querySelectorAll('[name$="-roles"]:checked').forEach(function (rol) {
-                var total = totales.get(rol.value) || { nombre: rol.labels[0].textContent.trim(), peso: 0, valido: true };
+                var territorio = fila.querySelector('[name$="-delegacion"]');
+                var clave = (territorio ? territorio.value : '') + ':' + rol.value;
+                var etiqueta = territorio ? territorio.selectedOptions[0].textContent.trim() + ' · ' : '';
+                var total = totales.get(clave) || { nombre: etiqueta + rol.labels[0].textContent.trim(), peso: 0, valido: true };
                 total.valido = total.valido && centesimas !== null && centesimas <= 10000;
                 total.peso += centesimas || 0;
-                totales.set(rol.value, total);
+                totales.set(clave, total);
             });
         });
         var lista = indicador.querySelector('ul');
@@ -39,18 +42,34 @@
 
     function confirmarBorrador(root) {
         var aviso = root.querySelector('[data-confirmacion-borrador]');
-        if (!aviso || !window.Swal || aviso.dataset.sgrMostrado) return;
-        aviso.dataset.sgrMostrado = '1';
-        var boton = aviso.querySelector('button');
-        window.Swal.fire({
-            title: 'La configuración está incompleta',
-            text: aviso.querySelector('[data-error-borrador]').textContent.trim(),
-            icon: 'warning',
-            showCancelButton: true,
-            confirmButtonText: 'Guardar como borrador',
+        var listado = root.querySelector('[data-alerta-periodo]');
+        var errores = listado ? Array.from(listado.querySelectorAll('[data-kind]'), function (error) {
+            return error.textContent.trim();
+        }) : [];
+        if (!window.Swal) return;
+        if (aviso) errores.push(aviso.querySelector('[data-error-borrador]').textContent.trim());
+        var marcador = aviso || listado;
+        if (!marcador || marcador.dataset.sgrMostrado || !errores.length) return;
+        marcador.dataset.sgrMostrado = '1';
+        var boton = aviso && aviso.querySelector('button');
+        var mostrar = window.sgrEncolarAlerta || function (opciones) { return window.Swal.fire(opciones); };
+        var contenido = document.createElement('ul');
+        contenido.className = 'text-start mb-0';
+        Array.from(new Set(errores)).forEach(function (error) {
+            var fila = document.createElement('li');
+            fila.textContent = error;
+            contenido.append(fila);
+        });
+        mostrar({
+            title: aviso ? 'La configuración está incompleta' : 'Revisa la programación',
+            html: contenido,
+            icon: aviso ? 'warning' : 'error',
+            showCancelButton: Boolean(aviso),
+            confirmButtonText: aviso ? 'Guardar como borrador' : 'Aceptar',
             cancelButtonText: 'Seguir editando',
-            focusCancel: true
+            focusCancel: Boolean(aviso)
         }).then(function (resultado) {
+            if (!boton) return;
             if (resultado.isConfirmed) {
                 boton.form.requestSubmit(boton);
             } else {
@@ -61,11 +80,11 @@
         });
     }
 
-    function init() {
-        var container = document.getElementById('items-container');
-        var totalForms = document.getElementById('id_form-TOTAL_FORMS');
-        var templateEl = document.getElementById('item-vacio');
-        var agregar = document.getElementById('agregar-item');
+    function init(root) {
+        var container = root.querySelector('#items-container');
+        var totalForms = root.querySelector('#id_form-TOTAL_FORMS');
+        var templateEl = root.querySelector('#item-vacio');
+        var agregar = root.querySelector('#agregar-item');
         if (!container || !totalForms || !templateEl || !agregar || container.dataset.sgrReady === '1') {
             return;
         }
@@ -125,13 +144,13 @@
     });
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', function () { init(); confirmarBorrador(document); });
+        document.addEventListener('DOMContentLoaded', function () { init(document); confirmarBorrador(document); });
     } else {
-        init();
+        init(document);
         confirmarBorrador(document);
     }
     document.addEventListener('sgr:modal-cargado', function (event) {
-        init();
+        init(event.detail.container);
         confirmarBorrador(event.detail.container);
     });
 })();

@@ -1,0 +1,33 @@
+<div class="vstack gap-3">
+    {% for comentario in comentarios %}
+    <article class="border rounded p-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2">
+            <strong>{% if comentario.autor %}{{ comentario.autor.get_full_name|default:comentario.autor.username }}{% else %}Usuario eliminado{% endif %}</strong>
+            <time class="small text-muted" datetime="{{ comentario.creado_en|date:'c' }}">{{ comentario.creado_en|date:'d/m/Y H:i' }}</time>
+        </div>
+        <div class="mt-1 text-break">{{ comentario.contenido|linebreaksbr }}</div>
+        {% if not compromiso.es_historico %}
+        {% if moderar or comentario.autor_id == request.user.pk %}
+        <form method="post" action="{% url 'comentarios_compromiso' compromiso.pk %}" data-modal-form class="mt-2">
+            {% csrf_token %}
+            <input type="hidden" name="accion" value="eliminar">
+            <input type="hidden" name="comentario" value="{{ comentario.pk }}">
+            <button class="btn btn-sm btn-outline-danger" type="submit" aria-label="Retirar comentario"><i class="bi bi-x-lg" aria-hidden="true"></i> Retirar</button>
+        </form>
+        {% endif %}
+        {% endif %}
+    </article>
+    {% empty %}
+    <p class="text-muted mb-0">Este compromiso aún no tiene comentarios.</p>
+    {% endfor %}
+    {% if escribir %}
+    <form method="post" action="{% url 'comentarios_compromiso' compromiso.pk %}" data-modal-form>
+        {% csrf_token %}
+        <input type="hidden" name="accion" value="agregar">
+        <label class="form-label" for="comentario-compromiso">Nuevo comentario</label>
+        <textarea class="form-control" id="comentario-compromiso" name="contenido" rows="3" maxlength="2000" required>{{ contenido }}</textarea>
+        {% if error %}<p class="text-danger mt-2" role="alert">{{ error }}</p>{% endif %}
+        <button class="btn btn-primary mt-2" type="submit">Agregar comentario</button>
+    </form>
+    {% endif %}
+</div>
