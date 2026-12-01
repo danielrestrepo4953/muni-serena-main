@@ -367,7 +367,12 @@ class ProgramacionPeriodoTests(TestCase):
 		item.roles.add(self.rol)
 		url = reverse('editar_programacion', args=[programacion.instancia_id])
 		headers = {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
-		self.assertContains(self.client.get(url, **headers), 'data-periodo-edit-form')
+		modal = self.client.get(url, **headers)
+		self.assertContains(modal, 'data-periodo-edit-form')
+		for respuesta in (modal, self.client.get(reverse('programacion_global'))):
+			self.assertContains(respuesta, 'data-arrastrar-item draggable="true"')
+			self.assertContains(respuesta, f'data-color-delegacion="{self.delegacion.color}"')
+			self.assertContains(respuesta, 'sgr-pista-carriles')
 		datos = {
 			'nombre': periodo.nombre, 'fecha_inicio': periodo.fecha_inicio, 'fecha_fin': periodo.fecha_fin,
 			'maximo_computable': 150, 'umbral_minimo_cumplimiento': 80, 'semaforo_verde': 80, 'semaforo_ambar': 60,

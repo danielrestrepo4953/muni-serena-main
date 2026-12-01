@@ -33,7 +33,6 @@
         destino.replaceChildren();
         var comunes = grupos.get('').roles;
         grupos.forEach(function (grupo, territorio) {
-            if (!territorio && !comunes.size) return;
             var seccion = document.createElement('section');
             seccion.className = 'border rounded p-2';
             var titulo = document.createElement('h3');
@@ -46,11 +45,18 @@
                 var propio = grupo.roles.get(rol.value);
                 var total = propio || comunes.get(rol.value);
                 var item = document.createElement('li');
-                item.className = 'badge text-wrap text-start ' + (total && total.valido && total.peso === 10000
-                    ? 'text-bg-success' : 'text-bg-light border');
-                item.textContent = rol.closest('.form-check').querySelector('label').textContent.trim() + ' · ' + (total
-                    ? (total.valido ? (total.peso / 100).toLocaleString('es-CL', { maximumFractionDigits: 2 }) + ' %' : 'Incompleta')
-                    : 'Sin medición') + (territorio && total && !propio ? ' (común)' : '');
+                item.className = 'badge text-wrap text-start ' + (!total ? 'bg-white text-dark border'
+                    : total.valido && total.peso === 10000 ? 'text-bg-success' : 'text-bg-danger');
+                var nombreRol = rol.closest('.form-check').querySelector('label').textContent.trim();
+                item.textContent = nombreRol;
+                if (total) {
+                    var valor = total.valido
+                        ? (total.peso / 100).toLocaleString('es-CL', { maximumFractionDigits: 2 }) + ' %'
+                        : 'Incompleta';
+                    item.textContent += ' · ' + valor + (territorio && !propio ? ' (común)' : '');
+                } else {
+                    item.setAttribute('aria-label', nombreRol + ' · Sin medición');
+                }
                 lista.append(item);
             });
             seccion.append(lista);
@@ -115,19 +121,24 @@
         var tarjetas = container.querySelector('[data-tarjetas-periodo]');
         Array.from(opciones).forEach(function (opcion) {
             var carril = document.createElement('section');
-            carril.className = 'sgr-carril-periodo border rounded p-2';
+            carril.className = 'sgr-carril-periodo border rounded';
+            var color = opcion.dataset.colorDelegacion || '';
+            if (/^#[0-9a-f]{6}$/i.test(color)) carril.style.setProperty('--sgr-color-carril', color);
             var titulo = document.createElement('h3');
-            titulo.className = 'h6';
+            titulo.className = 'sgr-titulo-carril-periodo h6';
             titulo.textContent = opcion.textContent.trim();
             carril.append(titulo);
+            var cuerpo = document.createElement('div');
+            cuerpo.className = 'sgr-tarjetas-carril-periodo';
+            carril.append(cuerpo);
             carril.dataset.territorio = opcion.value;
             carriles.set(opcion.value, carril);
-            container.append(carril);
+            tarjetas.parentElement.append(carril);
         });
         function ubicar(tarjeta) {
             var selector = tarjeta.querySelector('[name$="-delegacion"]');
             var carril = carriles.get(selector.value);
-            if (carril) carril.append(tarjeta);
+            if (carril) carril.lastElementChild.append(tarjeta);
         }
         var avisoMovimiento = container.closest('section').querySelector('[data-error-mover-item]');
         function mover(tarjeta, destino) {
@@ -151,6 +162,43 @@
         }
         Array.from(tarjetas.children).forEach(ubicar);
         var arrastrada = null;
+        var destinoActual = null;
+        var punto = null;
+        var animacion = 0;
+
+        function marcarDestino(destino) {
+            if (destinoActual === destino) return;
+            if (destinoActual) destinoActual.classList.remove('sgr-destino-arrastre');
+            destinoActual = destino;
+            if (destinoActual) destinoActual.classList.add('sgr-destino-arrastre');
+        }
+
+        function pararDesplazamiento() {
+            punto = null;
+            cancelAnimationFrame(animacion);
+            animacion = 0;
+            marcarDestino(null);
+        }
+
+        function velocidad(coordenada, inicio, fin) {
+            var margen = Math.min(54, (fin - inicio) / 4);
+            if (coordenada < inicio + margen) return -12;
+            if (coordenada > fin - margen) return 12;
+            return 0;
+        }
+
+        function desplazarTablero() {
+            animacion = 0;
+            if (!punto || !arrastrada) return;
+            var rect = container.getBoundingClientRect();
+            container.scrollLeft += velocidad(punto.x, rect.left, rect.right);
+            container.scrollTop += velocidad(punto.y, rect.top, rect.bottom);
+            var elemento = document.elementFromPoint(punto.x, punto.y);
+            var carril = elemento && elemento.closest('[data-territorio]');
+            marcarDestino(carril && container.contains(carril) ? carril : null);
+            animacion = requestAnimationFrame(desplazarTablero);
+        }
+
         container.addEventListener('dragstart', function (evento) {
             var asa = evento.target.closest('[data-arrastrar-item]');
             if (!asa) return;
@@ -158,16 +206,31 @@
             evento.dataTransfer.setData('text/plain', 'item-periodo');
             evento.dataTransfer.effectAllowed = 'move';
         });
-        container.addEventListener('dragend', function () { arrastrada = null; });
+        container.addEventListener('dragend', function () {
+            arrastrada = null;
+            pararDesplazamiento();
+        });
         container.addEventListener('dragover', function (evento) {
-            if (arrastrada && evento.target.closest('[data-territorio]')) evento.preventDefault();
+            if (!arrastrada) return;
+            evento.preventDefault();
+            punto = { x: evento.clientX, y: evento.clientY };
+            if (!animacion) animacion = requestAnimationFrame(desplazarTablero);
+        });
+        container.addEventListener('dragleave', function (evento) {
+            var rect = container.getBoundingClientRect();
+            if (evento.clientX < rect.left || evento.clientX >= rect.right
+                    || evento.clientY < rect.top || evento.clientY >= rect.bottom) pararDesplazamiento();
         });
         container.addEventListener('drop', function (evento) {
-            var carril = evento.target.closest('[data-territorio]');
-            if (!arrastrada || !carril) return;
+            if (!arrastrada) return;
             evento.preventDefault();
-            mover(arrastrada, carril.dataset.territorio);
-            actualizarPonderaciones(container);
+            var carril = evento.target.closest('[data-territorio]') || destinoActual;
+            if (carril) {
+                mover(arrastrada, carril.dataset.territorio);
+                actualizarPonderaciones(container);
+            }
+            arrastrada = null;
+            pararDesplazamiento();
         });
         container.addEventListener('change', function (evento) {
             if (evento.target.matches('[name$="-delegacion"]')) mover(evento.target.closest('.item-row'), evento.target.value);
@@ -181,6 +244,10 @@
         });
 
         container.addEventListener('click', function (event) {
+            if (event.target.closest('[data-arrastrar-item]')) {
+                event.target.closest('.item-row').querySelector('[name$="-delegacion"]').focus();
+                return;
+            }
             if (!event.target.closest('.quitar-item')) return;
             var row = event.target.closest('.item-row');
             if (!row) return;

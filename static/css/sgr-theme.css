@@ -1265,15 +1265,50 @@ body:has(#modalCrear.show) #sgrModalForm.show {
 }
 
 .sgr-carriles-periodo {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-    gap: .75rem;
-    align-items: start;
+    max-height: min(52vh, 34rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: .25rem .25rem .75rem;
 }
 
-.sgr-carriles-periodo > [data-tarjetas-periodo]:empty { display: none; }
-.sgr-carril-periodo > .item-row + .item-row { margin-top: .75rem; }
-[data-arrastrar-item] { cursor: grab; }
+.sgr-pista-carriles {
+    display: flex;
+    align-items: stretch;
+    gap: .75rem;
+    width: max-content;
+    min-width: 100%;
+}
+
+.sgr-pista-carriles > [data-tarjetas-periodo]:empty { display: none; }
+
+.sgr-carril-periodo {
+    flex: 0 0 clamp(17rem, 45vw, 24rem);
+    min-width: 0;
+    min-height: 8rem;
+    background-color: color-mix(in srgb, var(--sgr-color-carril, #767676) 12%, var(--bs-body-bg));
+}
+
+.sgr-titulo-carril-periodo {
+    position: sticky;
+    top: -.25rem;
+    z-index: 1;
+    margin: 0;
+    padding: .65rem;
+    color: var(--bs-body-color);
+    background-color: color-mix(in srgb, var(--sgr-color-carril, #767676) 18%, var(--bs-body-bg));
+    border-bottom: 1px solid var(--bs-border-color);
+}
+
+.sgr-tarjetas-carril-periodo {
+    display: grid;
+    gap: .75rem;
+    padding: .5rem;
+}
+
+.sgr-tarjetas-carril-periodo .item-row { background: var(--bs-body-bg); }
+.sgr-carril-periodo.sgr-destino-arrastre { outline: 2px solid var(--bs-primary); outline-offset: -2px; }
+.sgr-arrastrar-item { cursor: grab; }
+.sgr-arrastrar-item:active { cursor: grabbing; }
 .sgr-programacion-form > .col-md-3 { display: flex; flex-direction: column; }
 .sgr-programacion-form > .col-md-3 > label { margin-bottom: auto; }
 form[data-periodo-edit-form] > .sgr-acciones-periodo {

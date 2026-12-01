@@ -95,11 +95,20 @@ class PeriodoForm(SgrForm):
         return datos
 
 
+class SelectorDelegacionItem(forms.Select):
+    def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
+        opcion = super().create_option(name, value, label, selected, index, subindex, attrs)
+        delegacion = getattr(value, 'instance', None)
+        if delegacion:
+            opcion['attrs']['data-color-delegacion'] = delegacion.color
+        return opcion
+
+
 class ItemForm(SgrForm):
     delegacion = forms.ModelChoiceField(
         label='Delegación del ítem', required=False, empty_label='Configuración común',
         queryset=Delegacion.objects.filter(activo=True).order_by('nombre'),
-        widget=forms.Select(attrs={'class': 'form-select'}),
+        widget=SelectorDelegacionItem(attrs={'class': 'form-select'}),
     )
     id = forms.IntegerField(required=False, widget=forms.HiddenInput)
     roles = forms.ModelMultipleChoiceField(

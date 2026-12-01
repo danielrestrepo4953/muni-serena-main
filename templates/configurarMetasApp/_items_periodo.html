@@ -23,13 +23,17 @@
     <p class="text-danger small mb-2" data-error-mover-item role="alert"></p>
     {{ item_formset.management_form }}
     {% for error in item_formset.non_form_errors %}<div class="text-danger small mb-2">{{ error }}</div>{% endfor %}
-    <div id="items-container" class="sgr-carriles-periodo">
+    <div id="items-container" class="sgr-carriles-periodo" tabindex="0" role="region" aria-labelledby="items-periodo-titulo">
+        <div class="sgr-pista-carriles">
         <div data-tarjetas-periodo>
         {% for item_form in item_formset %}
         <article class="item-row border rounded p-3{% if item_form.DELETE.value %} d-none{% endif %}">
             {{ item_form.id }}
-            <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
-                <h3 class="h6 mb-0" data-arrastrar-item draggable="true">Ítem {{ forloop.counter }}</h3>
+            <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+                <h3 class="h6 mb-0">Ítem {{ forloop.counter }}</h3>
+                <button type="button" class="btn btn-outline-secondary btn-sm sgr-arrastrar-item" data-arrastrar-item draggable="true">
+                    <i class="bi bi-grip-vertical" aria-hidden="true"></i> Arrastrar
+                </button>
                 <button type="button" class="btn btn-outline-danger btn-sm quitar-item" aria-label="Quitar ítem {{ forloop.counter }}">
                     <i class="bi bi-trash" aria-hidden="true"></i><span class="ms-1">Quitar</span>
                 </button>
@@ -86,14 +90,18 @@
         </article>
         {% endfor %}
         </div>
+        </div>
     </div>
 </section>
 
 <template id="item-vacio">
     <article class="item-row border rounded p-3">
         {{ item_formset.empty_form.id }}
-        <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
-            <h3 class="h6 mb-0" data-arrastrar-item draggable="true">Nuevo ítem</h3>
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+            <h3 class="h6 mb-0">Nuevo ítem</h3>
+            <button type="button" class="btn btn-outline-secondary btn-sm sgr-arrastrar-item" data-arrastrar-item draggable="true">
+                <i class="bi bi-grip-vertical" aria-hidden="true"></i> Arrastrar
+            </button>
             <button type="button" class="btn btn-outline-danger btn-sm quitar-item" aria-label="Quitar nuevo ítem">
                 <i class="bi bi-trash" aria-hidden="true"></i><span class="ms-1">Quitar</span>
             </button>
