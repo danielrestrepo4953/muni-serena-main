@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.db.models import Q
@@ -31,6 +32,8 @@ def _sincronizar_items_de_rol(rol_obj, periodos_anteriores=()):
         sincronizar_items_del_periodo(periodo)
 
 MODULO_ETIQUETAS = {
+    'movil': 'App móvil',
+    'acceso': 'Alcance territorial',
     'delegaciones': 'Delegaciones',
     'desempeno': 'Desempeño',
     'agenda': 'Tubo',
@@ -74,15 +77,15 @@ def _agrupar_permisos(queryset):
     ]
 
 
-def _permisos_agrupados():
-    return _agrupar_permisos(permiso.objects.filter(activo=True))
+def _permisos_agrupados(form):
+    return _agrupar_permisos(form.fields['permisos'].queryset)
 
 
 def _seleccionados(request, rol_actual=None):
     if request.method == 'POST':
         return {int(valor) for valor in request.POST.getlist('permisos') if valor.isdigit()}
     if rol_actual is not None:
-        return set(rol_actual.permisos.values_list('pk', flat=True))
+        return set(rol_actual.asignaciones_permisos.filter(activo=True).values_list('permiso_id', flat=True))
     return set()
 
 
@@ -127,6 +130,7 @@ def exportar_roles(request):
 
 
 @role_permission_required('roles.create')
+@transaction.atomic
 def crearrol(request):
     if request.method == 'POST':
         form = RolForm(request.POST, user=request.user)
@@ -143,7 +147,7 @@ def crearrol(request):
         'form': form,
         'modo_edicion': False,
         'titulo_formulario': 'Crear Rol',
-        'permisos_agrupados': _permisos_agrupados(),
+        'permisos_agrupados': _permisos_agrupados(form),
         'seleccionados': _seleccionados(request),
     }
     if es_peticion_ajax(request):
@@ -153,6 +157,7 @@ def crearrol(request):
 
 
 @role_permission_required('roles.edit')
+@transaction.atomic
 def editarrol(request, rol_id):
     rol_actual = get_object_or_404(rol, id=rol_id)
     if not puede_gestionar_rol(request.user, rol_actual):
@@ -181,7 +186,7 @@ def editarrol(request, rol_id):
         'modo_edicion': True,
         'rol_actual': rol_actual,
         'titulo_formulario': 'Editar rol',
-        'permisos_agrupados': _permisos_agrupados(),
+        'permisos_agrupados': _permisos_agrupados(form),
         'seleccionados': _seleccionados(request, rol_actual),
     }
     if es_peticion_ajax(request):
@@ -334,6 +339,8 @@ def eliminar_tipo_rol(request, tipo_id):
 @require_POST
 @role_permission_required('roles.edit')
 def toggle_permiso(request, permiso_id):
+    if not request.user.is_superuser:
+        raise PermissionDenied('Solo el superadministrador puede cambiar el catálogo de permisos.')
     permiso_obj = get_object_or_404(permiso, pk=permiso_id)
     permiso_obj.activo = not permiso_obj.activo
     permiso_obj.save(update_fields=['activo'])

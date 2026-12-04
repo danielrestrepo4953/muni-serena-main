@@ -30,8 +30,8 @@
         </header>
         <ul class="bj-list">
             {% for p in grupo.items %}
-            <li class="bj-item {% if 'edit' in nav_actions.roles %}bj-permiso{% endif %} {% if not p.activo %}bj-permiso-off{% endif %}"
-                {% if 'edit' in nav_actions.roles %}data-permiso-id="{{ p.pk }}" data-toggle-url="{% url 'toggle_permiso' p.pk %}" role="button" tabindex="0" aria-pressed="{{ p.activo|yesno:'true,false' }}" title="Clic para {{ p.activo|yesno:'desactivar,activar' }} {{ grupo.etiqueta|lower }} — {{ p.etiqueta|lower }}"{% endif %}>
+            <li class="bj-item {% if request.user.is_superuser %}bj-permiso{% endif %} {% if not p.activo %}bj-permiso-off{% endif %}"
+                {% if request.user.is_superuser %}data-permiso-id="{{ p.pk }}" data-toggle-url="{% url 'toggle_permiso' p.pk %}" role="button" tabindex="0" aria-pressed="{{ p.activo|yesno:'true,false' }}" title="Clic para {{ p.activo|yesno:'desactivar,activar' }} {{ grupo.etiqueta|lower }} — {{ p.etiqueta|lower }}"{% endif %}>
                 <span class="bj-marca" aria-hidden="true">{{ p.activo|yesno:'✓,○' }}</span>
                 <span class="bj-permiso-label">{{ p.etiqueta }}</span>
             </li>

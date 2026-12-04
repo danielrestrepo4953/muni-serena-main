@@ -53,7 +53,7 @@ class DelegacionFormDelegadoTests(TestCase):
     """Punto 41: el delegado a cargo se elige desde las cuentas con rol Delegado."""
 
     def setUp(self):
-        self.cargo_delegado = rol.objects.create(nombre='Delegado', descripcion='Delegado territorial')
+        self.cargo_delegado = rol.objects.create(nombre='Delegado', funcion_institucional='delegado', descripcion='Delegado territorial')
         self.cargo_otro = rol.objects.create(nombre='Funcionario administrativo', descripcion='Otro rol')
         self.delegado = User.objects.create_user(
             username='delegado_uno', email='delegado_uno@example.org',
@@ -105,7 +105,7 @@ class DelegacionFormDelegadoTests(TestCase):
         self.assertEqual(delegacion.nombre_delegado, 'Dele Uno')
 
     def test_delegado_unico_y_descenso_a_funcionario(self):
-        funcionario = rol.objects.create(nombre='Funcionario', descripcion='Funcionario territorial')
+        funcionario = rol.objects.create(nombre='Funcionario', funcion_institucional='salida_delegado', descripcion='Funcionario territorial')
         form = DelegacionForm(data=self._datos(delegado=self.delegado.pk))
         self.assertTrue(form.is_valid(), form.errors)
         delegacion = form.save()
@@ -123,7 +123,7 @@ class DelegacionFormDelegadoTests(TestCase):
         self.assertEqual(list(self.delegado.asignaciones_roles.values_list('rol_id', flat=True)), [funcionario.pk])
 
     def test_reconciliacion_conserva_titular_y_reporta_casos_ambiguos(self):
-        funcionario = rol.objects.create(nombre='Funcionario', descripcion='Funcionario territorial')
+        funcionario = rol.objects.create(nombre='Funcionario', funcion_institucional='salida_delegado', descripcion='Funcionario territorial')
         oficial = Delegacion.objects.create(
             nombre='Con titular', direccion='Calle Norte 1', delegado=self.delegado,
         )

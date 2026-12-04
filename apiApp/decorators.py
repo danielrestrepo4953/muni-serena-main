@@ -4,7 +4,13 @@ from urllib.parse import urlsplit
 from django.http import JsonResponse
 
 from loginApp.security import obtener_perfil
-from rolCRUDApp.decorators import user_has_capability, user_has_role_permission
+from rolCRUDApp.decorators import user_has_role_permission
+
+
+PERMISOS_MOVILES = frozenset({
+    'movil.tubo', 'movil.social', 'movil.subir_evidencias', 'movil.validar_evidencias',
+    'movil.adjuntar_global',
+})
 
 
 def _mismo_origen(request, valor):
@@ -68,19 +74,6 @@ def api_permission_required(code):
         def wrapped(request, *args, **kwargs):
             if not user_has_role_permission(request.user, code):
                 return JsonResponse({'ok': False, 'error': 'permission_denied'}, status=403)
-            return view_func(request, *args, **kwargs)
-
-        return wrapped
-
-    return decorator
-
-
-def api_capability_required(capability):
-    def decorator(view_func):
-        @wraps(view_func)
-        def wrapped(request, *args, **kwargs):
-            if not user_has_capability(request.user, capability):
-                return JsonResponse({'ok': False, 'error': 'capability_required'}, status=403)
             return view_func(request, *args, **kwargs)
 
         return wrapped

@@ -7,7 +7,6 @@ from django.conf import settings
 from evidenciasApp.models import Evidencia
 from loginApp.security import es_vision_global
 from rolCRUDApp.decorators import user_has_role_permission
-from rolCRUDApp.models import UserRole
 
 
 class CasosSocialesService:
@@ -87,9 +86,7 @@ def puede_editar_etapa(usuario, etapa):
     return (
         etapa.registrado_por_id == usuario.pk
         or es_vision_global(usuario)
-        or UserRole.objects.filter(
-            user=usuario, rol__estado=True, rol__nombre__in=('Delegado', 'Coordinador'),
-        ).exists()
+        or user_has_role_permission(usuario, 'social.editar_etapas_ajenas')
     )
 
 

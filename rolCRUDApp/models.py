@@ -5,6 +5,13 @@ from sgr_project.validators import validar_texto_coherente
 
 
 class rol(models.Model):
+    class FuncionInstitucional(models.TextChoices):
+        DELEGADO = 'delegado', 'Delegado de la delegación'
+        SALIDA_DELEGADO = 'salida_delegado', 'Rol al dejar el cargo de delegado'
+
+    funcion_institucional = models.CharField(
+        max_length=20, choices=FuncionInstitucional.choices, blank=True, null=True, unique=True,
+    )
     nombre = models.CharField(max_length=100, validators=[validar_texto_coherente])
     descripcion = models.TextField()
     tipo_rol = models.CharField(max_length=50, default='user')
@@ -50,6 +57,8 @@ class permiso(models.Model):
 
     @property
     def etiqueta(self):
+        if self.modulo in ('movil', 'acceso') or self.codigo == 'social.editar_etapas_ajenas':
+            return self.nombre
         return {
             'view': 'Ver',
             'create': 'Crear',

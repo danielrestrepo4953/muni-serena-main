@@ -4,8 +4,9 @@ from decimal import Decimal
 from django import forms
 from django.forms.models import ModelChoiceIterator
 from configurarMetasApp.models import ItemMeta
+from rolCRUDApp.decorators import user_has_capability
 from rolCRUDApp.models import TipoRol, permiso, rol
-from rolCRUDApp.permisos import permisos_asignables
+from rolCRUDApp.permisos import CAPACIDADES_WEB, permisos_asignables
 from sgr_project.forms import SgrModelForm
 
 
@@ -54,7 +55,37 @@ class RolForm(SgrModelForm):
         self.fields['items'].queryset = ItemMeta.objects.filter(estado=True).select_related('periodo')
         self.fields['tipo_rol'].choices = [
             (tipo.codigo, tipo.nombre) for tipo in TipoRol.objects.filter(activo=True)
+            if tipo.codigo != 'admin' or (user and user.is_superuser)
         ]
+
+        self.fields['funcion_institucional'].disabled = not (user and user.is_superuser)
+        for capacidad in CAPACIDADES_WEB:
+            self.fields[capacidad].disabled = not (user and user_has_capability(user, capacidad))
+
+    def _save_m2m(self):
+        seleccionados = self.cleaned_data['permisos']
+        no_editables = self.instance.permisos.exclude(
+            pk__in=self.fields['permisos'].queryset.values('pk'),
+        )
+        self.cleaned_data['permisos'] = seleccionados | no_editables
+        try:
+            super()._save_m2m()
+        finally:
+            self.cleaned_data['permisos'] = seleccionados
+        self.instance.asignaciones_permisos.filter(
+            permiso__in=seleccionados, activo=False,
+        ).update(activo=True)
+
+    def clean_funcion_institucional(self):
+        funcion = self.cleaned_data['funcion_institucional'] or None
+        if self.instance.funcion_institucional == rol.FuncionInstitucional.DELEGADO and funcion != self.instance.funcion_institucional:
+            from gestion_institucional.models import Delegacion
+
+            if Delegacion.objects.filter(
+                delegado_id__in=self.instance.asignaciones_usuarios.values('user_id'),
+            ).exists():
+                raise forms.ValidationError('Retira primero a los delegados que utilizan este rol.')
+        return funcion
 
     def clean_items(self):
         items = self.cleaned_data.get('items')
@@ -82,8 +113,9 @@ class RolForm(SgrModelForm):
 
     class Meta:
         model = rol
-        fields = ['nombre', 'descripcion', 'tipo_rol', 'ambito_acceso', 'permisos', 'items', 'valida_evidencias', 'abrir_periodos', 'consultar_auditoria', 'estado']
+        fields = ['nombre', 'descripcion', 'tipo_rol', 'ambito_acceso', 'funcion_institucional', 'permisos', 'items', 'valida_evidencias', 'abrir_periodos', 'consultar_auditoria', 'reasigna_compromisos', 'estado']
         widgets = {
+            'funcion_institucional': forms.Select(attrs={'class': 'form-select'}),
             'nombre': forms.TextInput(attrs={'class': 'form-control'}),
             'descripcion': forms.Textarea(attrs={'class': 'form-control'}),
             'ambito_acceso': forms.Select(attrs={'class': 'form-select'}),

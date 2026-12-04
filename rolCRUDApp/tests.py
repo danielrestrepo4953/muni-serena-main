@@ -65,6 +65,12 @@ class PermisoTests(TestCase):
         for accion in ('view', 'create', 'edit', 'delete'):
             self.assertTrue(user_has_role_permission(self.user, f'agenda.{accion}'))
 
+    def test_permiso_desactivado_no_se_hereda_desde_manage(self):
+        self.rol.permisos.add(*_permisos(['agenda.manage']))
+        permiso.objects.filter(codigo='agenda.delete').update(activo=False)
+        self.assertFalse(user_has_role_permission(self.user, 'agenda.delete'))
+        self.assertNotIn('agenda.delete', permisos_de_usuario(self.user))
+
     def test_superusuario_pasa_siempre(self):
         root = User.objects.create_superuser(
             username='root', email='root@example.org', password='Municipal@2026Segura',
@@ -147,7 +153,7 @@ class CoherenciaModulosRolesTests(TestCase):
 
     def test_no_hay_permisos_de_modulos_desconocidos(self):
         modulos = {codigo.split('.', 1)[0] for codigo in permiso.objects.values_list('codigo', flat=True)}
-        self.assertEqual(modulos - set(MODULO_CLAVES), set())
+        self.assertEqual(modulos - set(MODULO_CLAVES) - {'movil', 'acceso'}, set())
 
     def test_roles_base_cubren_todos_los_modulos(self):
         call_command('crear_roles_base')
@@ -168,3 +174,62 @@ class CoherenciaModulosRolesTests(TestCase):
                 asignados = permisos_de_rol(rol.objects.get(nombre=nombre))
                 self.assertNotIn('usuarios.delete', asignados)
                 self.assertNotIn('roles.create', asignados)
+
+
+class CatalogoPorCanalTests(TestCase):
+    def test_solo_superusuario_puede_conceder_vision_global(self):
+        from .permisos import permisos_asignables
+
+        usuario = User.objects.create_user(username='admin-delegado-permisos')
+        rol_admin = rol.objects.create(nombre='Administración configurable')
+        UserRole.objects.create(user=usuario, rol=rol_admin)
+        permiso_global = permiso.objects.get(codigo='acceso.vision_global')
+        rol_admin.permisos.add(permiso_global, *_permisos(['roles.manage', 'agenda.manage']))
+
+        self.assertTrue(user_has_role_permission(usuario, 'acceso.vision_global'))
+        concedibles = permisos_asignables(usuario)
+        self.assertFalse(concedibles.filter(pk=permiso_global.pk).exists())
+        self.assertFalse(concedibles.filter(codigo__in=['roles.edit', 'agenda.manage']).exists())
+        self.assertTrue(concedibles.filter(codigo='agenda.view').exists())
+
+    def test_migracion_conserva_validacion_movil_segun_permiso_y_capacidad(self):
+        from types import SimpleNamespace
+
+        from django.apps import apps
+
+        migracion = importlib.import_module('rolCRUDApp.migrations.0023_permisos_moviles')
+        verificador = rol.objects.create(nombre='Revisor anterior', valida_evidencias=True)
+        editor = rol.objects.create(nombre='Editor anterior')
+        editar = permiso.objects.get(codigo='evidencias.edit')
+        verificador.permisos.add(editar)
+        editor.permisos.add(editar)
+
+        migracion.migrar_permisos(apps, SimpleNamespace(connection=connection))
+
+        self.assertTrue(verificador.permisos.filter(codigo='movil.validar_evidencias').exists())
+        self.assertFalse(editor.permisos.filter(codigo='movil.validar_evidencias').exists())
+
+    def test_editor_permite_guardar_y_revocar_un_permiso_movil(self):
+        from .forms import RolForm
+
+        administrador = User.objects.create_superuser(username='super-editor')
+        rol_editable = rol.objects.create(nombre='Terreno', descripcion='Trabajo en terreno')
+        movil = permiso.objects.get(codigo='movil.tubo')
+        datos = {
+            'nombre': rol_editable.nombre,
+            'descripcion': rol_editable.descripcion,
+            'tipo_rol': 'user',
+            'ambito_acceso': 'local',
+            'estado': 'on',
+            'permisos': [str(movil.pk)],
+        }
+        form = RolForm(datos, instance=rol_editable, user=administrador)
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+        self.assertTrue(rol_editable.permisos.filter(pk=movil.pk).exists())
+
+        datos['permisos'] = []
+        form = RolForm(datos, instance=rol_editable, user=administrador)
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+        self.assertFalse(rol_editable.permisos.filter(pk=movil.pk).exists())

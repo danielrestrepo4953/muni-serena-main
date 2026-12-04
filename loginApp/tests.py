@@ -1092,6 +1092,7 @@ class CumplimientoTests(TestCase):
         perfil.save(update_fields=['correo_verificado', 'delegacion'])
         perfil.delegaciones_autorizadas.add(centro)
         administrador = rol.objects.create(nombre='Administrador', tipo_rol='admin')
+        administrador.permisos.add(permiso.objects.get(codigo='acceso.vision_global'))
         UserRole.objects.create(user=admin, rol=administrador)
         self.client.force_login(admin)
         perfil_url = reverse('perfil')

@@ -23,7 +23,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from agenda_colectiva.models import Compromiso
-from agenda_colectiva.services import compromisos_para_adjuntar, filtrar_revision_vigente, puede_gestionar_adjuntos_en_peticion
+from agenda_colectiva.services import filtrar_revision_vigente
 from atencion_social.models import CasoSocial
 from auditoriaApp.services import registrar_evento
 from evidenciasApp.forms import EvidenciaUploadForm
@@ -47,8 +47,11 @@ from loginApp.security import (
 from loginApp.tokens import token_generator
 from rolCRUDApp.models import UserRole
 from sgr_project.utils import nombre_de_usuario
+from rolCRUDApp.decorators import user_has_role_permission
+from rolCRUDApp.permisos import permisos_de_usuario
+
 from .decorators import (
-    api_capability_required,
+    PERMISOS_MOVILES,
     api_json_required,
     api_login_required,
     api_permission_required,
@@ -151,6 +154,8 @@ def _enmascarar_correo(correo):
 @api_login_required
 def api_me(request):
     user = request.user
+    permisos = permisos_de_usuario(user)
+    permisos_moviles = PERMISOS_MOVILES if permisos is None else permisos & PERMISOS_MOVILES
     grupos = list(user.groups.order_by('name').values('id', 'name'))
     roles_aplicacion = list(
         UserRole.objects.filter(user=user, rol__estado=True)
@@ -160,6 +165,7 @@ def api_me(request):
     email = _enmascarar_correo(user.email) if getattr(settings, 'API_MASK_PII', False) else user.email
     return JsonResponse({
         'ok': True,
+        'mobile_permissions': sorted(permisos_moviles),
         'user': {
             'id': user.pk,
             'username': user.get_username(),
@@ -241,7 +247,7 @@ def _serializar_caso_social(caso, incluir_atenciones=False):
 
 
 @api_login_required
-@api_permission_required('social.view')
+@api_permission_required('movil.social')
 def api_social_cases(request):
     casos = aplicar_filtro_delegacion(
         request,
@@ -270,7 +276,7 @@ def api_social_cases(request):
 
 
 @api_login_required
-@api_permission_required('social.view')
+@api_permission_required('movil.social')
 def api_social_case_detail(request, caso_id):
     caso = aplicar_filtro_delegacion(
         request,
@@ -412,7 +418,7 @@ def api_csrf(request):
 
 
 @api_login_required
-@api_permission_required('agenda.view')
+@api_permission_required('movil.tubo')
 def api_tubo(request):
     queryset = (
         Compromiso.objects
@@ -472,7 +478,7 @@ def api_tubo(request):
 
 
 @api_login_required
-@api_permission_required('evidencias.create')
+@api_permission_required('movil.subir_evidencias')
 @require_POST
 @transaction.atomic
 def api_subir_evidencia(request):
@@ -482,14 +488,19 @@ def api_subir_evidencia(request):
 
     delegacion = delegacion_filtro(request)
     form = EvidenciaUploadForm(data, request.FILES, delegacion=delegacion)
-    form.fields['compromiso'].queryset = compromisos_para_adjuntar(request)
+    compromisos = aplicar_filtro_delegacion(
+        request, filtrar_revision_vigente(Compromiso.objects.all()), 'territorio',
+    )
+    if not user_has_role_permission(request.user, 'movil.adjuntar_global'):
+        compromisos = compromisos.filter(responsable=request.user)
+    form.fields['compromiso'].queryset = compromisos
     if not form.is_valid():
         return JsonResponse({'ok': False, 'errors': form.errors}, status=400)
 
     compromiso = form.cleaned_data['compromiso']
     if compromiso is not None:
-        compromiso = Compromiso.objects.select_for_update().filter(pk=compromiso.pk).first()
-        if compromiso is None or not puede_gestionar_adjuntos_en_peticion(request, compromiso):
+        compromiso = compromisos.select_for_update().filter(pk=compromiso.pk).first()
+        if compromiso is None or not compromiso.editable:
             return JsonResponse({'ok': False, 'error': 'compromiso_bloqueado'}, status=403)
         delegacion = compromiso.territorio
 
@@ -520,8 +531,7 @@ def api_subir_evidencia(request):
 
 
 @api_login_required
-@api_capability_required('valida_evidencias')
-@api_permission_required('evidencias.edit')
+@api_permission_required('movil.validar_evidencias')
 @require_POST
 def api_validar_evidencia(request, evidencia_id):
     evidencia = aplicar_filtro_delegacion(

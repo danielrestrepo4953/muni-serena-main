@@ -25,6 +25,6 @@ def validar_delegados_legacy(delegacion, cuenta_id):
     validar_titular(delegacion, cuenta_id)
     if delegacion and delegacion.delegado_id is None and UserRole.objects.filter(
         user__is_active=True, user__security_profile__delegacion=delegacion,
-        rol__estado=True, rol__nombre__iexact='Delegado',
+        rol__estado=True, rol__funcion_institucional='delegado',
     ).exclude(user_id=cuenta_id).exists():
         raise ValidationError('Hay otra cuenta con rol Delegado en esta delegación. Revisa el nombramiento oficial.')

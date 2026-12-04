@@ -19,6 +19,7 @@ from ficha_desempeno.models import Funcionario
 from gestion_institucional.models import Delegacion
 from loginApp.models import SecurityProfile
 from loginApp.security import aplicar_filtro_delegacion, delegacion_activa_de, delegacion_filtro
+from rolCRUDApp.decorators import user_has_role_permission
 from rolCRUDApp.context_processors import navigation_modules
 from rolCRUDApp.models import rol
 from sgr_project.clima import obtener_clima
@@ -120,8 +121,12 @@ def _delegaciones_visibles(request):
     return qs
 
 
-def _metricas(entradas):
-    return [{'etiqueta': etiqueta, 'valor': valor, 'icono': icono} for etiqueta, valor, icono in entradas]
+def _metricas(request, entradas):
+    return [
+        {'etiqueta': etiqueta, 'valor': valor, 'icono': icono}
+        for permiso, etiqueta, valor, icono in entradas
+        if user_has_role_permission(request.user, permiso)
+    ]
 
 
 def _tarea(titulo, detalle, url, icono, cantidad, url_query=''):
@@ -169,12 +174,12 @@ def _panel_direccion(request):
     pendientes_validar = evidencias.filter(estado=Evidencia.ESTADO_PENDIENTE).count()
     sin_atencion = casos.annotate(n=Count('atenciones')).filter(n=0).count()
 
-    metricas = _metricas([
-        ('Delegaciones activas', _delegaciones_visibles(request).count(), 'bi-geo-alt'),
-        ('Casos sociales', casos.count(), 'bi-people'),
-        ('Compromisos', total, 'bi-kanban'),
-        ('Cumplimiento comunal', _porcentaje(realizados, total), 'bi-graph-up-arrow'),
-        ('Evidencias por validar', pendientes_validar, 'bi-image'),
+    metricas = _metricas(request, [
+        ('delegaciones.view', 'Delegaciones activas', _delegaciones_visibles(request).count(), 'bi-geo-alt'),
+        ('social.view', 'Casos sociales', casos.count(), 'bi-people'),
+        ('agenda.view', 'Compromisos', total, 'bi-kanban'),
+        ('agenda.view', 'Cumplimiento comunal', _porcentaje(realizados, total), 'bi-graph-up-arrow'),
+        ('evidencias.view', 'Evidencias por validar', pendientes_validar, 'bi-image'),
     ])
     tareas = [
         _tarea('Evidencias pendientes de validación', 'Revisa y valida los respaldos cargados.', 'dashboard_evidencias', 'bi-image', pendientes_validar),
@@ -188,17 +193,19 @@ def _panel_administrador(request):
     from django.contrib.auth import get_user_model
 
     User = get_user_model()
-    usuarios = User.objects.filter(is_superuser=False)
-    sin_verificar = SecurityProfile.objects.filter(correo_verificado=False).count()
+    usuarios = aplicar_filtro_delegacion(
+        request, User.objects.filter(is_superuser=False), 'security_profile__delegacion',
+    )
+    sin_verificar = SecurityProfile.objects.filter(user__in=usuarios, correo_verificado=False).count()
     sin_rol = usuarios.filter(asignaciones_roles__isnull=True).count()
     pendientes_validar = _evidencias(request).filter(estado=Evidencia.ESTADO_PENDIENTE).count()
 
-    metricas = _metricas([
-        ('Usuarios', usuarios.count(), 'bi-person-badge'),
-        ('Roles activos', rol.objects.filter(estado=True).count(), 'bi-shield-lock'),
-        ('Delegaciones activas', _delegaciones_visibles(request).count(), 'bi-geo-alt'),
-        ('Cuentas por verificar', sin_verificar, 'bi-envelope-exclamation'),
-        ('Evidencias por validar', pendientes_validar, 'bi-image'),
+    metricas = _metricas(request, [
+        ('usuarios.view', 'Usuarios', usuarios.count(), 'bi-person-badge'),
+        ('roles.view', 'Roles activos', rol.objects.filter(estado=True).count(), 'bi-shield-lock'),
+        ('delegaciones.view', 'Delegaciones activas', _delegaciones_visibles(request).count(), 'bi-geo-alt'),
+        ('usuarios.view', 'Cuentas por verificar', sin_verificar, 'bi-envelope-exclamation'),
+        ('evidencias.view', 'Evidencias por validar', pendientes_validar, 'bi-image'),
     ])
     tareas = [
         _tarea('Cuentas sin verificar correo', 'Completa la verificación de esas cuentas.', 'usuarios_lista', 'bi-envelope-exclamation', sin_verificar),
@@ -219,11 +226,11 @@ def _panel_delegado(request):
     sin_atencion = casos.annotate(n=Count('atenciones')).filter(n=0).count()
     pendientes_validar = _evidencias(request).filter(estado=Evidencia.ESTADO_PENDIENTE).count()
 
-    metricas = _metricas([
-        ('Casos sociales', casos.count(), 'bi-people'),
-        ('Vecinos', aplicar_filtro_delegacion(request, Vecino.objects.all(), 'territorio').count(), 'bi-person-lines-fill'),
-        ('Juntas vecinales', aplicar_filtro_delegacion(request, JuntaVecinal.objects.all(), 'territorio').count(), 'bi-diagram-3'),
-        ('Funcionarios', aplicar_filtro_delegacion(request, Funcionario.objects.all(), 'delegacion').count(), 'bi-people-fill'),
+    metricas = _metricas(request, [
+        ('social.view', 'Casos sociales', casos.count(), 'bi-people'),
+        ('vecinos.view', 'Vecinos', aplicar_filtro_delegacion(request, Vecino.objects.all(), 'territorio').count(), 'bi-person-lines-fill'),
+        ('juntas.view', 'Juntas vecinales', aplicar_filtro_delegacion(request, JuntaVecinal.objects.all(), 'territorio').count(), 'bi-diagram-3'),
+        ('desempeno.view', 'Funcionarios', aplicar_filtro_delegacion(request, Funcionario.objects.all(), 'delegacion').count(), 'bi-people-fill'),
     ])
     tareas = [
         _tarea(f'Compromisos por vencer (≤ {DIAS_PROXIMO_VENCIMIENTO} días)', 'Gestiona los compromisos de tu territorio.', 'tubo_tablero', 'bi-kanban', por_vencer, '?vence=proximos'),
@@ -247,11 +254,11 @@ def _panel_funcionario(request):
     if ficha is not None:
         cumplimiento = f"{_calcular_desempeno_comun(ficha)['cumplimiento']}%"
 
-    metricas = _metricas([
-        ('Actividades registradas', aplicar_filtro_delegacion(request, ActividadApp.objects.all(), 'funcionario__delegacion').count(), 'bi-list-check'),
-        ('Casos sociales', casos.count(), 'bi-people'),
-        ('Mis compromisos pendientes', mis_compromisos.count(), 'bi-kanban'),
-        ('Mi cumplimiento', cumplimiento, 'bi-graph-up-arrow'),
+    metricas = _metricas(request, [
+        ('actividades.view', 'Actividades registradas', aplicar_filtro_delegacion(request, ActividadApp.objects.all(), 'funcionario__delegacion').count(), 'bi-list-check'),
+        ('social.view', 'Casos sociales', casos.count(), 'bi-people'),
+        ('agenda.view', 'Mis compromisos pendientes', mis_compromisos.count(), 'bi-kanban'),
+        ('desempeno.view', 'Mi cumplimiento', cumplimiento, 'bi-graph-up-arrow'),
     ])
     tareas = [
         _tarea('Mis compromisos pendientes', 'Avanza los compromisos que tienes asignados.', 'tubo_tablero', 'bi-kanban', mis_compromisos.count()),
@@ -268,17 +275,26 @@ def _panel_verificador(request):
     correccion = evidencias.filter(estado=Evidencia.ESTADO_CORRECCION).count()
     rechazadas = evidencias.filter(estado=Evidencia.ESTADO_RECHAZADA).count()
 
-    metricas = _metricas([
-        ('Evidencias por validar', pendientes, 'bi-hourglass-split'),
-        ('Aceptadas', aceptadas, 'bi-patch-check'),
-        ('Con corrección solicitada', correccion, 'bi-wrench-adjustable'),
-        ('Rechazadas', rechazadas, 'bi-x-octagon'),
+    metricas = _metricas(request, [
+        ('evidencias.view', 'Evidencias por validar', pendientes, 'bi-hourglass-split'),
+        ('evidencias.view', 'Aceptadas', aceptadas, 'bi-patch-check'),
+        ('evidencias.view', 'Con corrección solicitada', correccion, 'bi-wrench-adjustable'),
+        ('evidencias.view', 'Rechazadas', rechazadas, 'bi-x-octagon'),
     ])
     tareas = [
         _tarea('Evidencias por validar', 'Revisa la cola de respaldos pendientes.', 'dashboard_evidencias', 'bi-image', pendientes),
         _tarea('Evidencias con corrección solicitada', 'Verifica que se hayan subsanado.', 'dashboard_evidencias', 'bi-wrench-adjustable', correccion),
     ]
     return metricas, tareas
+
+
+PERMISOS_TAREAS = {
+    'dashboard_evidencias': 'evidencias.view',
+    'tubo_tablero': 'agenda.view',
+    'lista_casos': 'social.view',
+    'usuarios_lista': 'usuarios.view',
+    'actividades_app_lista': 'actividades.view',
+}
 
 
 PANELES = {
@@ -293,7 +309,7 @@ PANELES = {
 def _accesos(nav_modules):
     accesos = []
     for clave, etiqueta, url, icono in ACCESOS:
-        if nav_modules and clave not in nav_modules:
+        if clave not in nav_modules:
             continue
         try:
             href = reverse(url)
@@ -307,6 +323,10 @@ def construir_contexto(request):
     perfil = perfil_de(request.user)
     metricas, tareas = PANELES[perfil](request)
     nav_modules = navigation_modules(request).get('nav_modules', set())
+    tareas = [
+        tarea for tarea in tareas
+        if user_has_role_permission(request.user, PERMISOS_TAREAS[tarea['url']])
+    ]
     delegacion = delegacion_activa_de(request) or delegacion_filtro(request)
     clima = None
     if delegacion is not None:

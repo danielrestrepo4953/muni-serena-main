@@ -27,7 +27,7 @@ def delegados_disponibles():
         User.objects.filter(
             is_active=True,
             asignaciones_roles__rol__estado=True,
-            asignaciones_roles__rol__nombre=ROL_DELEGADO,
+            asignaciones_roles__rol__funcion_institucional=rol.FuncionInstitucional.DELEGADO,
         )
         .distinct()
         .order_by('first_name', 'last_name', 'username')
@@ -59,7 +59,7 @@ class DelegacionForm(SgrModelForm):
         super().__init__(*args, **kwargs)
         self.actor = actor
         ocupados = Delegacion.objects.exclude(pk=self.instance.pk).filter(delegado_id=OuterRef('pk'))
-        roles = UserRole.objects.filter(user_id=OuterRef('pk'), rol__estado=True, rol__nombre__iexact=ROL_DELEGADO)
+        roles = UserRole.objects.filter(user_id=OuterRef('pk'), rol__estado=True, rol__funcion_institucional=rol.FuncionInstitucional.DELEGADO)
         self.fields['delegado'].queryset = User.objects.filter(
             is_active=True, is_superuser=False,
         ).exclude(Exists(ocupados)).annotate(tiene_rol_delegado=Exists(roles)).order_by('first_name', 'last_name', 'username')
@@ -67,7 +67,7 @@ class DelegacionForm(SgrModelForm):
     def rol_para_nombrar(self, delegado):
         if delegado and not delegados_disponibles().filter(pk=delegado.pk).exists():
             posibles = roles_asignables(self.actor) if self.actor is not None else rol.objects.none()
-            destino = posibles.filter(nombre__iexact=ROL_DELEGADO).order_by('pk').first()
+            destino = posibles.filter(funcion_institucional=rol.FuncionInstitucional.DELEGADO).order_by('pk').first()
             if destino is None:
                 raise forms.ValidationError('Tu cuenta no puede otorgar el rol Delegado o el rol no está activo.')
             if self.cleaned_data.get('confirmar_delegado') != delegado.pk:
@@ -137,7 +137,7 @@ class DelegacionForm(SgrModelForm):
                 UserRole.objects.filter(user=delegado).exclude(rol=nuevo_rol).delete()
                 UserRole.objects.get_or_create(user=delegado, rol=nuevo_rol, defaults={'asignado_por': self.actor})
             if delegado_anterior:
-                rol_funcionario = rol.objects.filter(nombre__iexact='Funcionario', estado=True).order_by('pk').first()
+                rol_funcionario = rol.objects.filter(funcion_institucional=rol.FuncionInstitucional.SALIDA_DELEGADO, estado=True).order_by('pk').first()
                 if rol_funcionario is None:
                     raise forms.ValidationError('Debe existir un rol Funcionario activo para retirar al delegado.')
                 UserRole.objects.filter(user_id=delegado_anterior).exclude(rol=rol_funcionario).delete()

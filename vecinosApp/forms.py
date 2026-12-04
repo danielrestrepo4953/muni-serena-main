@@ -6,7 +6,8 @@ from django.db import models
 from django.db import transaction
 
 from gestion_institucional.models import Delegacion
-from rolCRUDApp.models import UserRole
+from loginApp.security import es_vision_global
+from rolCRUDApp.decorators import user_has_role_permission
 from sgr_project.forms import SgrModelForm
 from .models import JuntaVecinal, MiembroDirectiva, Vecino, vecino_tiene_cargo_directiva
 
@@ -14,12 +15,7 @@ from .models import JuntaVecinal, MiembroDirectiva, Vecino, vecino_tiene_cargo_d
 def puede_seleccionar_delegacion(user):
     if not getattr(user, 'is_authenticated', False) or user.is_superuser:
         return True
-    return UserRole.objects.filter(
-        user=user,
-        rol__estado=True,
-    ).filter(
-        models.Q(rol__tipo_rol='admin') | models.Q(rol__nombre='Coordinador'),
-    ).exists()
+    return es_vision_global(user) or user_has_role_permission(user, 'acceso.elegir_delegacion_vecinos')
 
 
 class VecinoDelegacionSelect(forms.Select):

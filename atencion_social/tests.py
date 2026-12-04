@@ -121,7 +121,7 @@ class CasosAislamientoDelegacionTests(TestCase):
         profile.delegacion = self.delegacion_a
         profile.save(update_fields=['correo_verificado', 'delegacion'])
         cargo = rol.objects.create(nombre='Social A', descripcion='Casos A')
-        cargo.permisos.add(*permiso.objects.filter(codigo='social.view'))
+        cargo.permisos.add(*permiso.objects.filter(codigo__in=['social.view', 'movil.social']))
         UserRole.objects.create(user=self.user, rol=cargo)
         self.client.force_login(self.user)
 
@@ -575,7 +575,8 @@ class GestionSocialConTuboYEvidenciaTests(TestCase):
         asignacion = UserRole.objects.create(user=otro, rol=rol_gestor)
         self.client.force_login(otro)
         self.assertEqual(self.client.get(url).status_code, 403)
-        supervisor, _ = rol.objects.get_or_create(nombre='Coordinador')
+        supervisor, _ = rol.objects.get_or_create(nombre='Rol de supervisión social')
+        supervisor.permisos.add(permiso.objects.get(codigo='social.editar_etapas_ajenas'))
         asignacion.rol = supervisor
         asignacion.save(update_fields=['rol'])
         supervisor.permisos.remove(*permiso.objects.filter(codigo__in=['social.edit', 'social.manage']))

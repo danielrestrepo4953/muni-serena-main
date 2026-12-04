@@ -86,9 +86,9 @@ def es_vision_global(user):
         return False
     if user.is_superuser:
         return True
-    from rolCRUDApp.models import UserRole
+    from rolCRUDApp.permisos import asignaciones_vision_global
 
-    return UserRole.objects.filter(user=user, rol__estado=True, rol__tipo_rol='admin').exists()
+    return asignaciones_vision_global(user.pk).exists()
 
 
 def delegaciones_para_sesion(user):

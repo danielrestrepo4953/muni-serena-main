@@ -126,7 +126,7 @@ class CuentaForm(SgrForm):
                 'Asigna una delegación a la cuenta. Solo el Alcalde puede quedar sin delegación.',
             )
         delegacion = datos.get('delegacion')
-        if delegacion and rol_elegido and rol_elegido.nombre.casefold() == 'delegado' and datos.get('is_active', True):
+        if delegacion and rol_elegido and rol_elegido.funcion_institucional == 'delegado' and datos.get('is_active', True):
             try:
                 validar_delegados_legacy(delegacion, self.instance.pk if self.instance else None)
             except ValidationError as error:
@@ -143,7 +143,7 @@ class CuentaForm(SgrForm):
         delegaciones = {d.pk: d for d in Delegacion.objects.select_for_update().order_by('pk')}
         destino = data.get('delegacion')
         destino = delegaciones[destino.pk] if destino else None
-        es_delegado = data['roles'].nombre.casefold() == 'delegado' and data.get('is_active', True)
+        es_delegado = data['roles'].funcion_institucional == 'delegado' and data.get('is_active', True)
         if es_delegado:
             validar_delegados_legacy(destino, user.pk)
         perfil_previo = getattr(user, 'security_profile', None) if user.pk else None

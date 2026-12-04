@@ -1,5 +1,5 @@
 from .models import UserRole
-from .permisos import MODULO_CLAVES
+from .permisos import MODULO_CLAVES, permisos_de_usuario
 
 MODULES = set(MODULO_CLAVES)
 
@@ -37,20 +37,11 @@ def navigation_modules(request):
             'security_email_verified': True,
         }
 
-    permission_codes = UserRole.objects.filter(
-        user=user,
-        rol__estado=True,
-        rol__asignaciones_permisos__activo=True,
-        rol__asignaciones_permisos__permiso__activo=True,
-    ).values_list('rol__asignaciones_permisos__permiso__codigo', flat=True).distinct()
-
     nav_actions = {}
-    for code in permission_codes:
+    for code in permisos_de_usuario(user):
         resource, action = code.rsplit('.', 1)
         actions = nav_actions.setdefault(resource, set())
         actions.add(action)
-        if action == 'manage':
-            actions.update({'view', 'create', 'edit', 'delete'})
 
     nav_caps = set()
     for capacidad in CAPACIDADES:

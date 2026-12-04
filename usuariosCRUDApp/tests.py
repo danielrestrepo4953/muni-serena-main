@@ -71,7 +71,7 @@ class CuentaFormDelegacionTests(TestCase):
         self.assertIn(delegacion, profile.delegaciones_autorizadas.all())
 
     def test_registra_titular_y_rechaza_un_segundo_delegado(self):
-        cargo = rol.objects.create(nombre='Delegado', descripcion='Delegado territorial')
+        cargo = rol.objects.create(nombre='Delegado', funcion_institucional='delegado', descripcion='Delegado territorial')
         delegacion = Delegacion.objects.create(nombre='Delegación titular', direccion='Calle Norte 7')
         datos = {
             'email': 'titular@example.org', 'first_name': 'Ana', 'last_name': 'Rojas',

@@ -33,7 +33,7 @@
 			name="{{ form.ambito_acceso.html_name }}"
 			value="{{ form.ambito_acceso.value|default_if_none:'' }}"
 		>
-		<div class="form-text">La selección del ámbito se agregará cuando esté disponible su configuración.</div>
+		<div class="form-text">El alcance efectivo se concede en los permisos de alcance territorial.</div>
 	</div>
 
 	<div class="col-12 col-lg-6">
@@ -42,6 +42,14 @@
 			<label class="form-check-label" for="{{ form.estado.id_for_label }}">Rol activo</label>
 		</div>
 	</div>
+
+	{% if not form.funcion_institucional.field.disabled %}
+	<div class="col-12 col-lg-6">
+		{{ form.funcion_institucional.label_tag }}
+		{{ form.funcion_institucional }}
+		{{ form.funcion_institucional.errors }}
+	</div>
+	{% endif %}
 
 	<div class="col-12">
 		<label for="{{ form.items.id_for_label }}" class="form-label">Ítems de meta asignados</label>
@@ -55,7 +63,7 @@
 			<div class="accordion-item">
 				<h2 class="accordion-header">
 					<button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#permisosPanel" aria-expanded="false" aria-controls="permisosPanel">
-						Permisos del rol
+						Permisos web del rol
 						<span class="badge text-bg-secondary ms-2"><span id="permisosContador">0</span> seleccionados</span>
 					</button>
 				</h2>
@@ -68,9 +76,9 @@
 								<span class="bj-count" data-bj-count></span>
 							</div>
 							<div class="bj-modules">
-								{% for grupo in permisos_agrupados %}
+								{% for grupo in permisos_agrupados %}{% if grupo.modulo != "movil" %}
 								<section class="bj-module" data-bj-item data-bj-search="{{ grupo.modulo }} {% for p in grupo.items %}{{ p.codigo }} {{ p.nombre }} {% endfor %}">
-									<h6>{{ grupo.modulo|capfirst }}</h6>
+									<h6>{{ grupo.etiqueta|capfirst }}</h6>
 									<ul class="bj-list">
 										{% for p in grupo.items %}
 										<li class="bj-item">
@@ -79,7 +87,7 @@
 										</li>
 										{% endfor %}
 									</ul>
-								</section>
+								</section>{% endif %}
 								{% empty %}
 								<p class="text-muted mb-0" role="status">No hay permisos activos disponibles para asignar.</p>
 								{% endfor %}
@@ -94,7 +102,24 @@
 
 	<div class="col-12">
 		<fieldset class="border rounded p-3">
-			<legend class="float-none w-auto px-2 fs-6 mb-0">Capacidades del rol</legend>
+			<legend class="float-none w-auto px-2 fs-6">Permisos de la app móvil</legend>
+			{% for grupo in permisos_agrupados %}
+				{% if grupo.modulo == "movil" %}
+					{% for p in grupo.items %}
+						<div class="form-check">
+							<input class="form-check-input" type="checkbox" name="permisos" value="{{ p.pk }}" id="perm-{{ p.pk }}" {% if p.pk in seleccionados %}checked{% endif %}>
+							<label class="form-check-label" for="perm-{{ p.pk }}">{{ p.nombre }}</label>
+						</div>
+					{% endfor %}
+				{% endif %}
+			{% endfor %}
+			{% for error in form.permisos.errors %}<div class="text-danger">{{ error }}</div>{% endfor %}
+		</fieldset>
+	</div>
+
+	<div class="col-12">
+		<fieldset class="border rounded p-3">
+			<legend class="float-none w-auto px-2 fs-6 mb-0">Capacidades web del rol</legend>
 			<div class="row g-3">
 				<div class="col-12 col-md-4">
 					<div class="form-check form-switch">
@@ -112,6 +137,12 @@
 					<div class="form-check form-switch">
 						{{ form.consultar_auditoria }}
 						<label class="form-check-label" for="{{ form.consultar_auditoria.id_for_label }}">Puede consultar auditoría</label>
+					</div>
+				</div>
+				<div class="col-12 col-md-4">
+					<div class="form-check form-switch">
+						{{ form.reasigna_compromisos }}
+						<label class="form-check-label" for="{{ form.reasigna_compromisos.id_for_label }}">Puede reasignar compromisos</label>
 					</div>
 				</div>
 			</div>

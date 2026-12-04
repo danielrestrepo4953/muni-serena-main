@@ -13,12 +13,22 @@ from django.contrib.auth.decorators import login_required
 from django.http import FileResponse, Http404
 
 from ActividadesApp.models import EvidenciaActividad
-from agenda_colectiva.services import puede_consultar_adjuntos, puede_gestionar_adjuntos_en_peticion
+from agenda_colectiva.models import Compromiso
+from agenda_colectiva.services import (
+    filtrar_revision_vigente,
+    puede_consultar_adjuntos,
+    puede_gestionar_adjuntos_en_peticion,
+)
 from auditoriaApp.services import registrar_evento
 from correspondenciaApp.models import Carta
 from evidenciasApp.models import Evidencia
 from rolCRUDApp.decorators import user_has_role_permission
-from loginApp.security import delegacion_activa_de, delegacion_de, es_vision_global
+from loginApp.security import (
+    aplicar_filtro_delegacion,
+    delegacion_activa_de,
+    delegacion_de,
+    es_vision_global,
+)
 
 
 def _delegacion_de_evidencia(evidencia):
@@ -46,6 +56,30 @@ def _puede_ver(request, delegacion, propietario_id=None):
     return bool(actual and delegacion and actual.pk == delegacion.pk)
 
 
+def _tubo_movil_visible(request, compromiso):
+    if not user_has_role_permission(request.user, 'movil.tubo'):
+        return False
+    queryset = filtrar_revision_vigente(Compromiso.objects.filter(pk=compromiso.pk))
+    return aplicar_filtro_delegacion(request, queryset, 'territorio').exists()
+
+
+def _permiso_evidencia(request, evidencia):
+    if any(user_has_role_permission(request.user, codigo) for codigo in (
+        'evidencias.view', 'evidencias.edit', 'movil.validar_evidencias',
+    )):
+        return True
+    if evidencia.subido_por_id == request.user.pk and any(
+        user_has_role_permission(request.user, codigo)
+        for codigo in ('evidencias.create', 'movil.subir_evidencias')
+    ):
+        return True
+    return any(
+        user_has_role_permission(request.user, codigo) for codigo in ('social.view', 'movil.social')
+    ) and aplicar_filtro_delegacion(
+        request, evidencia.etapas_sociales.all(), 'caso__delegacion',
+    ).exists()
+
+
 def _buscar_autorizado(request, ruta):
     evidencia = (
         Evidencia.objects.filter(imagen=ruta)
@@ -54,11 +88,13 @@ def _buscar_autorizado(request, ruta):
     )
     if evidencia is not None:
         if evidencia.compromiso_id:
+            if _tubo_movil_visible(request, evidencia.compromiso):
+                return True
             if user_has_role_permission(request.user, 'agenda.view'):
                 return puede_consultar_adjuntos(request, evidencia.compromiso)
             if puede_gestionar_adjuntos_en_peticion(request, evidencia.compromiso):
                 return True
-        return _puede_ver(
+        return _permiso_evidencia(request, evidencia) and _puede_ver(
             request, _delegacion_de_evidencia(evidencia), evidencia.subido_por_id,
         )
 
@@ -72,22 +108,22 @@ def _buscar_autorizado(request, ruta):
     )
     if evidencia_actividad is not None:
         compromiso = evidencia_actividad.actividad.compromiso
-        if compromiso and (puede_consultar_adjuntos(request, compromiso)
+        if compromiso and (_tubo_movil_visible(request, compromiso)
+                           or puede_consultar_adjuntos(request, compromiso)
                            or puede_gestionar_adjuntos_en_peticion(request, compromiso)):
             return True
-        if compromiso and user_has_role_permission(request.user, 'agenda.view') and not any(
-            user_has_role_permission(request.user, permiso) for permiso in ('evidencias.view', 'actividades.view')
-        ):
-            return False
-        return _puede_ver(
-            request,
-            _delegacion_de_evidencia_actividad(evidencia_actividad),
+        puede_ver_actividad = any(
+            user_has_role_permission(request.user, codigo)
+            for codigo in ('evidencias.view', 'actividades.view', 'actividades.edit')
+        )
+        return puede_ver_actividad and _puede_ver(
+            request, _delegacion_de_evidencia_actividad(evidencia_actividad),
             evidencia_actividad.subido_por_id,
         )
 
     carta = Carta.objects.filter(archivo=ruta).select_related('territorio').first()
     if carta is not None:
-        return _puede_ver(request, carta.territorio)
+        return user_has_role_permission(request.user, 'cartas.view') and _puede_ver(request, carta.territorio)
 
     return False
 

@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from evidenciasApp.models import Evidencia
 from gestion_institucional.models import Delegacion
+from rolCRUDApp.models import UserRole, permiso, rol
 
 
 User = get_user_model()
@@ -40,6 +41,11 @@ class MediaDelegacionTests(TestCase):
         self.user_b.security_profile.delegaciones_autorizadas.set([self.delegacion_b])
         self.user_b.security_profile.correo_verificado = True
         self.user_b.security_profile.save()
+
+        lector = rol.objects.create(nombre='Lector de evidencias')
+        lector.permisos.add(permiso.objects.get(codigo='evidencias.view'))
+        UserRole.objects.create(user=self.user_a, rol=lector)
+        UserRole.objects.create(user=self.user_b, rol=lector)
 
         self.ruta = 'evidencias/test_media.txt'
         archivo = Path(self.media.name) / self.ruta

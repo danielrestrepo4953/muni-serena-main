@@ -11,6 +11,7 @@ from django.views.decorators.http import require_POST
 
 from auditoriaApp.services import registrar_evento
 from rolCRUDApp.decorators import role_permission_required
+from rolCRUDApp.permisos import roles_asignables
 from loginApp.models import SecurityProfile
 from loginApp.security import aplicar_filtro_delegacion, enviar_correo_credenciales
 from sgr_project.exportar import exportar_excel
@@ -161,6 +162,16 @@ def crear_cuenta(request):
     })
 
 
+
+def _puede_gestionar_cuenta(actor, cuenta):
+    if actor.is_superuser:
+        return True
+    if cuenta.is_superuser:
+        return False
+    asignables = roles_asignables(actor)
+    return not cuenta.asignaciones_roles.filter(rol__estado=True).exclude(rol__in=asignables).exists()
+
+
 @role_permission_required('usuarios.edit')
 def editar_cuenta(request, user_id):
     cuenta = get_object_or_404(
@@ -172,8 +183,8 @@ def editar_cuenta(request, user_id):
     if cuenta.pk == request.user.pk:
         messages.error(request, 'No puedes editar tu propia cuenta desde aquí. Usa tu perfil.')
         return redirect('cuentas_lista')
-    if cuenta.is_superuser and not request.user.is_superuser:
-        messages.error(request, 'No se puede editar la cuenta de superusuario.')
+    if not _puede_gestionar_cuenta(request.user, cuenta):
+        messages.error(request, 'No puedes editar una cuenta con privilegios fuera de tu alcance.')
         return redirect('cuentas_lista')
     form = CuentaForm(request.POST or None, user=cuenta, actor=request.user)
     if request.method == 'POST' and form.is_valid():
@@ -213,6 +224,9 @@ def eliminar_cuenta(request, user_id):
         return redirect('cuentas_lista')
     if cuenta.is_superuser:
         messages.error(request, 'No se puede eliminar la cuenta de superusuario.')
+        return redirect('cuentas_lista')
+    if not _puede_gestionar_cuenta(request.user, cuenta):
+        messages.error(request, 'No puedes eliminar una cuenta con privilegios fuera de tu alcance.')
         return redirect('cuentas_lista')
     nombre = cuenta.get_username()
     cuenta.delete()

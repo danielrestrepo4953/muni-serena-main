@@ -163,9 +163,9 @@ class CompromisoForm(SgrModelForm):
         )
         if puede_reasignar:
             from django.db.models import Exists, OuterRef, Q
-            from rolCRUDApp.models import UserRole
+            from rolCRUDApp.permisos import asignaciones_vision_global
 
-            globales = UserRole.objects.filter(user_id=OuterRef('pk'), rol__tipo_rol='admin', rol__estado=True)
+            globales = asignaciones_vision_global(OuterRef('pk'))
             self.responsables_candidatos = User.objects.filter(is_active=True).annotate(
                 alcance_global=Exists(globales) | Q(is_superuser=True),
             ).select_related('security_profile').order_by('first_name', 'last_name', 'username')

@@ -3,17 +3,21 @@ from functools import wraps
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 
-from .models import UserRole
+from .models import UserRole, permiso
+from .permisos import permiso_de_administracion
 
 
 def user_has_role_permission(user, permission_code):
     if user.is_superuser:
         return True
 
-    resource, action = permission_code.rsplit('.', 1)
+    if not user.is_authenticated:
+        return False
+
     allowed_codes = [permission_code]
-    if action != 'manage':
-        allowed_codes.append(f'{resource}.manage')
+    administracion = permiso_de_administracion(permission_code)
+    if administracion and permiso.objects.filter(codigo=permission_code, activo=True).exists():
+        allowed_codes.append(administracion)
 
     return UserRole.objects.filter(
         user=user,

@@ -117,9 +117,19 @@ class Command(BaseCommand):
                     'estado': True,
                 },
             )
+            funcion = {'Delegado': 'delegado', 'Funcionario': 'salida_delegado'}.get(nombre)
+            if creado and funcion and not rol.objects.filter(funcion_institucional=funcion).exists():
+                registro.funcion_institucional = funcion
+                registro.save(update_fields=['funcion_institucional'])
             codigos = config['permisos']
             if codigos == TODOS:
-                codigos = list(permiso.objects.values_list('codigo', flat=True))
+                codigos = list(permiso.objects.filter(activo=True).exclude(codigo__startswith='movil.').values_list('codigo', flat=True))
+            if config['tipo_rol'] == 'admin' and 'acceso.vision_global' not in codigos:
+                codigos = [*codigos, 'acceso.vision_global']
+            if nombre == 'Coordinador' and 'acceso.elegir_delegacion_vecinos' not in codigos:
+                codigos = [*codigos, 'acceso.elegir_delegacion_vecinos']
+            if nombre in ('Delegado', 'Coordinador') and 'social.editar_etapas_ajenas' not in codigos:
+                codigos = [*codigos, 'social.editar_etapas_ajenas']
             nuevos = 0
             for codigo in codigos:
                 permiso_obj = permiso.objects.filter(codigo=codigo).first()
