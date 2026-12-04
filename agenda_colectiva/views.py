@@ -33,11 +33,11 @@ from sgr_project.modal import (
 )
 from sgr_project.paginacion import paginar
 from .forms import CompromisoForm, etiqueta_gestion
-from .models import ComentarioCompromiso, Compromiso, CompromisoAvance
-from .services import (ajustar_puntaje_compromiso, alcance_adjuntos, delegaciones_gestion_compromiso,
+from .models import ComentarioCompromiso, Compromiso
+from .services import guardar_edicion_compromiso, mover_compromiso, reenviar_a_revision
+from .services import (alcance_adjuntos, delegaciones_gestion_compromiso,
                        filtrar_revision_vigente,
-                       items_compromiso, limitar_compromisos_por_delegacion, puede_gestionar_adjuntos, puede_gestionar_compromiso,
-                       programaciones_vigentes_compromisos, validar_envio_compromiso)
+                       items_compromiso, limitar_compromisos_por_delegacion, puede_gestionar_adjuntos, puede_gestionar_compromiso)
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 User = get_user_model()
@@ -607,36 +607,17 @@ def vista_editar_compromiso(request, compromiso_id):
     delegacion = None if vision_global else compromiso.territorio
     if request.method == 'POST':
         anterior = Compromiso.objects.get(pk=compromiso.pk)
-        territorio_anterior = anterior.territorio_id
         form = CompromisoForm(
             request.POST, instance=compromiso,
             delegacion_fija=delegacion, restringir=not vision_global, user=request.user,
         )
         if form.is_valid():
             compromiso = form.save(commit=False)
-            cambia_atribucion = (
-                compromiso.responsable_id, compromiso.item_id, compromiso.territorio_id
-            ) != (anterior.responsable_id, anterior.item_id, anterior.territorio_id)
-            if cambia_atribucion and anterior.revision_por_actividad:
-                form.add_error('item', 'La atribución histórica se conserva en la actividad asociada.')
-            elif cambia_atribucion and compromiso.estado == Compromiso.ESTADO_REALIZADO and not compromiso.item_id:
-                form.add_error('item', 'Asigna un ítem vigente al nuevo responsable antes de guardar.')
+            try:
+                guardar_edicion_compromiso(compromiso, anterior, request)
+            except ValidationError as exc:
+                form.add_error('item', exc)
             else:
-                if compromiso.item_id:
-                    compromiso.programacion_id = compromiso.item.programacion_id
-                elif compromiso.territorio_id != territorio_anterior:
-                    compromiso.programacion_id = programaciones_vigentes_compromisos().filter(
-                        delegacion_id=compromiso.territorio_id,
-                    ).values_list('pk', flat=True).first()
-                if cambia_atribucion and anterior.revision in (Compromiso.REVISION_ACEPTADA, Compromiso.REVISION_RECHAZADA):
-                    if anterior.avance_por_revision_directa:
-                        ajustar_puntaje_compromiso(anterior, -1)
-                    compromiso.avance_revision_convertida = False
-                    compromiso.revision = Compromiso.REVISION_PENDIENTE
-                    compromiso.verificado_en = None
-                    compromiso.verificador_id = None
-                compromiso.save()
-                registrar_evento('Compromiso editado', request=request, identificador_objetivo=str(compromiso_id))
                 if es_peticion_ajax(request):
                     return JsonResponse({'ok': True, 'recargar': True, 'mensaje': 'Compromiso actualizado correctamente.'})
                 return redirect('tubo_tablero')
@@ -670,14 +651,10 @@ def reenviar_compromiso(request, compromiso_id):
     if not puede_gestionar_compromiso(request, compromiso) or compromiso.estado != Compromiso.ESTADO_REALIZADO or compromiso.revision != Compromiso.REVISION_CORRECCION:
         raise PermissionDenied
     try:
-        validar_envio_compromiso(compromiso)
+        reenviar_a_revision(compromiso, request)
     except ValidationError as exc:
         messages.error(request, exc.messages[0])
     else:
-        Compromiso.objects.filter(pk=compromiso.pk).update(
-            revision=Compromiso.REVISION_PENDIENTE, version=F('version') + 1,
-        )
-        registrar_evento('Compromiso reenviado a revisión', request=request, identificador_objetivo=str(compromiso.pk))
         messages.success(request, 'Compromiso reenviado a revisión.')
     return redirect('tubo_tablero')
 
@@ -721,23 +698,7 @@ def vista_cambiar_estado(request, compromiso_id):
             elif not puede_gestionar_compromiso(request, compromiso) or nuevo_estado not in compromiso.estados_disponibles:
                 error = 'El compromiso está bloqueado para cambios de estado.'
             else:
-                estado_anterior = compromiso.estado
-                if nuevo_estado == Compromiso.ESTADO_REALIZADO:
-                    validar_envio_compromiso(compromiso)
-                    compromiso.programacion_id = compromiso.item.programacion_id
-                Compromiso.objects.filter(pk=compromiso_id).update(
-                    estado=nuevo_estado, programacion_id=compromiso.programacion_id, version=F('version') + 1,
-                )
-                CompromisoAvance.objects.create(
-                    compromiso=compromiso,
-                    estado=nuevo_estado,
-                    observacion=observacion,
-                    usuario=request.user,
-                )
-                registrar_evento(
-                    'Cambio de estado de compromiso', request=request, identificador_objetivo=str(compromiso_id),
-                    valor_antiguo=estado_anterior, valor_nuevo=nuevo_estado,
-                )
+                mover_compromiso(compromiso, nuevo_estado, observacion, request)
     except ValidationError as exc:
         error = exc.messages[0]
 

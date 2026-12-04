@@ -7,10 +7,13 @@ from loginApp.security import obtener_perfil
 from rolCRUDApp.decorators import user_has_role_permission
 
 
+from .permisos_tubo import PERMISOS_TUBO
+
+
 PERMISOS_MOVILES = frozenset({
     'movil.tubo', 'movil.social', 'movil.subir_evidencias', 'movil.validar_evidencias',
     'movil.adjuntar_global', 'movil.vision_global',
-})
+} | {f'movil.tubo_{accion}' for accion in PERMISOS_TUBO})
 
 
 def _mismo_origen(request, valor):

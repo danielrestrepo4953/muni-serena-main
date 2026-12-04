@@ -32,6 +32,7 @@ from loginApp.models import SecurityProfile
 from loginApp.security import (
     aplicar_filtro_delegacion,
     construir_enlaces_recuperacion_android,
+    delegacion_de,
     delegacion_filtro,
     emitir_codigo,
     finalizar_recuperacion,
@@ -57,7 +58,7 @@ from .decorators import (
     api_permission_required,
 )
 
-from .tubo import compromisos_tubo_moviles, delegacion_principal_activa
+from .tubo import compromisos_tubo_moviles, delegacion_principal_activa, delegaciones_visibles_tubo, id_tubo
 
 User = get_user_model()
 
@@ -165,6 +166,7 @@ def api_me(request):
         .order_by('rol__nombre')
     )
     email = _enmascarar_correo(user.email) if getattr(settings, 'API_MASK_PII', False) else user.email
+    delegacion = delegacion_de(user)
     return JsonResponse({
         'ok': True,
         'mobile_permissions': sorted(permisos_moviles),
@@ -180,6 +182,9 @@ def api_me(request):
             'is_active': user.is_active,
             'email_verified': obtener_perfil(user).correo_verificado,
             'roles': grupos,
+            'delegacion_principal': {
+                'id': delegacion.pk, 'nombre': delegacion.nombre, 'activa': delegacion.activo,
+            } if delegacion else None,
             'application_roles': [
                 {
                     'id': assignment.rol_id,
@@ -424,18 +429,30 @@ def api_csrf(request):
 @require_GET
 def api_tubo(request):
     alcances = request.GET.getlist('alcance')
+    ids = request.GET.getlist('delegacion_id')
     alcance = alcances[0] if alcances else 'local'
-    if len(alcances) > 1 or alcance not in ('local', 'global') or 'delegacion_id' in request.GET:
+    if (len(alcances) > 1 or alcance not in ('local', 'global', 'delegacion')
+            or (len(ids) != 1 if alcance == 'delegacion' else bool(ids))):
         return JsonResponse({'ok': False, 'error': 'invalid_scope'}, status=400)
     if alcance == 'global' and not user_has_role_permission(request.user, 'movil.vision_global'):
         return JsonResponse({'ok': False, 'error': 'permission_denied'}, status=403)
+    delegacion = delegacion_principal_activa(request.user) if alcance == 'local' else None
+    if alcance == 'delegacion':
+        delegacion_id = id_tubo(ids[0])
+        if delegacion_id is None:
+            return JsonResponse({'ok': False, 'error': 'invalid_scope'}, status=400)
+        delegacion = delegaciones_visibles_tubo(request.user).filter(pk=delegacion_id).first()
+        if delegacion is None:
+            return JsonResponse({'ok': False, 'error': 'not_found'}, status=404)
 
     queryset = (
         Compromiso.objects
         .select_related('responsable', 'territorio', 'trimestre')
         .prefetch_related('evidencias', 'actividades_app__evidencias')
     )
-    queryset = compromisos_tubo_moviles(request, queryset, alcance=alcance)
+    queryset = compromisos_tubo_moviles(request, queryset, alcance='global' if delegacion else alcance)
+    if delegacion:
+        queryset = queryset.filter(territorio=delegacion)
 
     estado = request.GET.get('estado', '').strip()
     if estado in dict(Compromiso.ESTADOS):
@@ -443,56 +460,68 @@ def api_tubo(request):
     if request.GET.get('mine') in ('1', 'true', 'True'):
         queryset = queryset.filter(responsable=request.user)
 
-    compromisos = []
-    for compromiso in queryset:
-        compromisos.append({
-            'id': compromiso.pk,
-            'vecino': compromiso.vecino,
-            'descripcion': compromiso.descripcion,
-            'estado': compromiso.estado,
-            'revision': compromiso.revision,
-            'territorio_id': compromiso.territorio_id,
-            'territorio': compromiso.territorio.nombre if compromiso.territorio else None,
-            'responsable': compromiso.nombre_responsable,
-            'fecha_solicitud': compromiso.fecha_solicitud.isoformat() if compromiso.fecha_solicitud else None,
-            'fecha_compromiso': compromiso.fecha_compromiso.isoformat() if compromiso.fecha_compromiso else None,
-            'tipo_tubo': compromiso.tipo_tubo,
-            'ambito': compromiso.ambito,
-            'mes_com': compromiso.mes_com,
-            'unidad': compromiso.unidad.nombre if compromiso.unidad else None,
-            'codigo_verificacion_foto': compromiso.codigo_verificacion_foto,
-            'trimestre': compromiso.trimestre.nombre if compromiso.trimestre else None,
-            'evidencias': [
-                {'id': evidencia.pk, 'titulo': evidencia.titulo, 'estado': evidencia.estado, 'imagen_url': evidencia.imagen_url}
-                for evidencia in compromiso.evidencias.all()
-            ],
-            'actividades': [
-                {
-                    'id': actividad.pk,
-                    'codigo': actividad.codigo_evidencia,
-                    'descripcion': actividad.descripcion,
-                    'estado': actividad.estado,
-                    'fecha': actividad.fecha.isoformat(),
-                    'evidencias': [
-                        {
-                            'id': evidencia.pk,
-                            'nombre': evidencia.archivo.name,
-                            'url': request.build_absolute_uri(evidencia.archivo.url) if evidencia.archivo else None,
-                        }
-                        for evidencia in actividad.evidencias.all()
-                    ],
-                }
-                for actividad in compromiso.actividades_app.all()
-            ],
-        })
-    return JsonResponse({'ok': True, 'alcance': alcance, 'compromisos': compromisos})
+    return JsonResponse({
+        'ok': True, 'alcance': alcance, 'delegacion': datos_delegacion(delegacion),
+        'compromisos': [serializar_tarjeta_tubo(request, compromiso) for compromiso in queryset],
+    })
 
+
+def datos_delegacion(delegacion):
+    return {'id': delegacion.pk, 'nombre': delegacion.nombre} if delegacion else None
+
+
+def serializar_tarjeta_tubo(request, compromiso):
+    return {
+        'id': compromiso.pk,
+        'vecino': compromiso.vecino,
+        'descripcion': compromiso.descripcion,
+        'estado': compromiso.estado,
+        'revision': compromiso.revision,
+        'territorio_id': compromiso.territorio_id,
+        'territorio': compromiso.territorio.nombre if compromiso.territorio else None,
+        'responsable': compromiso.nombre_responsable,
+        'fecha_solicitud': compromiso.fecha_solicitud.isoformat() if compromiso.fecha_solicitud else None,
+        'fecha_compromiso': compromiso.fecha_compromiso.isoformat() if compromiso.fecha_compromiso else None,
+        'tipo_tubo': compromiso.tipo_tubo,
+        'ambito': compromiso.ambito,
+        'mes_com': compromiso.mes_com,
+        'unidad': compromiso.unidad.nombre if compromiso.unidad else None,
+        'codigo_verificacion_foto': compromiso.codigo_verificacion_foto,
+        'trimestre': compromiso.trimestre.nombre if compromiso.trimestre else None,
+        'evidencias': [
+            {'id': evidencia.pk, 'titulo': evidencia.titulo, 'estado': evidencia.estado, 'imagen_url': evidencia.imagen_url}
+            for evidencia in compromiso.evidencias.all()
+        ],
+        'actividades': [
+            {
+                'id': actividad.pk,
+                'codigo': actividad.codigo_evidencia,
+                'descripcion': actividad.descripcion,
+                'estado': actividad.estado,
+                'fecha': actividad.fecha.isoformat(),
+                'evidencias': [
+                    {
+                        'id': evidencia.pk,
+                        'nombre': evidencia.archivo.name,
+                        'url': request.build_absolute_uri(evidencia.archivo.url) if evidencia.archivo else None,
+                    }
+                    for evidencia in actividad.evidencias.all()
+                ],
+            }
+            for actividad in compromiso.actividades_app.all()
+        ],
+    }
 
 @api_login_required
 @api_permission_required('movil.tubo')
 @require_GET
-def api_tubo_cumplimiento(request):
-    delegacion = delegacion_principal_activa(request.user)
+def api_tubo_cumplimiento(request, delegacion_id=None):
+    if delegacion_id is None:
+        delegacion = delegacion_principal_activa(request.user)
+    else:
+        delegacion = delegaciones_visibles_tubo(request.user).filter(pk=delegacion_id).first()
+        if delegacion is None:
+            return JsonResponse({'ok': False, 'error': 'not_found'}, status=404)
     if delegacion is None:
         return JsonResponse({
             'ok': True,
@@ -503,7 +532,7 @@ def api_tubo_cumplimiento(request):
             'porcentaje': None,
         })
 
-    conteos = compromisos_tubo_moviles(request, Compromiso.objects.all()).aggregate(
+    conteos = compromisos_tubo_moviles(request, Compromiso.objects.filter(territorio=delegacion), alcance='global').aggregate(
         total=Count('pk'),
         realizados=Count('pk', filter=Q(estado=Compromiso.ESTADO_REALIZADO)),
     )

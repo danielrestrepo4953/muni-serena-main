@@ -1,0 +1,15 @@
+PERMISOS_TUBO = {
+    'crear': 'Registrar compromisos',
+    'editar': 'Editar compromisos',
+    'mover': 'Cambiar estado de compromisos',
+    'reasignar': 'Reasignar responsables',
+    'retirar': 'Enviar compromisos a la papelera',
+    'reenviar': 'Reenviar compromisos a revisión',
+    'comentar_propios': 'Comentar en mis compromisos',
+    'gestionar_comentarios': 'Gestionar comentarios de compromisos visibles',
+    'adjuntar': 'Adjuntar fotografías a compromisos',
+    'retirar_adjuntos': 'Retirar adjuntos de compromisos',
+    'buscar_vecinos': 'Buscar vecinos en el Tubo',
+    'crear_vecino': 'Registrar vecinos desde el Tubo',
+    'vincular_actividad': 'Consultar actividades de origen en el Tubo',
+}

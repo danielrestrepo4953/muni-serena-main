@@ -231,7 +231,7 @@ class AlcanceTuboMovilTests(TestCase):
             respuesta = self.client.get(self.url + ruta)
             self.assertEqual(respuesta.status_code, 400)
             self.assertEqual(respuesta.json()['error'], 'invalid_scope')
-        self.assertEqual(self.client.get('/api/tubo/delegaciones/').status_code, 404)
+        self.assertEqual(self.client.get('/api/tubo/delegaciones/').status_code, 200)
 
     def test_vision_global_sola_no_da_acceso_al_tubo(self):
         from rolCRUDApp.models import permiso
@@ -336,3 +336,113 @@ class AlcanceTuboMovilTests(TestCase):
         respuesta = self.client.get(url)
         self.assertEqual(respuesta.status_code, 401)
         self.assertEqual(respuesta.json()['error'], 'authentication_required')
+
+    def test_selector_y_cumplimiento_comparten_alcance(self):
+        selector = '/api/tubo/delegaciones/'
+        norte = f'/api/tubo/delegaciones/{self.norte.pk}/cumplimiento/'
+        self.assertEqual(self.client.get(norte).status_code, 404)
+        self.otorgar('movil.vision_global')
+        self.assertEqual(self.territorios(alcance='delegacion', delegacion_id=self.norte.pk), {self.norte.pk})
+        self.assertEqual(self.client.get(norte).json()['delegacion']['id'], self.norte.pk)
+        self.assertEqual(self.client.get(selector).json()['delegaciones'], [
+            {'id': self.centro.pk, 'nombre': 'Centro', 'es_principal': True},
+            {'id': self.norte.pk, 'nombre': 'Norte', 'es_principal': False},
+        ])
+        self.assertEqual(self.client.get('/api/tubo/periodo-vigente/').json()['estado'], 'sin_periodo')
+        self.assertEqual(self.client.get('/api/me/').json()['user']['delegacion_principal']['id'], self.centro.pk)
+
+    def test_alta_y_edicion_global_con_conflicto_de_version(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from agenda_colectiva.models import Compromiso
+
+        datos = {
+            'vecino': 'Vecina de prueba', 'telefono': '912345678',
+            'descripcion': 'Solicitud de seguimiento territorial',
+            'territorio_id': self.norte.pk,
+            'fecha_compromiso': (timezone.localdate() + timedelta(days=5)).isoformat(),
+        }
+        self.otorgar('movil.tubo_crear')
+        self.otorgar('movil.tubo_editar')
+        self.assertEqual(self.client.post('/api/tubo/compromisos/', datos, content_type='application/json').status_code, 404)
+        self.otorgar('movil.vision_global')
+        alta = self.client.post('/api/tubo/compromisos/', datos, content_type='application/json')
+        self.assertEqual(alta.status_code, 201, alta.content)
+        registro = alta.json()['compromiso']
+        url = f"/api/tubo/compromisos/{registro['id']}/"
+        cambio = {'version': registro['version'], 'descripcion': 'Descripción actualizada desde Android'}
+        self.assertEqual(self.client.patch(url, cambio, content_type='application/json').status_code, 200)
+        self.assertEqual(Compromiso.objects.get(pk=registro['id']).descripcion, cambio['descripcion'])
+        conflicto = self.client.patch(url, cambio, content_type='application/json')
+        self.assertEqual(conflicto.status_code, 409)
+        self.assertEqual(conflicto.json()['error'], 'version_conflict')
+
+    def test_comentarios_propios_y_moderacion_en_otra_delegacion(self):
+        from agenda_colectiva.models import Compromiso
+
+        propio = Compromiso.objects.get(territorio=self.centro)
+        ajeno = Compromiso.objects.get(territorio=self.norte)
+        self.otorgar('movil.tubo_comentar_propios')
+        self.otorgar('movil.vision_global')
+        propia = f'/api/tubo/compromisos/{propio.pk}/comentarios/'
+        externa = f'/api/tubo/compromisos/{ajeno.pk}/comentarios/'
+        datos = {'texto': 'Comentario de prueba'}
+        self.assertEqual(self.client.post(externa, datos, content_type='application/json').status_code, 403)
+        nuevo = self.client.post(propia, datos, content_type='application/json')
+        self.assertEqual(nuevo.status_code, 201, nuevo.content)
+        self.assertEqual(self.client.delete(f"{propia}{nuevo.json()['comentario']['id']}/").status_code, 200)
+        self.otorgar('movil.tubo_gestionar_comentarios')
+        self.assertEqual(self.client.post(externa, datos, content_type='application/json').status_code, 201)
+
+    def test_lote_parcial_y_retiro_versionado(self):
+        from io import BytesIO
+        from tempfile import TemporaryDirectory
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from PIL import Image
+
+        from agenda_colectiva.models import Compromiso
+
+        compromiso = Compromiso.objects.get(territorio=self.centro)
+        self.otorgar('movil.tubo_adjuntar')
+        url = f'/api/tubo/compromisos/{compromiso.pk}/evidencias/'
+        imagen = BytesIO()
+        Image.new('RGB', (2, 2)).save(imagen, format='PNG')
+        with TemporaryDirectory() as carpeta, override_settings(MEDIA_ROOT=carpeta):
+            respuesta = self.client.post(url, {'version': compromiso.version, 'imagen': [
+                SimpleUploadedFile('valida.png', imagen.getvalue()),
+                SimpleUploadedFile('invalida.png', b'no es una imagen'),
+            ]})
+            self.assertEqual(respuesta.status_code, 200, respuesta.content)
+            datos = respuesta.json()
+            self.assertEqual([x['estado'] for x in datos['resultados']], ['guardado', 'rechazado'])
+            archivo = self.client.get(url).json()['evidencias'][0]
+            self.assertFalse(archivo['puede_retirar'])
+            self.otorgar('movil.tubo_retirar_adjuntos')
+            retiro = self.client.delete(f"{url}{archivo['id']}/", HTTP_IF_MATCH=f'"{datos["version"]}"')
+            self.assertEqual(retiro.status_code, 200)
+            self.assertEqual(self.client.get(url).json()['evidencias'], [])
+
+    def test_formulario_local_y_csrf_de_escritura(self):
+        from django.test import Client
+
+        self.otorgar('movil.tubo_crear')
+        url = '/api/tubo/formulario/'
+        respuesta = self.client.get(url)
+        self.assertEqual(respuesta.status_code, 200, respuesta.content)
+        self.assertEqual(respuesta.json()['catalogos']['territorios'], [
+            {'id': self.centro.pk, 'nombre': self.centro.nombre},
+        ])
+        self.assertNotIn('responsable_id', respuesta.json()['campos_editables'])
+        protegido = Client(enforce_csrf_checks=True)
+        protegido.force_login(self.usuario)
+        respuesta = protegido.post('/api/tubo/compromisos/', {}, content_type='application/json')
+        self.assertEqual(respuesta.status_code, 403)
+        self.assertEqual(respuesta.json()['error'], 'csrf_failed')
+        token = protegido.get('/api/csrf/').json()['csrf_token']
+        respuesta = protegido.post(
+            '/api/tubo/compromisos/', {}, content_type='application/json', HTTP_X_CSRFTOKEN=token,
+        )
+        self.assertEqual(respuesta.status_code, 400)
+        self.assertEqual(respuesta.json()['error'], 'validation_error')

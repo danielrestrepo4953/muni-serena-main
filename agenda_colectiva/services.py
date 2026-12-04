@@ -119,11 +119,11 @@ def validar_envio_compromiso(compromiso):
         funcionario__delegacion_id=compromiso.territorio_id,
         programacion__delegacion_id=compromiso.territorio_id,
     ).exists():
-        raise ValidationError('Asigna un ítem vigente a la ficha del responsable en la delegación del compromiso.')
+        raise ValidationError('Asigna un ítem vigente a la ficha del responsable en la delegación del compromiso.', code='item_required')
     if compromiso.programacion_id and compromiso.item.programacion_id != compromiso.programacion_id:
-        raise ValidationError('El ítem debe corresponder al período del compromiso.')
+        raise ValidationError('El ítem debe corresponder al período del compromiso.', code='item_required')
     if not compromiso.evidencias.exists() and not tiene_evidencia_anterior(compromiso):
-        raise ValidationError('Adjunta al menos una evidencia antes de enviar el compromiso a revisión.')
+        raise ValidationError('Adjunta al menos una evidencia antes de enviar el compromiso a revisión.', code='evidence_required')
 
 
 def trasladar_compromisos(programacion, anterior):
@@ -267,3 +267,66 @@ def ajustar_puntaje_compromiso(compromiso, cantidad):
             funcionarios = funcionarios.filter(avance_actual__gt=0)
         items.update(avance=F('avance') + cantidad)
         funcionarios.update(avance_actual=F('avance_actual') + cantidad)
+
+
+def mover_compromiso(compromiso, estado, observacion, request):
+    """Aplica una transición sobre un compromiso bloqueado por el llamador."""
+    from django.core.exceptions import ValidationError
+    from auditoriaApp.services import registrar_evento
+    from .models import Compromiso, CompromisoAvance
+
+    if estado not in compromiso.estados_disponibles:
+        raise ValidationError('El compromiso está bloqueado para ese cambio de estado.', code='invalid_transition')
+    anterior = compromiso.estado
+    if estado == Compromiso.ESTADO_REALIZADO:
+        validar_envio_compromiso(compromiso)
+        compromiso.programacion_id = compromiso.item.programacion_id
+    compromiso.estado = estado
+    compromiso.save(update_fields=['estado', 'programacion', 'version'])
+    CompromisoAvance.objects.create(
+        compromiso=compromiso, estado=estado, observacion=observacion, usuario=request.user,
+    )
+    registrar_evento('Cambio de estado de compromiso', request=request,
+                     identificador_objetivo=str(compromiso.pk), valor_antiguo=anterior, valor_nuevo=estado)
+
+
+def reenviar_a_revision(compromiso, request):
+    from django.core.exceptions import ValidationError
+    from auditoriaApp.services import registrar_evento
+
+    if (compromiso.es_historico or compromiso.estado != compromiso.ESTADO_REALIZADO
+            or compromiso.revision != compromiso.REVISION_CORRECCION):
+        raise ValidationError('El compromiso no admite reenvío.', code='invalid_transition')
+    validar_envio_compromiso(compromiso)
+    compromiso.revision = compromiso.REVISION_PENDIENTE
+    compromiso.save(update_fields=['revision', 'version'])
+    registrar_evento('Compromiso reenviado a revisión', request=request,
+                     identificador_objetivo=str(compromiso.pk))
+
+
+def guardar_edicion_compromiso(compromiso, anterior, request):
+    from django.core.exceptions import ValidationError
+    from auditoriaApp.services import registrar_evento
+
+    cambia_atribucion = (
+        compromiso.responsable_id, compromiso.item_id, compromiso.territorio_id
+    ) != (anterior.responsable_id, anterior.item_id, anterior.territorio_id)
+    if cambia_atribucion and anterior.revision_por_actividad:
+        raise ValidationError('La atribución histórica se conserva en la actividad asociada.', code='invalid_transition')
+    if cambia_atribucion and compromiso.estado == compromiso.ESTADO_REALIZADO and not compromiso.item_id:
+        raise ValidationError('Asigna un ítem vigente al nuevo responsable antes de guardar.', code='item_required')
+    if compromiso.item_id:
+        compromiso.programacion_id = compromiso.item.programacion_id
+    elif compromiso.territorio_id != anterior.territorio_id:
+        compromiso.programacion_id = programaciones_vigentes_compromisos().filter(
+            delegacion_id=compromiso.territorio_id,
+        ).values_list('pk', flat=True).first()
+    if cambia_atribucion and anterior.revision in (compromiso.REVISION_ACEPTADA, compromiso.REVISION_RECHAZADA):
+        if anterior.avance_por_revision_directa:
+            ajustar_puntaje_compromiso(anterior, -1)
+        compromiso.avance_revision_convertida = False
+        compromiso.revision = compromiso.REVISION_PENDIENTE
+        compromiso.verificado_en = None
+        compromiso.verificador_id = None
+    compromiso.save()
+    registrar_evento('Compromiso editado', request=request, identificador_objetivo=str(compromiso.pk))

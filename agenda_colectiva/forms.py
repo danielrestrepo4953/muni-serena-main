@@ -102,14 +102,15 @@ class CompromisoForm(SgrModelForm):
 
     version = forms.IntegerField(required=False, widget=forms.HiddenInput)
 
-    def __init__(self, *args, delegacion_fija=None, restringir=False, user=None, origen_social=None, **kwargs):
+    def __init__(self, *args, delegacion_fija=None, restringir=False, user=None, origen_social=None, permiso_accion=None, **kwargs):
         """Si la cuenta no tiene visión global, su territorio queda limitado a su municipio."""
         super().__init__(*args, **kwargs)
         self.request_user = user
         self.fields['vecino'].required = False
         self.fields['telefono'].required = False
         self.fields['vecino_registrado'].queryset = Vecino.objects.filter(estado=True).order_by('nombre')
-        puede_reasignar = user is not None and user_has_capability(user, 'reasigna_compromisos')
+        puede_reasignar = (permiso_accion('reasignar') if permiso_accion else
+                            user is not None and user_has_capability(user, 'reasigna_compromisos'))
         for nombre_campo in [
             'fecha_solicitud', 'tipo_tubo', 'ambito', 'mes_com', 'unidad', 'codigo_verificacion_foto',
         ]:
@@ -277,7 +278,8 @@ class CompromisoForm(SgrModelForm):
         if origen_social:
             caso_id = origen_social.pk
         etapas = AtencionCaso.objects.none()
-        puede_ver_gestiones = user is not None and user_has_role_permission(user, 'social.view')
+        puede_ver_gestiones = (permiso_accion('social') if permiso_accion else
+                              user is not None and user_has_role_permission(user, 'social.view'))
         caso_id = str(caso_id or '')
         if puede_ver_gestiones and caso_id.isascii() and caso_id.isdigit() and len(caso_id) <= 18:
             etapas = AtencionCaso.objects.filter(caso_id=caso_id, caso__in=casos_sociales)

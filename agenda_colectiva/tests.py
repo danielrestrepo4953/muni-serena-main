@@ -1474,3 +1474,74 @@ class CambioEstadoCompromisoTests(TestCase):
         self.assertContains(respuesta, 'sgr-filter-tabs')
         self.assertContains(respuesta, 'Próximos a vencer')
         self.assertContains(respuesta, 'sgr-skeleton.js')
+
+
+class InteroperabilidadTuboMovilTests(TestCase):
+    def test_realizado_desde_android_aparece_en_bandeja_web_y_admite_reenvio(self):
+        hoy = timezone.localdate()
+        delegacion = Delegacion.objects.create(nombre='Delegación interoperabilidad')
+        usuario = User.objects.create_superuser(username='android-verificador')
+        perfil = usuario.security_profile
+        perfil.delegacion = delegacion
+        perfil.correo_verificado = True
+        perfil.save(update_fields=['delegacion', 'correo_verificado'])
+        funcionario = Funcionario.objects.create(
+            nombre='Persona de prueba', cargo='Funcionario', cuenta=usuario, delegacion=delegacion,
+        )
+        fin = hoy + timedelta(days=10)
+        periodo = Periodo.objects.create(nombre='Medición de prueba', fecha_inicio=hoy, fecha_fin=fin)
+        programacion = ProgramacionPeriodo.objects.create(
+            periodo=periodo, instancia=InstanciaProgramacion.objects.create(periodo=periodo, numero=1),
+            delegacion=delegacion, fecha_inicio=hoy, fecha_fin=fin,
+            estado=ProgramacionPeriodo.ESTADO_ACTIVO, inicio_real=hoy,
+        )
+        meta = ItemMeta.objects.create(periodo=periodo, nombre='Seguimiento', meta=5, ponderacion=100)
+        item = ItemDesempeno.objects.create(
+            funcionario=funcionario, programacion=programacion, item_meta=meta, nombre=meta.nombre,
+        )
+        compromiso = Compromiso.objects.create(
+            vecino='Vecina de prueba', telefono='912345678', territorio=delegacion,
+            descripcion='Seguimiento de interoperabilidad', responsable=usuario,
+            fecha_compromiso=hoy + timedelta(days=5),
+        )
+        self.client.force_login(usuario)
+        url = reverse('api_tubo_mover', args=[compromiso.pk])
+        datos = {'version': compromiso.version, 'estado': Compromiso.ESTADO_REALIZADO}
+        respuesta = self.client.post(url, datos, content_type='application/json')
+        self.assertEqual(respuesta.status_code, 409)
+        self.assertEqual(respuesta.json()['error'], 'item_required')
+        compromiso.refresh_from_db()
+        self.assertEqual(compromiso.estado, Compromiso.ESTADO_INGRESADO)
+
+        compromiso.item = item
+        compromiso.save()
+        datos['version'] = compromiso.version
+        respuesta = self.client.post(url, datos, content_type='application/json')
+        self.assertEqual(respuesta.status_code, 409)
+        self.assertEqual(respuesta.json()['error'], 'evidence_required')
+
+        Evidencia.objects.create(
+            titulo=f'COMP-{compromiso.pk}', responsable='Persona de prueba',
+            compromiso=compromiso, delegacion=delegacion, imagen='prueba.png',
+        )
+        respuesta = self.client.post(url, datos, content_type='application/json')
+        self.assertEqual(respuesta.status_code, 200, respuesta.content)
+        self.assertEqual(respuesta.json()['compromiso']['revision'], Compromiso.REVISION_PENDIENTE)
+        bandeja = self.client.get(reverse('dashboard_evidencias'))
+        pendientes = next(g for g in bandeja.context['grupos_compromisos'] if g['clave'] == 'pendientes')
+        self.assertIn(compromiso, pendientes['pagina'].object_list)
+
+        revision = self.client.post(reverse('verificar_compromiso', args=[compromiso.pk]), {
+            'estado': Compromiso.REVISION_CORRECCION,
+            'comentario': 'Se solicita una fotografía más clara.',
+        })
+        self.assertEqual(revision.status_code, 302)
+        compromiso.refresh_from_db()
+        self.assertEqual(compromiso.revision, Compromiso.REVISION_CORRECCION)
+        respuesta = self.client.post(reverse('api_tubo_reenviar', args=[compromiso.pk]), {
+            'version': compromiso.version,
+        }, content_type='application/json')
+        self.assertEqual(respuesta.status_code, 200, respuesta.content)
+        registro = respuesta.json()['compromiso']
+        self.assertEqual(registro['estado'], Compromiso.ESTADO_REALIZADO)
+        self.assertEqual(registro['revision'], Compromiso.REVISION_PENDIENTE)

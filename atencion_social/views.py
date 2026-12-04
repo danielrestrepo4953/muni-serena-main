@@ -37,23 +37,25 @@ def _casos_filtrados(request, consulta):
     también encuentra casos históricos sin vecino asociado.
     """
     casos = _casos_visibles(request).select_related('delegacion').prefetch_related('atenciones')
-    if consulta:
-        filtro = (
-            Q(nombre_vecino__icontains=consulta)
-            | Q(delegacion__nombre__icontains=consulta)
-            | filtro_rut(consulta, 'rut_vecino_hash')
-        )
-        parcial = prefijo_rut(consulta)
-        if parcial:
-            longitud, huella = parcial
-            filtro |= Q(pk__in=CasoSocialRutPrefijo.objects.filter(
-                longitud=longitud, huella=huella,
-            ).values('caso_id'))
-        folio = consulta.lower().removeprefix('caso').strip().removeprefix('#').strip()
-        if folio.isascii() and folio.isdigit() and len(folio) <= 18:
-            filtro |= Q(pk=int(folio))
-        casos = casos.filter(filtro)
-    return casos
+    return casos.filter(filtro_busqueda_casos(consulta)) if consulta else casos
+
+
+def filtro_busqueda_casos(consulta):
+    filtro = (
+        Q(nombre_vecino__icontains=consulta)
+        | Q(delegacion__nombre__icontains=consulta)
+        | filtro_rut(consulta, 'rut_vecino_hash')
+    )
+    parcial = prefijo_rut(consulta)
+    if parcial:
+        longitud, huella = parcial
+        filtro |= Q(pk__in=CasoSocialRutPrefijo.objects.filter(
+            longitud=longitud, huella=huella,
+        ).values('caso_id'))
+    folio = consulta.lower().removeprefix('caso').strip().removeprefix('#').strip()
+    if folio.isascii() and folio.isdigit() and len(folio) <= 18:
+        filtro |= Q(pk=int(folio))
+    return filtro
 
 
 def _delegacion_autocompletado(request, caso_id=None):

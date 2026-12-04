@@ -84,6 +84,7 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = 'sgr_project.urls'
+CSRF_FAILURE_VIEW = 'apiApp.csrf.fallo_csrf'
 
 TEMPLATES = [
     {
