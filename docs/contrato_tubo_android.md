@@ -45,3 +45,62 @@ en la raíz con valor `local` o `global`. Cada compromiso conserva
 El alcance se aplica al Tubo y a la lectura de sus adjuntos visibles.
 Atención social y la carga y validación de evidencias conservan sus propios
 permisos y alcance.
+
+## Cumplimiento de compromisos de Mi delegación
+
+`GET /api/tubo/cumplimiento/` usa la misma sesión autenticada y requiere
+`movil.tubo` y correo verificado. No requiere un permiso adicional de
+desempeño ni de visión global. Consultar la ruta sin parámetros e
+independientemente de la carga del tablero. El servidor ignora los
+parámetros de alcance, delegación, estado y propiedad que se envíen a esta
+ruta. La respuesta corresponde siempre a la delegación principal activa del
+perfil, incluso si en el tablero está seleccionado **Todas las delegaciones**.
+
+El servidor toma los compromisos de esa delegación con las mismas reglas de
+visibilidad de la consulta del Tubo y calcula
+`realizados / total × 100`, redondeado a dos decimales. Un compromiso cuenta
+como realizado por su estado del Tubo, incluso si su revisión está pendiente.
+No se requiere un período de medición vigente.
+
+### Respuestas HTTP 200
+
+```json
+{
+  "ok": true,
+  "estado": "disponible",
+  "delegacion": {"id": 101, "nombre": "Delegación de ejemplo"},
+  "total": 20,
+  "realizados": 12,
+  "porcentaje": 60.0
+}
+```
+
+```json
+{
+  "ok": true,
+  "estado": "sin_compromisos",
+  "delegacion": {"id": 101, "nombre": "Delegación de ejemplo"},
+  "total": 0,
+  "realizados": 0,
+  "porcentaje": null
+}
+```
+
+```json
+{
+  "ok": true,
+  "estado": "sin_delegacion",
+  "delegacion": null,
+  "total": 0,
+  "realizados": 0,
+  "porcentaje": null
+}
+```
+
+Mostrar el porcentaje y los conteos en `disponible`, incluso si el porcentaje
+es `0.0`. Mostrar **Sin compromisos** o **Sin delegación** en los otros casos.
+Los conteos son enteros. `porcentaje` es un número JSON o `null`.
+La autorización usa los mismos códigos `401 authentication_required`,
+`403 email_not_verified` y `403 permission_denied`. Un servidor anterior
+sin esta ruta puede responder `404`. En ese caso se puede ocultar el
+indicador y seguir usando el Tubo sin cambios.

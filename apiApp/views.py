@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import F
+from django.db.models import Count, F, Q
 from django.contrib.auth import get_user_model, login as auth_login
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.forms import AuthenticationForm, SetPasswordForm
@@ -57,7 +57,7 @@ from .decorators import (
     api_permission_required,
 )
 
-from .tubo import compromisos_tubo_moviles
+from .tubo import compromisos_tubo_moviles, delegacion_principal_activa
 
 User = get_user_model()
 
@@ -486,6 +486,35 @@ def api_tubo(request):
             ],
         })
     return JsonResponse({'ok': True, 'alcance': alcance, 'compromisos': compromisos})
+
+
+@api_login_required
+@api_permission_required('movil.tubo')
+@require_GET
+def api_tubo_cumplimiento(request):
+    delegacion = delegacion_principal_activa(request.user)
+    if delegacion is None:
+        return JsonResponse({
+            'ok': True,
+            'estado': 'sin_delegacion',
+            'delegacion': None,
+            'total': 0,
+            'realizados': 0,
+            'porcentaje': None,
+        })
+
+    conteos = compromisos_tubo_moviles(request, Compromiso.objects.all()).aggregate(
+        total=Count('pk'),
+        realizados=Count('pk', filter=Q(estado=Compromiso.ESTADO_REALIZADO)),
+    )
+    total, realizados = conteos['total'], conteos['realizados']
+    return JsonResponse({
+        'ok': True,
+        'estado': 'disponible' if total else 'sin_compromisos',
+        'delegacion': {'id': delegacion.pk, 'nombre': delegacion.nombre},
+        **conteos,
+        'porcentaje': round(realizados / total * 100, 2) if total else None,
+    })
 
 
 @api_login_required

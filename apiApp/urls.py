@@ -14,6 +14,7 @@ urlpatterns = [
     path('password-reset/confirm/', views.api_password_reset_confirm, name='api_password_reset_confirm'),
     path('password-reset/open/', views.api_password_reset_open, name='api_password_reset_open'),
     path('tubo/', views.api_tubo, name='api_tubo'),
+    path('tubo/cumplimiento/', views.api_tubo_cumplimiento, name='api_tubo_cumplimiento'),
     path('evidencias/', views.api_subir_evidencia, name='api_subir_evidencia'),
     path('evidencias/<int:evidencia_id>/validar/', views.api_validar_evidencia, name='api_validar_evidencia'),
 ]

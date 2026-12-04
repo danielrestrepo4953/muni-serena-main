@@ -261,3 +261,78 @@ class AlcanceTuboMovilTests(TestCase):
             respuesta = self.client.get('/media/territorio.pdf')
             self.assertEqual(respuesta.status_code, 200)
             respuesta.close()
+
+    def test_cumplimiento_usa_delegacion_principal_y_omite_filtros_del_tubo(self):
+        from agenda_colectiva.models import Compromiso
+
+        self.otorgar('movil.vision_global')
+        self.usuario.security_profile.delegaciones_autorizadas.add(self.norte)
+        sesion = self.client.session
+        sesion['delegacion_activa_id'] = self.norte.pk
+        sesion.save()
+        original = Compromiso.objects.get(territorio=self.centro)
+        Compromiso.objects.create(
+            vecino=original.vecino,
+            telefono=original.telefono,
+            territorio=self.centro,
+            descripcion='Compromiso realizado',
+            fecha_compromiso=original.fecha_compromiso,
+            estado=Compromiso.ESTADO_REALIZADO,
+            revision=Compromiso.REVISION_PENDIENTE,
+        )
+
+        respuesta = self.client.get('/api/tubo/cumplimiento/', {
+            'alcance': 'global', 'delegacion_id': self.norte.pk,
+            'estado': 'Pendiente', 'mine': 1,
+        })
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.json(), {
+            'ok': True, 'estado': 'disponible',
+            'delegacion': {'id': self.centro.pk, 'nombre': self.centro.nombre},
+            'total': 2, 'realizados': 1, 'porcentaje': 50.0,
+        })
+
+    def test_cumplimiento_distingue_cero_sin_compromisos_y_sin_delegacion(self):
+        from agenda_colectiva.models import Compromiso
+
+        url = '/api/tubo/cumplimiento/'
+        respuesta = self.client.get(url).json()
+        self.assertEqual((respuesta['estado'], respuesta['porcentaje']), ('disponible', 0.0))
+
+        Compromiso.objects.filter(territorio=self.centro).delete()
+        self.assertEqual(self.client.get(url).json(), {
+            'ok': True, 'estado': 'sin_compromisos',
+            'delegacion': {'id': self.centro.pk, 'nombre': self.centro.nombre},
+            'total': 0, 'realizados': 0, 'porcentaje': None,
+        })
+
+        perfil = self.usuario.security_profile
+        for delegacion in (self.inactiva, None):
+            perfil.delegacion = delegacion
+            perfil.save(update_fields=['delegacion'])
+            self.assertEqual(self.client.get(url).json(), {
+                'ok': True, 'estado': 'sin_delegacion', 'delegacion': None,
+                'total': 0, 'realizados': 0, 'porcentaje': None,
+            })
+
+    def test_cumplimiento_exige_sesion_correo_verificado_y_permiso_del_tubo(self):
+        from rolCRUDApp.models import permiso
+
+        url = '/api/tubo/cumplimiento/'
+        perfil = self.usuario.security_profile
+        perfil.correo_verificado = False
+        perfil.save(update_fields=['correo_verificado'])
+        self.assertEqual(self.client.get(url).json()['error'], 'email_not_verified')
+
+        perfil.correo_verificado = True
+        perfil.save(update_fields=['correo_verificado'])
+        self.otorgar('movil.vision_global')
+        self.rol.permisos.remove(permiso.objects.get(codigo='movil.tubo'))
+        respuesta = self.client.get(url)
+        self.assertEqual(respuesta.status_code, 403)
+        self.assertEqual(respuesta.json()['error'], 'permission_denied')
+
+        self.client.logout()
+        respuesta = self.client.get(url)
+        self.assertEqual(respuesta.status_code, 401)
+        self.assertEqual(respuesta.json()['error'], 'authentication_required')
