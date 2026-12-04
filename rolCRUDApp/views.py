@@ -20,17 +20,6 @@ from sgr_project.paginacion import paginar
 ACCIONES_ORDEN = ['view', 'create', 'edit', 'adjust', 'delete', 'manage']
 
 
-def _sincronizar_items_de_rol(rol_obj, periodos_anteriores=()):
-    from configurarMetasApp.models import ItemMeta, Periodo
-    from ficha_desempeno.services import sincronizar_items_del_periodo
-
-    periodos_ids = set(periodos_anteriores)
-    periodos_ids.update(
-        ItemMeta.objects.filter(roles=rol_obj).values_list('periodo_id', flat=True)
-    )
-    for periodo in Periodo.objects.filter(pk__in=periodos_ids):
-        sincronizar_items_del_periodo(periodo)
-
 MODULO_ETIQUETAS = {
     'movil': 'App móvil',
     'acceso': 'Alcance territorial',
@@ -136,7 +125,6 @@ def crearrol(request):
         form = RolForm(request.POST, user=request.user)
         if form.is_valid():
             rol_guardado = form.save()
-            _sincronizar_items_de_rol(rol_guardado)
             registrar_evento('Creación de rol', request=request, identificador_objetivo=rol_guardado.nombre)
             messages.success(request, 'El rol fue creado correctamente.')
             return guardado_ok(request, reverse('inicio_rolCRUD'))
@@ -168,13 +156,7 @@ def editarrol(request, rol_id):
     if request.method == 'POST':
         form = RolForm(request.POST, instance=rol_actual, user=request.user)
         if form.is_valid():
-            from configurarMetasApp.models import ItemMeta
-
-            periodos_anteriores = set(
-                ItemMeta.objects.filter(roles=rol_actual).values_list('periodo_id', flat=True)
-            )
             form.save()
-            _sincronizar_items_de_rol(rol_actual, periodos_anteriores)
             registrar_evento('Edición de rol', request=request, identificador_objetivo=rol_actual.nombre)
             messages.success(request, 'El rol fue actualizado correctamente')
             return guardado_ok(request, reverse('inicio_rolCRUD'))

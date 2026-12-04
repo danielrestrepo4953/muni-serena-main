@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.db import connection
 from django.test import TestCase
-from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
 from configurarMetasApp.models import ItemMeta, Periodo
 
 from .decorators import user_has_capability, user_has_role_permission
@@ -18,29 +18,38 @@ def _permisos(codigos):
     return list(permiso.objects.filter(codigo__in=codigos))
 
 
-class ItemsPorPeriodoFieldTests(TestCase):
-    def test_importar_formulario_no_consulta_items_meta(self):
-        modulo = importlib.import_module('rolCRUDApp.forms')
-        with CaptureQueriesContext(connection) as consultas:
-            importlib.reload(modulo)
-        consultas_items = [
-            consulta for consulta in consultas.captured_queries
-            if 'configurarMetasApp_itemmeta' in consulta['sql']
-        ]
-        self.assertEqual(consultas_items, [])
+class FormularioRolSinItemsTests(TestCase):
+    def test_creacion_y_edicion_omiten_el_campo_y_preservan_items_existentes(self):
+        administrador = User.objects.create_superuser(username='super-roles')
+        perfil = administrador.security_profile
+        perfil.correo_verificado = True
+        perfil.save(update_fields=['correo_verificado'])
+        self.client.force_login(administrador)
 
-    def test_choices_se_agrupan_por_periodo(self):
+        rol_existente = rol.objects.create(nombre='Rol existente', descripcion='Rol con ítems')
         periodo = Periodo.objects.create(nombre='Período de prueba')
-        item = ItemMeta.objects.create(
-            periodo=periodo,
-            nombre='Ítem de prueba',
-            meta=10,
-            ponderacion=100,
-        )
-        from rolCRUDApp.forms import RolForm
+        item = ItemMeta.objects.create(periodo=periodo, nombre='Ítem de prueba', meta=10, ponderacion=100)
+        rol_existente.items.add(item)
+        crear = reverse('crearrol')
+        editar = reverse('editarrol', args=[rol_existente.pk])
+        for url in (crear, editar):
+            respuesta = self.client.get(url)
+            self.assertNotContains(respuesta, 'Ítems de meta asignados')
+            self.assertNotIn('items', respuesta.context['form'].fields)
 
-        choices = list(RolForm.base_fields['items'].choices)
-        self.assertEqual(choices, [(periodo.nombre, [(item.pk, item.nombre)])])
+        datos = {
+            'nombre': 'Rol actualizado', 'descripcion': 'Descripción de prueba',
+            'tipo_rol': 'user', 'ambito_acceso': 'local', 'estado': 'on',
+        }
+        self.assertEqual(self.client.post(editar, datos).status_code, 302)
+        rol_existente.refresh_from_db()
+        self.assertEqual(rol_existente.nombre, datos['nombre'])
+        self.assertEqual(list(rol_existente.items.all()), [item])
+
+        datos['nombre'] = 'Rol nuevo'
+        datos['items'] = [item.pk]
+        self.assertEqual(self.client.post(crear, datos).status_code, 302)
+        self.assertFalse(rol.objects.get(nombre='Rol nuevo').items.exists())
 
 
 class PermisoTests(TestCase):
