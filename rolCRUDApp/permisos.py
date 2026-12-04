@@ -34,7 +34,7 @@ CAPACIDADES_WEB = (
     'valida_evidencias', 'abrir_periodos', 'consultar_auditoria', 'reasigna_compromisos',
 )
 PERMISOS_RESERVADOS = frozenset({
-    'movil.adjuntar_global', 'acceso.vision_global', 'acceso.elegir_delegacion_vecinos', 'agenda.manage', 'agenda.manage_all', 'roles.create', 'roles.edit', 'roles.delete', 'roles.manage',
+    'movil.vision_global', 'movil.adjuntar_global', 'acceso.vision_global', 'acceso.elegir_delegacion_vecinos', 'agenda.manage', 'agenda.manage_all', 'roles.create', 'roles.edit', 'roles.delete', 'roles.manage',
 })
 
 

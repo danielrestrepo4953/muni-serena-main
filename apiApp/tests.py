@@ -151,3 +151,113 @@ class PermisosMovilesTests(TestCase):
             self.assertEqual(self.client.get('/media/evidencia.pdf').status_code, 404)
             rol_prueba.permisos.add(permiso.objects.get(codigo='evidencias.view'))
             self.assertEqual(self.client.get('/media/evidencia.pdf').status_code, 200)
+
+
+class AlcanceTuboMovilTests(TestCase):
+    url = '/api/tubo/'
+
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from agenda_colectiva.models import Compromiso
+        from gestion_institucional.models import Delegacion
+        from rolCRUDApp.models import UserRole, rol
+        from django.utils import timezone
+
+        self.centro = Delegacion.objects.create(nombre='Centro')
+        self.norte = Delegacion.objects.create(nombre='Norte')
+        self.inactiva = Delegacion.objects.create(nombre='Inactiva', activo=False)
+        self.usuario = get_user_model().objects.create_user(username='lector-terreno')
+        perfil = self.usuario.security_profile
+        perfil.delegacion = self.centro
+        perfil.correo_verificado = True
+        perfil.save(update_fields=['delegacion', 'correo_verificado'])
+        self.rol = rol.objects.create(nombre='Lector de terreno')
+        UserRole.objects.create(user=self.usuario, rol=self.rol)
+        self.otorgar('movil.tubo')
+        self.client.force_login(self.usuario)
+
+        for territorio in (self.centro, self.norte, self.inactiva):
+            Compromiso.objects.create(
+                vecino='Vecina de prueba', telefono='912345678',
+                territorio=territorio, descripcion='Seguimiento de prueba',
+                fecha_compromiso=timezone.localdate(),
+                responsable=self.usuario if territorio == self.centro else None,
+            )
+
+    def otorgar(self, codigo):
+        from rolCRUDApp.models import permiso
+
+        self.rol.permisos.add(permiso.objects.get(codigo=codigo))
+
+    def territorios(self, **query):
+        response = self.client.get(self.url, query)
+        self.assertEqual(response.status_code, 200)
+        return {compromiso['territorio_id'] for compromiso in response.json()['compromisos']}
+
+    def test_permiso_web_no_otorga_alcance_global_movil(self):
+        self.otorgar('acceso.vision_global')
+        self.assertEqual(self.territorios(), {self.centro.pk})
+        self.assertEqual(self.client.get(self.url, {'alcance': 'global'}).status_code, 403)
+
+    def test_alcance_local_y_global(self):
+        self.otorgar('movil.vision_global')
+        self.assertEqual(self.territorios(), {self.centro.pk})
+        self.assertEqual(self.territorios(alcance='global'), {self.centro.pk, self.norte.pk})
+        self.assertEqual(self.territorios(alcance='global', mine=1), {self.centro.pk})
+        self.assertIn('movil.vision_global', self.client.get('/api/me/').json()['mobile_permissions'])
+
+    def test_alcance_local_ignora_delegaciones_autorizadas_y_sesion_web(self):
+        perfil = self.usuario.security_profile
+        perfil.delegaciones_autorizadas.add(self.norte)
+        sesion = self.client.session
+        sesion['delegacion_activa_id'] = self.norte.pk
+        sesion.save()
+        self.otorgar('movil.vision_global')
+        self.assertEqual(self.territorios(alcance='local'), {self.centro.pk})
+
+        perfil.delegacion = self.inactiva
+        perfil.save(update_fields=['delegacion'])
+        self.assertEqual(self.territorios(), set())
+        perfil.delegacion = None
+        perfil.save(update_fields=['delegacion'])
+        self.assertEqual(self.territorios(), set())
+
+    def test_rechaza_seleccion_de_delegacion_y_parametros_ambiguos(self):
+        self.otorgar('movil.vision_global')
+        for ruta in (
+            '?alcance=otro', '?alcance=delegacion', '?alcance=global&delegacion_id=1',
+            '?delegacion_id=2', '?delegacion_id=', '?alcance=local&alcance=global',
+        ):
+            respuesta = self.client.get(self.url + ruta)
+            self.assertEqual(respuesta.status_code, 400)
+            self.assertEqual(respuesta.json()['error'], 'invalid_scope')
+        self.assertEqual(self.client.get('/api/tubo/delegaciones/').status_code, 404)
+
+    def test_vision_global_sola_no_da_acceso_al_tubo(self):
+        from rolCRUDApp.models import permiso
+
+        self.otorgar('movil.vision_global')
+        self.rol.permisos.remove(permiso.objects.get(codigo='movil.tubo'))
+        self.assertEqual(self.client.get(self.url, {'alcance': 'global'}).status_code, 403)
+
+    def test_adjunto_de_otra_delegacion_requiere_alcance_global_movil(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from django.test import override_settings
+
+        from agenda_colectiva.models import Compromiso
+        from evidenciasApp.models import Evidencia
+
+        Evidencia.objects.create(
+            titulo='Evidencia territorial', responsable='Persona de prueba',
+            delegacion=self.norte, compromiso=Compromiso.objects.get(territorio=self.norte),
+            imagen='territorio.pdf',
+        )
+        with TemporaryDirectory() as carpeta, override_settings(MEDIA_ROOT=carpeta):
+            Path(carpeta, 'territorio.pdf').write_bytes(b'%PDF prueba')
+            self.assertEqual(self.client.get('/media/territorio.pdf').status_code, 404)
+            self.otorgar('movil.vision_global')
+            respuesta = self.client.get('/media/territorio.pdf')
+            self.assertEqual(respuesta.status_code, 200)
+            respuesta.close()

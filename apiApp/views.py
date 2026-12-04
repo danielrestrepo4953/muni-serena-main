@@ -57,6 +57,8 @@ from .decorators import (
     api_permission_required,
 )
 
+from .tubo import compromisos_tubo_moviles
+
 User = get_user_model()
 
 
@@ -419,13 +421,21 @@ def api_csrf(request):
 
 @api_login_required
 @api_permission_required('movil.tubo')
+@require_GET
 def api_tubo(request):
+    alcances = request.GET.getlist('alcance')
+    alcance = alcances[0] if alcances else 'local'
+    if len(alcances) > 1 or alcance not in ('local', 'global') or 'delegacion_id' in request.GET:
+        return JsonResponse({'ok': False, 'error': 'invalid_scope'}, status=400)
+    if alcance == 'global' and not user_has_role_permission(request.user, 'movil.vision_global'):
+        return JsonResponse({'ok': False, 'error': 'permission_denied'}, status=403)
+
     queryset = (
         Compromiso.objects
         .select_related('responsable', 'territorio', 'trimestre')
         .prefetch_related('evidencias', 'actividades_app__evidencias')
     )
-    queryset = filtrar_revision_vigente(aplicar_filtro_delegacion(request, queryset, 'territorio'))
+    queryset = compromisos_tubo_moviles(request, queryset, alcance=alcance)
 
     estado = request.GET.get('estado', '').strip()
     if estado in dict(Compromiso.ESTADOS):
@@ -441,6 +451,7 @@ def api_tubo(request):
             'descripcion': compromiso.descripcion,
             'estado': compromiso.estado,
             'revision': compromiso.revision,
+            'territorio_id': compromiso.territorio_id,
             'territorio': compromiso.territorio.nombre if compromiso.territorio else None,
             'responsable': compromiso.nombre_responsable,
             'fecha_solicitud': compromiso.fecha_solicitud.isoformat() if compromiso.fecha_solicitud else None,
@@ -474,7 +485,7 @@ def api_tubo(request):
                 for actividad in compromiso.actividades_app.all()
             ],
         })
-    return JsonResponse({'ok': True, 'compromisos': compromisos})
+    return JsonResponse({'ok': True, 'alcance': alcance, 'compromisos': compromisos})
 
 
 @api_login_required

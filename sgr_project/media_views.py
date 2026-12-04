@@ -15,10 +15,10 @@ from django.http import FileResponse, Http404
 from ActividadesApp.models import EvidenciaActividad
 from agenda_colectiva.models import Compromiso
 from agenda_colectiva.services import (
-    filtrar_revision_vigente,
     puede_consultar_adjuntos,
     puede_gestionar_adjuntos_en_peticion,
 )
+from apiApp.tubo import compromisos_tubo_moviles
 from auditoriaApp.services import registrar_evento
 from correspondenciaApp.models import Carta
 from evidenciasApp.models import Evidencia
@@ -59,8 +59,10 @@ def _puede_ver(request, delegacion, propietario_id=None):
 def _tubo_movil_visible(request, compromiso):
     if not user_has_role_permission(request.user, 'movil.tubo'):
         return False
-    queryset = filtrar_revision_vigente(Compromiso.objects.filter(pk=compromiso.pk))
-    return aplicar_filtro_delegacion(request, queryset, 'territorio').exists()
+    alcance = 'global' if user_has_role_permission(request.user, 'movil.vision_global') else 'local'
+    return compromisos_tubo_moviles(
+        request, Compromiso.objects.filter(pk=compromiso.pk), alcance=alcance,
+    ).exists()
 
 
 def _permiso_evidencia(request, evidencia):

@@ -9,7 +9,7 @@ from rolCRUDApp.decorators import user_has_role_permission
 
 PERMISOS_MOVILES = frozenset({
     'movil.tubo', 'movil.social', 'movil.subir_evidencias', 'movil.validar_evidencias',
-    'movil.adjuntar_global',
+    'movil.adjuntar_global', 'movil.vision_global',
 })
 
 
