@@ -101,6 +101,24 @@ def delegacion_formulario(request, entrada, actividad=None):
     return delegacion, delegaciones
 
 
+def delegacion_consulta_formulario(request, actividad=None):
+    if actividad is None:
+        return delegacion_formulario(request, request.GET)
+
+    destinos = request.GET.getlist('delegacion_destino_id')
+    if not destinos:
+        return delegacion_formulario(request, {}, actividad)
+
+    destino = id_tubo(destinos[0]) if len(destinos) == 1 else None
+    if destino is None:
+        validar_error_campos({'delegacion_destino_id': ['Selecciona un identificador de delegación válido.']})
+    if destino != valores_actividad(actividad)['delegacion_id'] and not (
+        tiene_permiso(request, VISION_GLOBAL) and permiso_actividad(request, 'elegir_delegacion')
+    ):
+        raise ErrorTubo('permission_denied', 403)
+    return delegacion_formulario(request, {'delegacion_id': destino}, actividad)
+
+
 def funcionarios_formulario(request, delegacion, actividad=None):
     funcionarios = Funcionario.objects.filter(delegacion=delegacion, cuenta__is_active=True)
     if not permiso_actividad(request, 'asignar_funcionario'):
@@ -234,7 +252,7 @@ def formulario(request, actividad_id=None):
                     'funcionarios': [], 'items': [],
                 },
             }, headers={'Cache-Control': 'private, no-store'})
-    delegacion, delegaciones = delegacion_formulario(request, request.GET, actividad)
+    delegacion, delegaciones = delegacion_consulta_formulario(request, actividad)
     funcionarios = funcionarios_formulario(request, delegacion, actividad)
     valores = valores_actividad(actividad)
     mismo_territorio = not actividad or valores['delegacion_id'] == delegacion.pk
@@ -276,6 +294,8 @@ def delegacion_de_selector(request, entrada):
         actividad, _ = registro_para_accion(request, id_tubo(entrada['actividad_id']), 'editar')
     else:
         exigir(request, 'crear')
+    if request.method == 'GET':
+        return delegacion_consulta_formulario(request, actividad)[0]
     return delegacion_formulario(request, entrada, actividad)[0]
 
 

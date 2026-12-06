@@ -889,3 +889,51 @@ class RegistroActividadesMovilTests(TestCase):
         self.assertEqual(self.client.delete(registro, HTTP_IF_MATCH=f'"{version}"').status_code, 200)
         self.assertEqual(self.client.delete(registro, HTTP_IF_MATCH=f'"{version}"').status_code, 404)
         self.assertEqual(Funcionario.objects.get(pk=self.propia.funcionario_id).avance_actual, 1)
+
+
+    def test_catalogos_de_edicion_separan_delegacion_de_origen_y_destino(self):
+        from django.utils import timezone
+
+        from ActividadesApp.models import Actividad
+        from agenda_colectiva.models import Compromiso
+        from rolCRUDApp.models import permiso
+        from vecinosApp.models import Vecino
+
+        Actividad.objects.filter(pk=self.propia.pk).update(estado=Actividad.ESTADO_PENDIENTE)
+        self.otorgar_actividad('editar_propias', 'asignar_funcionario', 'buscar_vecinos', 'vincular_compromisos_ajenos')
+        vecino_centro = Vecino.objects.create(nombre='Vecina Centro', rut='12345678-5', territorio=self.centro)
+        vecino_norte = Vecino.objects.create(nombre='Vecina Norte', rut='12345679-3', territorio=self.norte)
+        compromiso = Compromiso.objects.create(vecino='Vecina Norte', territorio=self.norte,
+                                               fecha_compromiso=timezone.localdate())
+        self.rol.permisos.add(permiso.objects.get(codigo='movil.actividades_vision_global'))
+        origen = {'alcance': 'delegacion', 'delegacion_id': self.centro.pk}
+        destino = {**origen, 'delegacion_destino_id': self.norte.pk}
+        formulario = f'/api/actividades/{self.propia.pk}/formulario/'
+        vecinos = '/api/actividades/vecinos/'
+        compromisos = '/api/actividades/compromisos/'
+
+        anterior = self.client.get(formulario, origen).json()
+        self.assertEqual(anterior['valores']['delegacion_id'], self.centro.pk)
+        self.assertEqual(self.client.get(vecinos, {**origen, 'actividad_id': self.propia.pk}).json()
+                         ['resultados'][0]['id'], vecino_centro.pk)
+        for ruta in (formulario, vecinos, compromisos):
+            self.assertEqual(self.client.get(ruta, {**destino, 'actividad_id': self.propia.pk}).status_code, 403)
+
+        self.otorgar_actividad('elegir_delegacion')
+        respuesta = self.client.get(formulario, {**destino, 'funcionario_id': self.ajena.funcionario_id})
+        self.assertEqual(respuesta.status_code, 200, respuesta.content)
+        datos = respuesta.json()
+        self.assertEqual(datos['valores']['delegacion_id'], self.norte.pk)
+        self.assertEqual(datos['valores']['funcionario_id'], self.ajena.funcionario_id)
+        self.assertEqual(datos['version'], anterior['version'])
+        self.assertEqual(self.client.get(vecinos, {**destino, 'actividad_id': self.propia.pk}).json()
+                         ['resultados'][0]['id'], vecino_norte.pk)
+        self.assertEqual(self.client.get(compromisos, {**destino, 'actividad_id': self.propia.pk}).json()
+                         ['resultados'][0]['id'], compromiso.pk)
+        self.assertEqual(self.client.get(formulario, {
+            'alcance': 'global', 'delegacion_destino_id': self.norte.pk,
+        }).status_code, 200)
+        self.assertEqual(self.client.get(formulario, {**destino, 'delegacion_id': self.norte.pk}).status_code, 404)
+        self.assertEqual(self.client.get(formulario, {**origen, 'delegacion_destino_id': 'inválido'}).status_code, 400)
+        self.propia.refresh_from_db()
+        self.assertEqual(self.propia.delegacion_id, self.centro.pk)
