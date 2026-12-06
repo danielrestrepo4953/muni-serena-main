@@ -23,7 +23,6 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from agenda_colectiva.models import Compromiso
-from agenda_colectiva.services import filtrar_revision_vigente
 from atencion_social.models import CasoSocial
 from auditoriaApp.services import registrar_evento
 from evidenciasApp.forms import EvidenciaUploadForm
@@ -58,7 +57,11 @@ from .decorators import (
     api_permission_required,
 )
 
-from .tubo import compromisos_tubo_moviles, delegacion_principal_activa, delegaciones_visibles_tubo, id_tubo
+from .permisos_tubo import acciones_compromiso, permiso_compromiso
+from .tubo import (
+    alcance_visible_tubo, compromisos_tubo_moviles, delegacion_principal_activa,
+    delegaciones_visibles_tubo, id_tubo,
+)
 
 User = get_user_model()
 
@@ -447,7 +450,7 @@ def api_tubo(request):
 
     queryset = (
         Compromiso.objects
-        .select_related('responsable', 'territorio', 'trimestre')
+        .select_related('responsable', 'territorio', 'trimestre', 'programacion', 'unidad')
         .prefetch_related('evidencias', 'actividades_app__evidencias')
     )
     queryset = compromisos_tubo_moviles(request, queryset, alcance='global' if delegacion else alcance)
@@ -471,7 +474,11 @@ def datos_delegacion(delegacion):
 
 
 def serializar_tarjeta_tubo(request, compromiso):
+    acciones = acciones_compromiso(request, compromiso)
     return {
+        'version': compromiso.version,
+        'acciones': acciones,
+        'estados_disponibles': compromiso.estados_disponibles if 'mover' in acciones else [],
         'id': compromiso.pk,
         'vecino': compromiso.vecino,
         'descripcion': compromiso.descripcion,
@@ -547,7 +554,6 @@ def api_tubo_cumplimiento(request, delegacion_id=None):
 
 
 @api_login_required
-@api_permission_required('movil.subir_evidencias')
 @require_POST
 @transaction.atomic
 def api_subir_evidencia(request):
@@ -556,22 +562,27 @@ def api_subir_evidencia(request):
         data['compromiso'] = data['compromiso_id']
 
     delegacion = delegacion_filtro(request)
-    form = EvidenciaUploadForm(data, request.FILES, delegacion=delegacion)
-    compromisos = aplicar_filtro_delegacion(
-        request, filtrar_revision_vigente(Compromiso.objects.all()), 'territorio',
-    )
-    if not user_has_role_permission(request.user, 'movil.adjuntar_global'):
-        compromisos = compromisos.filter(responsable=request.user)
-    form.fields['compromiso'].queryset = compromisos
-    if not form.is_valid():
-        return JsonResponse({'ok': False, 'errors': form.errors}, status=400)
-
-    compromiso = form.cleaned_data['compromiso']
-    if compromiso is not None:
-        compromiso = compromisos.select_for_update().filter(pk=compromiso.pk).first()
-        if compromiso is None or not compromiso.editable:
+    compromiso = None
+    if data.get('compromiso'):
+        if not user_has_role_permission(request.user, 'movil.tubo'):
+            return JsonResponse({'ok': False, 'error': 'permission_denied'}, status=403)
+        visibles = compromisos_tubo_moviles(
+            request, Compromiso.objects.all(), alcance=alcance_visible_tubo(request.user),
+        )
+        compromiso = visibles.select_for_update().filter(pk=id_tubo(data['compromiso'])).first()
+        if compromiso is None:
+            return JsonResponse({'ok': False, 'error': 'not_found'}, status=404)
+        if not permiso_compromiso(request, compromiso, 'adjuntar'):
+            return JsonResponse({'ok': False, 'error': 'permission_denied'}, status=403)
+        if not compromiso.editable:
             return JsonResponse({'ok': False, 'error': 'compromiso_bloqueado'}, status=403)
         delegacion = compromiso.territorio
+    elif not user_has_role_permission(request.user, 'movil.subir_evidencias'):
+        return JsonResponse({'ok': False, 'error': 'permission_denied'}, status=403)
+
+    form = EvidenciaUploadForm(data, request.FILES, delegacion=delegacion)
+    if not form.is_valid():
+        return JsonResponse({'ok': False, 'errors': form.errors}, status=400)
 
     imagen = form.cleaned_data['imagen']
     extension = os.path.splitext(imagen.name)[1].lower()

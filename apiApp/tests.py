@@ -390,7 +390,14 @@ class AlcanceTuboMovilTests(TestCase):
         self.assertEqual(self.client.post(externa, datos, content_type='application/json').status_code, 403)
         nuevo = self.client.post(propia, datos, content_type='application/json')
         self.assertEqual(nuevo.status_code, 201, nuevo.content)
-        self.assertEqual(self.client.delete(f"{propia}{nuevo.json()['comentario']['id']}/").status_code, 200)
+        creado = nuevo.json()['comentario']
+        self.assertTrue(creado['puede_retirar'])
+        otro = propio.comentarios.create(contenido='Comentario de otra persona')
+        comentarios = {c['id']: c for c in self.client.get(propia).json()['comentarios']}
+        self.assertTrue(comentarios[creado['id']]['puede_retirar'])
+        self.assertFalse(comentarios[otro.pk]['puede_retirar'])
+        self.assertEqual(self.client.delete(f"{propia}{otro.pk}/").status_code, 403)
+        self.assertEqual(self.client.delete(f"{propia}{creado['id']}/").status_code, 200)
         self.otorgar('movil.tubo_gestionar_comentarios')
         self.assertEqual(self.client.post(externa, datos, content_type='application/json').status_code, 201)
 
@@ -418,11 +425,90 @@ class AlcanceTuboMovilTests(TestCase):
             datos = respuesta.json()
             self.assertEqual([x['estado'] for x in datos['resultados']], ['guardado', 'rechazado'])
             archivo = self.client.get(url).json()['evidencias'][0]
-            self.assertFalse(archivo['puede_retirar'])
-            self.otorgar('movil.tubo_retirar_adjuntos')
+            self.assertTrue(archivo['puede_retirar'])
             retiro = self.client.delete(f"{url}{archivo['id']}/", HTTP_IF_MATCH=f'"{datos["version"]}"')
             self.assertEqual(retiro.status_code, 200)
             self.assertEqual(self.client.get(url).json()['evidencias'], [])
+
+    def test_acciones_propias_siguen_al_responsable_en_tarjetas_y_escrituras(self):
+        from agenda_colectiva.models import Compromiso
+
+        propio = Compromiso.objects.get(territorio=self.centro)
+        ajeno = Compromiso.objects.get(territorio=self.norte)
+        for accion in ('editar_propios', 'mover_propios', 'retirar_propios', 'evidencias_propias'):
+            codigo = f'movil.tubo_{accion}'
+            self.otorgar(codigo)
+            self.assertIn(codigo, self.client.get('/api/me/').json()['mobile_permissions'])
+        url_ajeno = f'/api/tubo/compromisos/{ajeno.pk}/'
+        self.assertEqual(self.client.get(url_ajeno + 'formulario/').status_code, 404)
+        self.otorgar('movil.vision_global')
+
+        tarjetas = {c['id']: c for c in self.client.get(self.url, {'alcance': 'global'}).json()['compromisos']}
+        self.assertEqual(set(tarjetas[propio.pk]['acciones']), {'editar', 'mover', 'retirar', 'adjuntar'})
+        self.assertTrue(tarjetas[propio.pk]['estados_disponibles'])
+        self.assertEqual(tarjetas[ajeno.pk]['acciones'], [])
+        self.assertEqual(self.client.get(url_ajeno + 'formulario/').status_code, 403)
+        self.assertEqual(self.client.post(url_ajeno + 'estado/', {}, content_type='application/json').status_code, 403)
+        self.assertEqual(self.client.delete(url_ajeno).status_code, 403)
+
+        url_propio = f'/api/tubo/compromisos/{propio.pk}/'
+        self.assertEqual(self.client.get(url_propio + 'formulario/').status_code, 200)
+        cambio = {'version': propio.version, 'responsable_id': None}
+        self.assertEqual(self.client.patch(url_propio, cambio, content_type='application/json').status_code, 403)
+        Compromiso.objects.filter(pk=propio.pk).update(responsable=None)
+        cambio = {'version': propio.version, 'descripcion': 'Esta edición debe rechazarse'}
+        self.assertEqual(self.client.patch(url_propio, cambio, content_type='application/json').status_code, 403)
+
+    def test_carga_individual_usa_permisos_del_tubo_solo_para_compromisos(self):
+        from io import BytesIO
+        from tempfile import TemporaryDirectory
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from PIL import Image
+
+        from agenda_colectiva.models import Compromiso
+        from evidenciasApp.models import Evidencia
+        from rolCRUDApp.models import permiso
+
+        propio = Compromiso.objects.get(territorio=self.centro)
+        ajeno = Compromiso.objects.get(territorio=self.norte)
+        imagen = BytesIO()
+        Image.new('RGB', (2, 2)).save(imagen, format='PNG')
+
+        def subir(**campos):
+            return self.client.post('/api/evidencias/', {
+                'titulo': 'Fotografía de prueba',
+                'imagen': SimpleUploadedFile('prueba.png', imagen.getvalue()),
+                **campos,
+            })
+
+        self.otorgar('movil.subir_evidencias')
+        self.otorgar('movil.adjuntar_global')
+        self.otorgar('movil.vision_global')
+        with TemporaryDirectory() as carpeta, override_settings(MEDIA_ROOT=carpeta):
+            self.assertEqual(subir(compromiso=propio.pk).status_code, 403)
+            sin_compromiso = subir()
+            self.assertEqual(sin_compromiso.status_code, 201, sin_compromiso.content)
+            self.otorgar('movil.tubo_evidencias_propias')
+            self.assertEqual(subir(compromiso_id=ajeno.pk).status_code, 403)
+            self.rol.permisos.remove(permiso.objects.get(codigo='movil.subir_evidencias'))
+            self.assertEqual(subir().status_code, 403)
+            carga = subir(compromiso_id=propio.pk)
+            self.assertEqual(carga.status_code, 201, carga.content)
+
+        adjunto = Evidencia.objects.get(pk=carga.json()['id'])
+        self.assertEqual(adjunto.compromiso_id, propio.pk)
+        Evidencia.objects.filter(pk=adjunto.pk).update(subido_por=None)
+        propio.refresh_from_db()
+        url = f'/api/tubo/compromisos/{propio.pk}/evidencias/'
+        Compromiso.objects.filter(pk=propio.pk).update(estado=Compromiso.ESTADO_REALIZADO)
+        self.assertFalse(self.client.get(url).json()['evidencias'][0]['puede_retirar'])
+        bloqueo = self.client.delete(f'{url}{adjunto.pk}/', HTTP_IF_MATCH=f'"{propio.version}"')
+        self.assertEqual(bloqueo.json()['error'], 'evidence_required')
+        Compromiso.objects.filter(pk=propio.pk).update(estado=Compromiso.ESTADO_INGRESADO)
+        retiro = self.client.delete(f'{url}{adjunto.pk}/', HTTP_IF_MATCH=f'"{propio.version}"')
+        self.assertEqual(retiro.status_code, 200, retiro.content)
 
     def test_formulario_local_y_csrf_de_escritura(self):
         from django.test import Client

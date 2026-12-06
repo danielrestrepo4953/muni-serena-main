@@ -21,13 +21,13 @@ from evidenciasApp.forms import FORMATOS_IMAGEN, validar_adjunto_compromiso
 from evidenciasApp.models import Evidencia
 from evidenciasApp.views import _guardar_archivo_evidencia
 from loginApp.security import periodo_medicion_activo
-from rolCRUDApp.decorators import user_has_role_permission
 from sgr_project.utils import nombre_de_usuario
 from vecinosApp.forms import VecinoForm
 from vecinosApp.models import Vecino
 from vecinosApp.views import _filtro_busqueda_vecinos, _rut_visible
 
 from .decorators import api_login_required, api_permission_required
+from .permisos_tubo import edicion_permitida_por_estado, puede_comentar, permiso_compromiso, permiso_tubo
 from .tubo import alcance_visible_tubo, compromisos_tubo_moviles, delegacion_principal_activa, delegaciones_visibles_tubo, id_tubo
 from .views import datos_delegacion, serializar_tarjeta_tubo
 
@@ -59,13 +59,19 @@ def endpoint(*metodos):
 
 
 def permiso(request, accion):
-    codigo = 'movil.social' if accion == 'social' else f'movil.tubo_{accion}'
-    return user_has_role_permission(request.user, codigo)
+    return permiso_tubo(request, accion)
 
 
 def exigir(request, accion):
     if not permiso(request, accion):
         raise ErrorTubo('permission_denied', 403)
+
+
+def exigir_accion_compromiso(request, compromiso, accion):
+    if not permiso_compromiso(request, compromiso, accion):
+        raise ErrorTubo('permission_denied', 403)
+    if accion == 'editar' and not edicion_permitida_por_estado(request, compromiso):
+        raise ErrorTubo('invalid_transition')
 
 
 def compromiso_visible(request, pk):
@@ -160,34 +166,11 @@ def valores_compromiso(compromiso):
     }
 
 
-def puede_comentar(request, compromiso):
-    return not compromiso.es_historico and (
-        permiso(request, 'gestionar_comentarios')
-        or (compromiso.responsable_id == request.user.pk and permiso(request, 'comentar_propios'))
-    )
-
-
 def detalle(request, compromiso):
-    acciones = []
-    for accion, condicion in (
-        ('editar', not compromiso.es_historico),
-        ('mover', bool(compromiso.estados_disponibles)),
-        ('retirar', bool(compromiso.estados_disponibles)),
-        ('reasignar', bool(compromiso.estados_disponibles)),
-        ('reenviar', compromiso.editable and compromiso.estado == Compromiso.ESTADO_REALIZADO
-         and compromiso.revision == Compromiso.REVISION_CORRECCION),
-        ('adjuntar', compromiso.editable),
-    ):
-        if condicion and permiso(request, accion):
-            acciones.append(accion)
-    if puede_comentar(request, compromiso):
-        acciones.append('comentar')
     tarjeta = serializar_tarjeta_tubo(request, compromiso)
     ids = valores_compromiso(compromiso)
     return {
         **tarjeta, **{campo: ids[campo] for campo in CAMPOS_IDS}, 'telefono': compromiso.telefono,
-        'version': compromiso.version, 'acciones': acciones,
-        'estados_disponibles': compromiso.estados_disponibles if 'mover' in acciones else [],
         'vencido': compromiso.esta_vencido,
         'total_evidencias': len(tarjeta['evidencias']) + sum(len(a['evidencias']) for a in tarjeta['actividades']),
         'comentario_revision': compromiso.comentario_revision,
@@ -269,14 +252,14 @@ def registro(request, pk):
         return JsonResponse({'ok': True, 'compromiso': detalle(request, compromiso)})
     vigente(compromiso)
     if request.method == 'DELETE':
-        exigir(request, 'retirar')
+        exigir_accion_compromiso(request, compromiso, 'retirar')
         version_delete(request, compromiso)
         if not compromiso.estados_disponibles:
             raise ErrorTubo('invalid_transition')
         compromiso.delete(user=request.user)
         registrar_evento('Compromiso eliminado (recuperable)', request=request, identificador_objetivo=str(pk))
         return JsonResponse({'ok': True})
-    exigir(request, 'editar')
+    exigir_accion_compromiso(request, compromiso, 'editar')
     datos = cuerpo(request)
     version(compromiso, datos.get('version'))
     anterior = Compromiso.objects.get(pk=pk)
@@ -288,9 +271,9 @@ def registro(request, pk):
 
 @endpoint('POST')
 def mover(request, pk):
-    exigir(request, 'mover')
     compromiso = compromiso_visible(request, pk)
     vigente(compromiso)
+    exigir_accion_compromiso(request, compromiso, 'mover')
     datos = cuerpo(request)
     version(compromiso, datos.get('version'))
     observacion = datos.get('observacion', '')
@@ -338,10 +321,13 @@ def opciones(queryset, etiqueta=str):
 
 @endpoint('GET')
 def formulario(request, pk=None):
-    exigir(request, 'crear' if pk is None else 'editar')
-    compromiso = compromiso_visible(request, pk) if pk is not None else None
-    if compromiso:
+    compromiso = None
+    if pk is None:
+        exigir(request, 'crear')
+    else:
+        compromiso = compromiso_visible(request, pk)
         vigente(compromiso)
+        exigir_accion_compromiso(request, compromiso, 'editar')
     form, valores = datos_formulario(request, {
         campo: request.GET[campo] for campo in ('territorio_id', 'responsable_id') if campo in request.GET
     }, compromiso)
@@ -517,7 +503,10 @@ def datos_adjunto(request, pk, origen, titulo, url, puede_retirar=False):
 def evidencias(request, pk):
     compromiso = compromiso_visible(request, pk)
     if request.method == 'GET':
-        puede_retirar = permiso(request, 'retirar_adjuntos') and compromiso.editable and not protege_ultima_evidencia(compromiso)
+        puede_retirar = (
+            compromiso.editable and permiso_compromiso(request, compromiso, 'retirar_adjuntos')
+            and not protege_ultima_evidencia(compromiso)
+        )
         lista = [
             datos_adjunto(request, e.pk, 'compromiso', e.titulo, e.imagen_url, puede_retirar)
             for e in compromiso.evidencias.all()
@@ -528,8 +517,8 @@ def evidencias(request, pk):
             for e in actividad.evidencias.all()
         )
         return JsonResponse({'ok': True, 'version': compromiso.version, 'evidencias': lista})
-    exigir(request, 'adjuntar')
     vigente(compromiso)
+    exigir_accion_compromiso(request, compromiso, 'adjuntar')
     version(compromiso, request.POST.get('version'))
     if not compromiso.editable:
         raise ErrorTubo('invalid_transition')
@@ -561,9 +550,9 @@ def evidencias(request, pk):
 
 @endpoint('DELETE')
 def retirar_evidencia(request, pk, evidencia_id):
-    exigir(request, 'retirar_adjuntos')
     compromiso = compromiso_visible(request, pk)
     vigente(compromiso)
+    exigir_accion_compromiso(request, compromiso, 'retirar_adjuntos')
     version_delete(request, compromiso)
     if not compromiso.editable:
         raise ErrorTubo('invalid_transition')
