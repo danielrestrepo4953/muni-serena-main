@@ -97,6 +97,29 @@ class ActividadesAppTests(TestCase):
             item=self.item, cantidad=3,
         )
 
+    def test_opciones_del_formulario_buscan_vecinos_items_y_compromisos(self):
+        from agenda_colectiva.models import Compromiso
+
+        self.client.force_login(self.owner)
+        vecino = Vecino.objects.create(
+            nombre='Vecina Ejemplo', rut='12345678-5', telefono='912345678',
+            direccion='Calle Uno', territorio=self.delegacion,
+        )
+        compromiso = Compromiso.objects.create(
+            vecino='Vecina Ejemplo', responsable=self.owner, territorio=self.delegacion,
+            fecha_compromiso=timezone.localdate(),
+        )
+        url = reverse('opciones_actividad')
+        parametros = {'delegacion': self.delegacion.pk, 'funcionario': self.funcionario.pk}
+        for consulta in ('Vecina', '12345678'):
+            resultado = self.client.get(url, {**parametros, 'q': consulta})
+            self.assertEqual(resultado.status_code, 200)
+            self.assertEqual([v['value'] for v in resultado.json()['vecinos']], [vecino.pk])
+        resultado = self.client.get(url, parametros)
+        self.assertEqual(resultado.status_code, 200)
+        self.assertIn(self.item.pk, [item['id'] for item in resultado.json()['items']])
+        self.assertIn(compromiso.pk, [c['id'] for c in resultado.json()['compromisos']])
+
     def test_alta_global_preserva_autor_contacto_y_delegacion_destino(self):
         from .forms import ActividadForm
         from vecinosApp.models import Vecino

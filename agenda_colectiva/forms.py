@@ -22,6 +22,17 @@ def etiqueta_gestion(gestion):
     return f'Gestión {gestion.etapa} · {gestion.servicio} · {gestion.fecha:%d/%m/%Y}'
 
 
+def vecino_id_de_actividad(actividad):
+    if actividad.vecino_id:
+        return actividad.vecino_id
+    compromiso = actividad.compromiso
+    if compromiso:
+        return compromiso.vecino_padron_id or (
+            compromiso.caso_social.vecino_id if compromiso.caso_social_id else None
+        )
+    return None
+
+
 class CompromisoForm(SgrModelForm):
     textos_coherentes = ('mes_com',)
 
@@ -352,12 +363,7 @@ class CompromisoForm(SgrModelForm):
             datos['vecino'] = caso_social.nombre_vecino
             datos['telefono'] = caso_social.telefono
         elif actividad_origen:
-            compromiso_origen = actividad_origen.compromiso
-            self.instance.vecino_padron_id = actividad_origen.vecino_id or (
-                compromiso_origen.vecino_padron_id or (
-                    compromiso_origen.caso_social.vecino_id if compromiso_origen.caso_social_id else None
-                ) if compromiso_origen else None
-            )
+            self.instance.vecino_padron_id = vecino_id_de_actividad(actividad_origen)
             datos['vecino'] = actividad_origen.contacto
             datos['telefono'] = actividad_origen.telefono
         else:

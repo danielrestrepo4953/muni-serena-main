@@ -151,6 +151,26 @@ class CartaCompromisoTests(TestCase):
         self.assertEqual(form['fecha_recepcion'].value(), fecha_recepcion)
         self.assertEqual(form['fecha_respuesta'].value(), fecha_objetivo)
 
+    def test_editar_fechas_desde_modal_vuelve_al_kanban(self):
+        carta, compromiso = self._crear_carta_auto()
+        recepcion = timezone.localdate() - timedelta(days=2)
+        respuesta = recepcion + timedelta(days=21)
+        destino = f"http://testserver{reverse('cartas_kanban')}"
+        resultado = self.client.post(
+            reverse('editar_carta', args=[carta.pk]),
+            self._datos_carta(
+                compromiso=str(compromiso.pk), fecha_recepcion=recepcion.isoformat(),
+                fecha_respuesta=respuesta.isoformat(), dias_plazo='15',
+            ),
+            HTTP_REFERER=destino, HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(resultado.status_code, 200)
+        self.assertEqual(resultado.json(), {'redirect': destino})
+        carta.refresh_from_db()
+        compromiso.refresh_from_db()
+        self.assertEqual((carta.fecha_recepcion, carta.fecha_respuesta, carta.dias_plazo), (recepcion, respuesta, 21))
+        self.assertEqual((compromiso.fecha_solicitud, compromiso.fecha_compromiso), (recepcion, respuesta))
+
     def test_plazo_y_fecha_objetivo_se_sincronizan_en_ambos_sentidos(self):
         fecha_recepcion = timezone.localdate()
         form_desde_plazo = CartaForm(data=self._datos_carta(

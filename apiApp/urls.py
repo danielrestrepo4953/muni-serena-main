@@ -22,6 +22,7 @@ urlpatterns = [
     path('tubo/formulario/', tubo_gestion.formulario, name='api_tubo_formulario'),
     path('tubo/vecinos/', tubo_gestion.vecinos, name='api_tubo_vecinos'),
     path('tubo/origenes/casos/', tubo_gestion.casos, name='api_tubo_casos'),
+    path('tubo/origenes/casos/<int:caso_id>/contacto/', tubo_gestion.contacto_caso, name='api_tubo_contacto_caso'),
     path('tubo/origenes/casos/<int:caso_id>/gestiones/', tubo_gestion.gestiones, name='api_tubo_gestiones'),
     path('tubo/origenes/actividades/', tubo_gestion.actividades, name='api_tubo_actividades'),
     path('tubo/compromisos/', tubo_gestion.crear, name='api_tubo_crear'),

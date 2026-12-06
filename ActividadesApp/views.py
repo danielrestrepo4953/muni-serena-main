@@ -12,8 +12,9 @@ from django.views.decorators.http import require_GET, require_POST
 from agenda_colectiva.models import Compromiso
 from auditoriaApp.services import registrar_evento
 from configurarMetasApp.models import Periodo, periodo_vigente
+from ficha_desempeno.models import Funcionario
 from loginApp.security import filtrar_alcance_listado
-from loginApp.security import aplicar_filtro_delegacion, delegacion_activa_de, es_vision_global
+from loginApp.security import aplicar_filtro_delegacion, delegacion_activa_de, delegacion_de, es_vision_global
 from rolCRUDApp.decorators import (
     capability_required,
     role_permission_required,
@@ -23,6 +24,7 @@ from rolCRUDApp.decorators import (
 from sgr_project.forms import SgrForm
 from sgr_project.modal import eliminado_ok, guardado_ok, redirigir_a_modal, respuesta_formulario
 from sgr_project.paginacion import paginar
+from vecinosApp.models import Vecino
 
 from .forms import ActividadForm
 from .models import (
@@ -105,7 +107,6 @@ def _asociar_rut_vecino(actividades):
     import re
     import unicodedata
 
-    from vecinosApp.models import Vecino
 
     def clave(valor):
         texto = unicodedata.normalize('NFKD', str(valor or '')).encode('ascii', 'ignore').decode()
@@ -191,7 +192,10 @@ def opciones_actividad(request):
     territorio = request.GET.get('delegacion', '')
     if not territorio.isascii() or not territorio.isdigit() or len(territorio) > 18:
         return JsonResponse({})
-    permitidas = aplicar_filtro_delegacion(request, Delegacion.objects.filter(activo=True))
+    permitidas = Delegacion.objects.filter(activo=True)
+    if not es_vision_global(request.user):
+        propia = delegacion_activa_de(request) or delegacion_de(request.user)
+        permitidas = permitidas.filter(pk=getattr(propia, 'pk', None))
     delegacion = get_object_or_404(permitidas, pk=territorio)
     consulta = request.GET.get('q', '').strip()
     if consulta:

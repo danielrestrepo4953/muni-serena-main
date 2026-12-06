@@ -510,6 +510,77 @@ class AlcanceTuboMovilTests(TestCase):
         retiro = self.client.delete(f'{url}{adjunto.pk}/', HTTP_IF_MATCH=f'"{propio.version}"')
         self.assertEqual(retiro.status_code, 200, retiro.content)
 
+    def test_catalogos_paginados_y_contacto_social_por_seleccion(self):
+        from django.test import override_settings
+
+        from atencion_social.models import CasoSocial
+        from vecinosApp.models import Vecino
+
+        self.otorgar('movil.tubo_buscar_vecinos')
+        self.otorgar('movil.social')
+        for indice in range(16):
+            Vecino.objects.create(
+                nombre=f'Vecina de prueba {indice:02}', rut=f'{20000000 + indice}-0',
+                territorio=self.centro, telefono='912345678',
+            )
+            CasoSocial.objects.create(
+                nombre_vecino=f'Persona de prueba {indice:02}', rut_vecino=f'{20000000 + indice}-0',
+                delegacion=self.centro, telefono='912345678',
+            )
+        casos = '/api/tubo/origenes/casos/'
+        for ruta, tamano in (('/api/tubo/vecinos/', 10), (casos, 15)):
+            primera = self.client.get(ruta).json()
+            segunda = self.client.get(ruta, {'pagina': primera['paginacion']['siguiente']}).json()
+            self.assertEqual(len(primera['resultados']), tamano)
+            self.assertEqual(len(segunda['resultados']), 16 - tamano)
+            self.assertIsNone(segunda['paginacion']['siguiente'])
+            self.assertEqual(self.client.get(ruta, {'pagina': 0}).status_code, 400)
+            self.assertEqual(self.client.get(ruta, {'pagina': 3}).status_code, 404)
+            self.assertEqual(self.client.get(ruta, {'q': 'prueba 15'}).json()['resultados'][0]['nombre'][-2:], '15')
+
+        caso = CasoSocial.objects.filter(delegacion=self.centro).latest('pk')
+        self.assertNotIn('telefono', self.client.get(casos).json()['resultados'][0])
+        contacto = f'{casos}{caso.pk}/contacto/'
+        with override_settings(API_MASK_PII=True):
+            self.assertEqual(self.client.get(contacto).json()['contacto']['telefono'], '912345678')
+            detalle_social = self.client.get(f'/api/social/casos/{caso.pk}/').json()
+            self.assertNotEqual(detalle_social['case']['phone'], '912345678')
+        self.assertEqual(self.client.get(contacto, {'territorio_id': self.norte.pk}).status_code, 404)
+
+    def test_actividad_informa_contacto_y_bloquea_origen_incompleto(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from ActividadesApp.models import Actividad
+        from ficha_desempeno.models import Funcionario
+
+        self.otorgar('movil.tubo_vincular_actividad')
+        self.otorgar('movil.tubo_crear')
+        funcionario = Funcionario.objects.create(
+            nombre='Funcionario de prueba', cuenta=self.usuario, delegacion=self.centro,
+        )
+        actividad = Actividad.objects.create(
+            cuenta=self.usuario, funcionario=funcionario, contacto='Vecina de prueba',
+            telefono='912345678', descripcion='Seguimiento comunitario',
+        )
+        url = '/api/tubo/origenes/actividades/'
+        opcion = self.client.get(url).json()['resultados'][0]
+        self.assertTrue(opcion['seleccionable'])
+        self.assertIsNone(opcion['vecino_id'])
+        self.assertEqual((opcion['vecino_nombre'], opcion['telefono']), ('Vecina de prueba', '912345678'))
+
+        Actividad.objects.filter(pk=actividad.pk).update(telefono='')
+        self.assertFalse(self.client.get(url).json()['resultados'][0]['seleccionable'])
+        resultado = self.client.post('/api/tubo/compromisos/', {
+            'actividad_origen_id': actividad.pk, 'territorio_id': self.centro.pk,
+            'vecino': 'Vecina de prueba', 'telefono': '912345678',
+            'descripcion': 'Seguimiento comunitario',
+            'fecha_compromiso': (timezone.localdate() + timedelta(days=5)).isoformat(),
+        }, content_type='application/json')
+        self.assertEqual(resultado.status_code, 400)
+        self.assertIn('actividad_origen_id', resultado.json()['campos'])
+
     def test_formulario_local_y_csrf_de_escritura(self):
         from django.test import Client
 

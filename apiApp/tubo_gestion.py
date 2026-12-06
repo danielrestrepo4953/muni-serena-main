@@ -4,12 +4,14 @@ from functools import wraps
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.core.paginator import EmptyPage, Paginator
 from django.db import transaction
+from django.db.models import Q
 from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
 
 from ActividadesApp.models import Actividad
-from agenda_colectiva.forms import CompromisoForm, etiqueta_gestion
+from agenda_colectiva.forms import CompromisoForm, etiqueta_gestion, vecino_id_de_actividad
 from agenda_colectiva.models import Compromiso
 from agenda_colectiva.services import (
     guardar_edicion_compromiso, mover_compromiso, reenviar_a_revision,
@@ -225,9 +227,14 @@ def datos_formulario(request, entrada, compromiso=None):
 
 
 def validar_formulario(form):
-    if not form.is_valid():
+    errores = form.errors
+    if isinstance(form, CompromisoForm) and 'actividad_origen' in form.changed_data:
+        actividad = form.cleaned_data.get('actividad_origen')
+        if actividad and not actividad_con_contacto(actividad):
+            form.add_error('actividad_origen', 'La actividad no tiene nombre y teléfono de contacto completos.')
+    if errores:
         inverso = {campo: nombre for nombre, campo in CAMPOS_IDS.items()}
-        validar_error_campos({inverso.get(campo, campo): list(errores) for campo, errores in form.errors.items()})
+        validar_error_campos({inverso.get(campo, campo): list(mensajes) for campo, mensajes in errores.items()})
 
 
 @endpoint('POST')
@@ -370,6 +377,25 @@ def territorio_formulario(request, valores):
     return delegacion_visible(request, valores.get('territorio_id', principal.pk if principal else None))
 
 
+def catalogo_paginado(request, queryset, por_pagina, serializar):
+    numero = id_tubo(request.GET.get('pagina', '1'))
+    if numero is None:
+        validar_error_campos({'pagina': ['Ingresa un número de página positivo.']})
+    try:
+        pagina = Paginator(queryset, por_pagina).page(numero)
+    except EmptyPage:
+        raise ErrorTubo('not_found', 404)
+    return JsonResponse({
+        'ok': True,
+        'resultados': [serializar(objeto) for objeto in pagina],
+        'paginacion': {
+            'pagina': pagina.number,
+            'por_pagina': por_pagina,
+            'siguiente': pagina.next_page_number() if pagina.has_next() else None,
+        },
+    }, headers={'Cache-Control': 'private, no-store'})
+
+
 @endpoint('GET', 'POST')
 def vecinos(request):
     exigir(request, 'buscar_vecinos' if request.method == 'GET' else 'crear_vecino')
@@ -378,10 +404,9 @@ def vecinos(request):
     if request.method == 'GET':
         consulta = request.GET.get('q', '').strip()
         resultados = Vecino.objects.filter(territorio=territorio, estado=True)
-        resultados = resultados.filter(_filtro_busqueda_vecinos(consulta)) if 2 <= len(consulta) <= 150 else resultados.none()
-        return JsonResponse({'ok': True, 'resultados': [
-            datos_vecino(v) for v in resultados.order_by('nombre', 'pk')[:10]
-        ]})
+        if consulta:
+            resultados = resultados.filter(_filtro_busqueda_vecinos(consulta)) if 2 <= len(consulta) <= 150 else resultados.none()
+        return catalogo_paginado(request, resultados.order_by('nombre', 'pk'), 10, datos_vecino)
     form = VecinoForm({**datos, 'territorio': territorio.pk, 'estado': True},
                      delegacion_fija=territorio, permitir_delegacion=False)
     validar_formulario(form)
@@ -396,14 +421,30 @@ def casos(request):
     territorio = territorio_formulario(request, request.GET)
     consulta = request.GET.get('q', '').strip()
     resultados = CasoSocial.objects.filter(delegacion=territorio)
-    if not 1 <= len(consulta) <= 150:
-        resultados = resultados.none()
-    else:
+    if consulta:
         from atencion_social.views import filtro_busqueda_casos
-        resultados = resultados.filter(filtro_busqueda_casos(consulta))
-    return JsonResponse({'ok': True, 'resultados': opciones(
-        resultados.order_by('-pk')[:15], lambda c: f'Caso #{c.pk} · {c.nombre_vecino}',
-    )})
+
+        resultados = resultados.filter(filtro_busqueda_casos(consulta)) if len(consulta) <= 150 else resultados.none()
+    return catalogo_paginado(
+        request, resultados.order_by('-pk'), 15,
+        lambda caso: {'id': caso.pk, 'nombre': f'Caso #{caso.pk} · {caso.nombre_vecino}'},
+    )
+
+
+@endpoint('GET')
+def contacto_caso(request, caso_id):
+    exigir(request, 'social')
+    territorio = territorio_formulario(request, request.GET)
+    caso = CasoSocial.objects.filter(pk=caso_id, delegacion=territorio).first()
+    if caso is None:
+        raise ErrorTubo('not_found', 404)
+    return JsonResponse({
+        'ok': True,
+        'contacto': {
+            'id': caso.pk, 'vecino_id': caso.vecino_id, 'vecino_nombre': caso.nombre_vecino,
+            'telefono': caso.telefono or None,
+        },
+    }, headers={'Cache-Control': 'private, no-store'})
 
 
 @endpoint('GET')
@@ -419,6 +460,10 @@ def gestiones(request, caso_id):
     )})
 
 
+def actividad_con_contacto(actividad):
+    return bool((actividad.contacto or '').strip() and (actividad.telefono or '').strip())
+
+
 @endpoint('GET')
 def actividades(request):
     exigir(request, 'vincular_actividad')
@@ -427,13 +472,20 @@ def actividades(request):
     if responsable_id != request.user.pk:
         exigir(request, 'reasignar')
     consulta = request.GET.get('q', '').strip()
-    actividades = Actividad.objects.filter(delegacion=territorio, cuenta_id=responsable_id)
+    actividades = Actividad.objects.filter(delegacion=territorio, cuenta_id=responsable_id).select_related(
+        'compromiso__caso_social',
+    )
     if consulta:
-        from django.db.models import Q
         actividades = actividades.filter(Q(descripcion__icontains=consulta) | Q(codigo_evidencia__icontains=consulta))
-    return JsonResponse({'ok': True, 'resultados': opciones(
-        actividades.order_by('-fecha', '-pk')[:15], lambda a: f'ACT-{a.pk} · {a.descripcion}',
-    )})
+    return JsonResponse({'ok': True, 'resultados': [
+        {
+            'id': actividad.pk, 'nombre': f'ACT-{actividad.pk} · {actividad.descripcion}',
+            'vecino_nombre': actividad.contacto or None, 'telefono': actividad.telefono or None,
+            'vecino_id': vecino_id_de_actividad(actividad),
+            'seleccionable': actividad_con_contacto(actividad),
+        }
+        for actividad in actividades.order_by('-fecha', '-pk')[:15]
+    ]}, headers={'Cache-Control': 'private, no-store'})
 
 
 def puede_retirar_comentario(request, compromiso, comentario):
