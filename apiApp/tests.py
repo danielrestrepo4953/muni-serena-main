@@ -665,3 +665,103 @@ class AlcanceTuboMovilTests(TestCase):
         )
         self.assertEqual(respuesta.status_code, 400)
         self.assertEqual(respuesta.json()['error'], 'validation_error')
+
+
+class RegistroActividadesMovilTests(TestCase):
+    def setUp(self):
+        from datetime import timedelta
+
+        from django.contrib.auth import get_user_model
+        from django.utils import timezone
+
+        from ActividadesApp.models import Actividad, EvidenciaActividad
+        from configurarMetasApp.models import Periodo
+        from ficha_desempeno.models import Funcionario
+        from gestion_institucional.models import Delegacion
+        from gestorPeriodosApp.models import InstanciaProgramacion, ProgramacionPeriodo
+        from rolCRUDApp.models import UserRole, permiso, rol
+
+        self.centro = Delegacion.objects.create(nombre='Centro')
+        self.norte = Delegacion.objects.create(nombre='Norte')
+        self.usuario = get_user_model().objects.create_user(username='terreno')
+        perfil = self.usuario.security_profile
+        perfil.correo_verificado = True
+        perfil.delegacion = self.centro
+        perfil.save()
+        self.rol = rol.objects.create(nombre='Registro móvil')
+        UserRole.objects.create(user=self.usuario, rol=self.rol)
+        self.rol.permisos.add(permiso.objects.get(codigo='movil.actividades'))
+        self.client.force_login(self.usuario)
+
+        otra_cuenta = get_user_model().objects.create_user(username='segundo')
+        funcionario = Funcionario.objects.create(nombre='Funcionario Centro', cuenta=self.usuario, delegacion=self.centro)
+        otro = Funcionario.objects.create(nombre='Funcionario Norte', cuenta=otra_cuenta, delegacion=self.norte)
+        hoy = timezone.localdate()
+        inicio = hoy - timedelta(days=10)
+        periodo = Periodo.objects.create(nombre='Medición trimestral vigente', fecha_inicio=inicio, fecha_fin=hoy)
+        actual = InstanciaProgramacion.objects.create(periodo=periodo, numero=2)
+        anterior = InstanciaProgramacion.objects.create(periodo=periodo, numero=1)
+        for delegacion in (self.centro, self.norte):
+            ProgramacionPeriodo.objects.create(
+                periodo=periodo, instancia=actual, delegacion=delegacion, estado=ProgramacionPeriodo.ESTADO_ACTIVO,
+                inicio_real=inicio, fecha_inicio=inicio, fecha_fin=hoy,
+            )
+            ProgramacionPeriodo.objects.create(
+                periodo=periodo, instancia=anterior, delegacion=delegacion, estado=ProgramacionPeriodo.ESTADO_CERRADO,
+                inicio_real=inicio - timedelta(days=10), fecha_inicio=inicio - timedelta(days=10),
+                fecha_fin=inicio - timedelta(days=1), cierre_real=inicio - timedelta(days=1),
+            )
+        self.anterior = anterior
+        base = {'contacto': 'Vecina de prueba', 'telefono': '912345678', 'descripcion': 'Gestión comunitaria de prueba'}
+        self.propia = Actividad.objects.create(
+            **base, cuenta=self.usuario, funcionario=funcionario, fecha=hoy,
+            estado=Actividad.ESTADO_APROBADA, observacion_verificacion='Revisión de prueba',
+        )
+        self.ajena = Actividad.objects.create(**base, cuenta=otra_cuenta, funcionario=otro, fecha=hoy)
+        self.historica = Actividad.objects.create(
+            **base, cuenta=self.usuario, funcionario=funcionario, fecha=inicio - timedelta(days=1),
+        )
+        EvidenciaActividad.objects.create(
+            actividad=self.propia, subido_por=self.usuario, archivo='evidencias/actividades/prueba.pdf',
+        )
+
+    def test_alcance_propio_y_detalle_con_telefono(self):
+        lista = self.client.get('/api/actividades/').json()
+        self.assertEqual(lista['paginacion'], {'pagina': 1, 'por_pagina': 20, 'siguiente': None})
+        self.assertEqual([a['id'] for a in lista['resultados']], [self.propia.pk])
+        actividad = lista['resultados'][0]
+        self.assertNotIn('telefono', actividad)
+        self.assertEqual(actividad['estado'], 'Aprobada')
+        self.assertEqual(actividad['comentario_verificador'], 'Revisión de prueba')
+        self.assertEqual(actividad['evidencias'][0]['nombre'], 'prueba.pdf')
+        self.assertNotIn('url', actividad['evidencias'][0])
+        detalle = self.client.get(f'/api/actividades/{self.propia.pk}/')
+        self.assertEqual(detalle.json()['actividad']['telefono'], '912345678')
+        self.assertIn('no-store', detalle['Cache-Control'])
+        for registro in (self.ajena, self.historica):
+            self.assertEqual(self.client.get(f'/api/actividades/{registro.pk}/').status_code, 404)
+        self.assertEqual(self.client.get('/api/actividades/', {'alcance': 'global'}).status_code, 403)
+        self.assertEqual(self.client.get('/api/actividades/', {'instancia_id': self.anterior.pk}).status_code, 403)
+        self.assertEqual(self.client.post('/api/actividades/').status_code, 405)
+
+    def test_vision_global_filtra_por_delegacion_y_por_instancia_cerrada(self):
+        from rolCRUDApp.models import permiso
+
+        self.rol.permisos.add(permiso.objects.get(codigo='movil.actividades_vision_global'))
+        catalogo = self.client.get('/api/actividades/catalogos/', {'alcance': 'global'}).json()
+        self.assertEqual([d['id'] for d in catalogo['delegaciones']], [self.centro.pk, self.norte.pk])
+        self.assertEqual([p['instancia_id'] for p in catalogo['periodos']], [self.anterior.pk])
+        filtro = {'alcance': 'delegacion', 'delegacion_id': self.norte.pk}
+        lista = self.client.get('/api/actividades/', filtro).json()
+        self.assertEqual([a['id'] for a in lista['resultados']], [self.ajena.pk])
+        self.assertEqual(self.client.get(f'/api/actividades/{self.propia.pk}/', filtro).status_code, 404)
+        filtro = {'alcance': 'global', 'instancia_id': self.anterior.pk}
+        lista = self.client.get('/api/actividades/', filtro).json()
+        self.assertEqual([a['id'] for a in lista['resultados']], [self.historica.pk])
+        self.assertEqual(self.client.get(f'/api/actividades/{self.historica.pk}/', filtro).status_code, 200)
+        permisos = self.client.get('/api/me/').json()['mobile_permissions']
+        self.assertIn('movil.actividades', permisos)
+        self.assertIn('movil.actividades_vision_global', permisos)
+        self.assertNotIn('movil.tubo', permisos)
+        self.rol.permisos.remove(permiso.objects.get(codigo='movil.actividades'))
+        self.assertEqual(self.client.get('/api/actividades/', filtro).status_code, 403)

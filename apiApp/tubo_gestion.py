@@ -39,10 +39,10 @@ class ErrorTubo(Exception):
         self.respuesta = JsonResponse({'ok': False, 'error': codigo, **datos}, status=status)
 
 
-def endpoint(*metodos):
+def endpoint(*metodos, permiso_base='movil.tubo'):
     def decorar(funcion):
         @api_login_required
-        @api_permission_required('movil.tubo')
+        @api_permission_required(permiso_base)
         @require_http_methods(metodos)
         @wraps(funcion)
         def ejecutar(request, *args, **kwargs):

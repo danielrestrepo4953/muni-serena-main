@@ -1,0 +1,184 @@
+from mimetypes import guess_type
+from pathlib import PurePosixPath
+
+from django.db.models import Q
+from django.db.models.functions import Coalesce
+from django.http import JsonResponse
+from django.utils import timezone
+
+from ActividadesApp.models import Actividad
+from configurarMetasApp.models import Periodo, periodo_vigente
+from gestion_institucional.models import Delegacion
+from gestorPeriodosApp.models import ProgramacionPeriodo
+from gestorPeriodosApp.services import periodo_con_programacion
+from rolCRUDApp.decorators import user_has_role_permission
+from sgr_project.utils import nombre_de_usuario
+
+from .tubo import id_tubo
+from .tubo_gestion import ErrorTubo, catalogo_paginado, endpoint, validar_error_campos
+
+
+PERMISO = 'movil.actividades'
+VISION_GLOBAL = 'movil.actividades_vision_global'
+
+
+def alcance_actividades(request):
+    alcance = request.GET.get('alcance', 'propio')
+    ids = request.GET.getlist('delegacion_id')
+    if (len(request.GET.getlist('alcance')) > 1 or alcance not in ('propio', 'delegacion', 'global')
+            or (len(ids) != 1 if alcance == 'delegacion' else bool(ids))):
+        raise ErrorTubo('invalid_scope', 400)
+    delegaciones = Delegacion.objects.filter(activo=True)
+    if alcance != 'propio':
+        if not user_has_role_permission(request.user, VISION_GLOBAL):
+            raise ErrorTubo('permission_denied', 403)
+        if alcance == 'delegacion':
+            delegacion_id = id_tubo(ids[0])
+            if delegacion_id is None:
+                raise ErrorTubo('invalid_scope', 400)
+            delegaciones = delegaciones.filter(pk=delegacion_id)
+            if not delegaciones.exists():
+                raise ErrorTubo('not_found', 404)
+    return alcance, delegaciones
+
+
+def periodos_legados():
+    return Periodo.objects.exclude(pk__in=ProgramacionPeriodo.objects.values('periodo_id'))
+
+
+def periodos_consultados(request, delegaciones):
+    filtros = {campo: request.GET.getlist(campo) for campo in ('instancia_id', 'periodo_id')}
+    presentes = {campo: valores for campo, valores in filtros.items() if valores}
+    if not presentes:
+        periodos = {}
+        for delegacion in delegaciones:
+            periodo = periodo_vigente(delegacion=delegacion)
+            if periodo and periodo.fecha_inicio and periodo.fecha_fin and (
+                periodo.fecha_inicio <= timezone.localdate() <= periodo.fecha_fin
+            ):
+                periodos[delegacion.pk] = periodo
+        return periodos
+
+    if not user_has_role_permission(request.user, VISION_GLOBAL):
+        raise ErrorTubo('permission_denied', 403)
+    if len(presentes) != 1:
+        validar_error_campos({'periodo': ['Elige una instancia o un período histórico.']})
+    campo, valores = next(iter(presentes.items()))
+    identificador = id_tubo(valores[0]) if len(valores) == 1 else None
+    if identificador is None:
+        validar_error_campos({campo: ['Selecciona un identificador válido.']})
+    if campo == 'instancia_id':
+        cerradas = ProgramacionPeriodo.objects.filter(
+            instancia_id=identificador, delegacion__in=delegaciones, estado=ProgramacionPeriodo.ESTADO_CERRADO,
+        ).select_related('periodo')
+        periodos = {p.delegacion_id: periodo_con_programacion(p) for p in cerradas}
+    else:
+        periodo = periodos_legados().filter(pk=identificador, estado=Periodo.ESTADO_CERRADO).first()
+        periodos = {delegacion.pk: periodo for delegacion in delegaciones} if periodo else {}
+    if not periodos:
+        raise ErrorTubo('not_found', 404)
+    return periodos
+
+
+def actividades_consultadas(request):
+    alcance, delegaciones = alcance_actividades(request)
+    actividades = Actividad.objects.annotate(
+        delegacion_efectiva_id=Coalesce('delegacion_id', 'funcionario__delegacion_id'),
+    ).filter(
+        Q(compromiso__isnull=True) | Q(compromiso__eliminado=False),
+    )
+    if alcance == 'propio':
+        actividades = actividades.filter(cuenta=request.user)
+        delegaciones = delegaciones.filter(pk__in=actividades.values('delegacion_efectiva_id'))
+    periodos = periodos_consultados(request, delegaciones)
+    filtro = Q(pk__in=[])
+    for delegacion_id, periodo in periodos.items():
+        programacion = getattr(periodo, 'programacion', None)
+        if programacion:
+            pertenece = Q(item__programacion_id=programacion.pk)
+        else:
+            pertenece = Q(item__programacion__isnull=True, item__item_meta__periodo_id=periodo.pk)
+        if periodo.fecha_inicio and periodo.fecha_fin:
+            pertenece |= Q(item__isnull=True, fecha__range=(periodo.fecha_inicio, periodo.fecha_fin))
+        filtro |= Q(delegacion_efectiva_id=delegacion_id) & pertenece
+    actividades = actividades.filter(filtro).select_related(
+        'cuenta', 'funcionario__delegacion', 'delegacion', 'item',
+    ).prefetch_related('evidencias').order_by('-fecha', '-pk')
+    return actividades, periodos
+
+
+def datos_periodo(periodo):
+    programacion = getattr(periodo, 'programacion', None)
+    return {
+        'id': periodo.pk,
+        'instancia_id': programacion.instancia_id if programacion else None,
+        'nombre': periodo.nombre, 'fecha_inicio': periodo.fecha_inicio, 'fecha_fin': periodo.fecha_fin,
+        'estado': periodo.estado,
+    }
+
+
+def datos_actividad(actividad, periodo, *, detalle=False):
+    delegacion = actividad.delegacion or actividad.funcionario.delegacion
+    datos = {
+        'id': actividad.pk, 'fecha': actividad.fecha, 'descripcion': actividad.descripcion,
+        'propietario': {'id': actividad.cuenta_id, 'nombre': nombre_de_usuario(actividad.cuenta)},
+        'delegacion': {'id': delegacion.pk, 'nombre': delegacion.nombre},
+        'contacto': actividad.contacto,
+        'item': {'id': actividad.item_id, 'nombre': actividad.item.nombre} if actividad.item_id else None,
+        'periodo': datos_periodo(periodo),
+        'compromiso': {'id': actividad.compromiso_id, 'folio': f'COMP-{actividad.compromiso_id}'}
+        if actividad.compromiso_id else None,
+        'estado': actividad.estado, 'comentario_verificador': actividad.observacion_verificacion,
+        'codigo_evidencia': actividad.codigo_evidencia,
+        'evidencias': [
+            {'id': evidencia.pk, 'nombre': PurePosixPath(evidencia.archivo.name or '').name,
+             'tipo_mime': guess_type(evidencia.archivo.name or '')[0], 'subido_en': evidencia.subido_en}
+            for evidencia in actividad.evidencias.all()
+        ],
+    }
+    if detalle:
+        datos['telefono'] = actividad.telefono or None
+    return datos
+
+
+@endpoint('GET', permiso_base=PERMISO)
+def listado(request):
+    actividades, periodos = actividades_consultadas(request)
+    return catalogo_paginado(
+        request, actividades, 20,
+        lambda actividad: datos_actividad(actividad, periodos[actividad.delegacion_efectiva_id]),
+    )
+
+
+@endpoint('GET', permiso_base=PERMISO)
+def detalle(request, actividad_id):
+    actividades, periodos = actividades_consultadas(request)
+    actividad = actividades.filter(pk=actividad_id).first()
+    if actividad is None:
+        raise ErrorTubo('not_found', 404)
+    return JsonResponse({
+        'ok': True,
+        'actividad': datos_actividad(actividad, periodos[actividad.delegacion_efectiva_id], detalle=True),
+    }, headers={'Cache-Control': 'private, no-store'})
+
+
+@endpoint('GET', permiso_base=PERMISO)
+def catalogos(request):
+    if not user_has_role_permission(request.user, VISION_GLOBAL):
+        raise ErrorTubo('permission_denied', 403)
+    alcance, delegaciones = alcance_actividades(request)
+    cerradas = ProgramacionPeriodo.objects.filter(
+        delegacion__in=delegaciones, estado=ProgramacionPeriodo.ESTADO_CERRADO,
+    ).select_related('periodo').order_by('-fecha_inicio', '-pk')
+    instancias = {}
+    for programacion in cerradas:
+        instancias.setdefault(programacion.instancia_id, datos_periodo(periodo_con_programacion(programacion)))
+    historicos = [*instancias.values(), *(
+        datos_periodo(periodo) for periodo in periodos_legados().filter(estado=Periodo.ESTADO_CERRADO)
+    )]
+    historicos.sort(key=lambda p: (p['fecha_inicio'] is not None, p['fecha_inicio'], p['id']), reverse=True)
+    return JsonResponse({
+        'ok': True,
+        'delegaciones': list(delegaciones.order_by('nombre', 'pk').values('id', 'nombre')),
+        'periodos': historicos if alcance != 'propio' else [],
+    }, headers={'Cache-Control': 'private, no-store'})
