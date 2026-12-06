@@ -742,7 +742,7 @@ class RegistroActividadesMovilTests(TestCase):
             self.assertEqual(self.client.get(f'/api/actividades/{registro.pk}/').status_code, 404)
         self.assertEqual(self.client.get('/api/actividades/', {'alcance': 'global'}).status_code, 403)
         self.assertEqual(self.client.get('/api/actividades/', {'instancia_id': self.anterior.pk}).status_code, 403)
-        self.assertEqual(self.client.post('/api/actividades/').status_code, 405)
+        self.assertEqual(self.client.post('/api/actividades/').status_code, 403)
 
     def test_vision_global_filtra_por_delegacion_y_por_instancia_cerrada(self):
         from rolCRUDApp.models import permiso
@@ -765,3 +765,127 @@ class RegistroActividadesMovilTests(TestCase):
         self.assertNotIn('movil.tubo', permisos)
         self.rol.permisos.remove(permiso.objects.get(codigo='movil.actividades'))
         self.assertEqual(self.client.get('/api/actividades/', filtro).status_code, 403)
+
+
+    def otorgar_actividad(self, *acciones):
+        from rolCRUDApp.models import permiso
+
+        self.rol.permisos.add(*permiso.objects.filter(
+            codigo__in=[f'movil.actividades_{accion}' for accion in acciones],
+        ))
+
+    def test_alta_y_edicion_vinculan_compromiso_ajeno_sin_reasignar(self):
+        from django.utils import timezone
+
+        from ActividadesApp.models import Actividad
+        from agenda_colectiva.models import Compromiso
+        from vecinosApp.models import Vecino
+
+        self.otorgar_actividad('crear', 'editar_propias', 'buscar_vecinos')
+        compromiso = Compromiso.objects.create(
+            vecino='Vecina del compromiso', telefono='987654321', territorio=self.centro,
+            fecha_compromiso=timezone.localdate(), responsable=self.ajena.cuenta,
+        )
+        vecino = Vecino.objects.create(nombre='Vecino de prueba', rut='12345678-5', territorio=self.centro, telefono='912345678')
+        datos = {
+            'fecha': timezone.localdate().isoformat(), 'descripcion': 'Seguimiento comunitario de prueba',
+            'vecino_id': vecino.pk, 'compromiso_id': compromiso.pk,
+        }
+        url = '/api/actividades/'
+        self.assertEqual(self.client.get(url + 'formulario/').status_code, 200)
+        self.assertEqual(self.client.get(url + 'vecinos/').json()['resultados'][0]['id'], vecino.pk)
+        self.assertEqual(self.client.post(url, datos, content_type='application/json').status_code, 400)
+        self.otorgar_actividad('vincular_compromisos_ajenos')
+        self.assertEqual(self.client.get(url + 'compromisos/').json()['resultados'][0]['id'], compromiso.pk)
+        alta = self.client.post(url, datos, content_type='application/json')
+        self.assertEqual(alta.status_code, 201, alta.content)
+        respuesta = alta.json()['actividad']
+        actividad = Actividad.objects.get(pk=respuesta['id'])
+        self.assertEqual(actividad.cuenta_id, self.usuario.pk)
+        self.assertIsNone(actividad.vecino_id)
+        self.assertEqual((actividad.contacto, actividad.telefono), (compromiso.vecino, compromiso.telefono))
+        url = f'{url}{actividad.pk}/'
+        cambio = {'version': respuesta['version'], 'compromiso_id': None}
+        self.assertEqual(self.client.patch(url, cambio, content_type='application/json').status_code, 400)
+        cambio['vecino_id'] = vecino.pk
+        edicion = self.client.patch(url, cambio, content_type='application/json')
+        self.assertEqual(edicion.status_code, 200, edicion.content)
+        self.assertEqual(edicion.json()['actividad']['contacto'], vecino.nombre)
+        self.assertEqual(self.client.patch(url, cambio, content_type='application/json').json()['error'], 'version_conflict')
+
+    def test_evidencias_parciales_y_papelera_por_alcance_y_estado(self):
+        from tempfile import TemporaryDirectory
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+
+        from ActividadesApp.models import Actividad
+
+        self.otorgar_actividad('evidencias_propias', 'retirar_propias')
+        Actividad.objects.filter(pk=self.propia.pk).update(estado=Actividad.ESTADO_PENDIENTE)
+        url = f'/api/actividades/{self.propia.pk}/'
+        detalle = self.client.get(url).json()['actividad']
+        with TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
+            carga = self.client.post(url + 'evidencias/', {
+                'version': detalle['version'], 'archivos': [
+                    SimpleUploadedFile('valido.txt', b'Documento de prueba'),
+                    SimpleUploadedFile('invalido.pdf', b'No es un documento PDF'),
+                ],
+            })
+            self.assertEqual(carga.status_code, 200, carga.content)
+            datos = carga.json()
+            self.assertEqual([r['estado'] for r in datos['resultados']], ['guardado', 'rechazado'])
+            documento = next(e for e in datos['evidencias'] if e['nombre'] == 'prueba.pdf')
+            version = datos['version']
+            with self.captureOnCommitCallbacks(execute=True):
+                retiro = self.client.delete(
+                    f"{url}evidencias/{documento['id']}/", HTTP_IF_MATCH=f'"{version}"',
+                )
+            self.assertEqual(retiro.status_code, 200, retiro.content)
+            self.assertEqual(len(retiro.json()['evidencias']), 1)
+        nueva = retiro.json()['version']
+        self.assertEqual(self.client.delete(url, HTTP_IF_MATCH=f'"{version}"').status_code, 409)
+        self.assertEqual(self.client.delete(url, HTTP_IF_MATCH=f'"{nueva}"').status_code, 200)
+        self.assertFalse(Actividad.objects.filter(pk=self.propia.pk).exists())
+
+    def test_alta_delegada_sin_ficha_y_papelera_aprobada_son_permisos_distintos(self):
+        from django.utils import timezone
+
+        from ActividadesApp.models import Actividad
+        from ficha_desempeno.models import Funcionario
+        from rolCRUDApp.models import permiso
+        from vecinosApp.models import Vecino
+
+        usuario_sin_ficha = self.usuario.__class__.objects.create_user(username='coordinador-prueba')
+        perfil = usuario_sin_ficha.security_profile
+        perfil.correo_verificado = True
+        perfil.save()
+        from rolCRUDApp.models import UserRole
+
+        UserRole.objects.create(user=usuario_sin_ficha, rol=self.rol)
+        self.client.force_login(usuario_sin_ficha)
+        self.otorgar_actividad('crear', 'elegir_delegacion')
+        self.rol.permisos.add(permiso.objects.get(codigo='movil.actividades_vision_global'))
+
+        ruta = '/api/actividades/'
+        self.assertIsNone(self.client.get(ruta + 'formulario/').json()['valores']['delegacion_id'])
+        vecino = Vecino.objects.create(nombre='Vecino de prueba', rut='12345678-5', territorio=self.centro,
+                                      telefono='912345678')
+        entrada = {'fecha': timezone.localdate().isoformat(), 'descripcion': 'Actividad desde coordinación',
+                   'delegacion_id': self.centro.pk, 'funcionario_id': self.propia.funcionario_id, 'vecino_id': vecino.pk}
+        self.assertEqual(self.client.post(ruta, entrada, content_type='application/json').status_code, 400)
+        self.otorgar_actividad('asignar_funcionario')
+        alta = self.client.post(ruta, entrada, content_type='application/json')
+        self.assertEqual(alta.status_code, 201, alta.content)
+        self.assertEqual(Actividad.objects.get(pk=alta.json()['actividad']['id']).registrado_por_id, usuario_sin_ficha.pk)
+
+        self.otorgar_actividad('retirar_visibles')
+        Funcionario.objects.filter(pk=self.propia.funcionario_id).update(avance_actual=3)
+        Actividad.objects.filter(pk=self.propia.pk).update(avance_aplicado=True, cantidad=2)
+        registro = f'{ruta}{self.propia.pk}/?alcance=global'
+        version = self.client.get(registro).json()['actividad']['version']
+        self.assertEqual(self.client.delete(registro, HTTP_IF_MATCH=f'"{version}"').status_code, 403)
+        self.otorgar_actividad('retirar_aprobadas')
+        self.assertEqual(self.client.delete(registro, HTTP_IF_MATCH=f'"{version}"').status_code, 200)
+        self.assertEqual(self.client.delete(registro, HTTP_IF_MATCH=f'"{version}"').status_code, 404)
+        self.assertEqual(Funcionario.objects.get(pk=self.propia.funcionario_id).avance_actual, 1)

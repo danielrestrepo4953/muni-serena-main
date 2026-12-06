@@ -125,10 +125,11 @@ class ActividadForm(SgrModelForm):
             'compromiso': forms.Select(attrs={'class': 'form-select'}),
         }
 
-    def __init__(self, *args, user=None, funcionario=None, actor=None, delegacion_activa=None, **kwargs):
+    def __init__(self, *args, user=None, funcionario=None, actor=None, delegacion_activa=None, origen_movil=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.user = user or getattr(self.instance, 'cuenta', None)
         self.actor = actor or self.user
+        self.origen_movil = origen_movil
         self.global_ = es_vision_global(self.actor)
         self.funcionario_base = funcionario or (
             self.instance.funcionario if self.instance.pk else
@@ -168,9 +169,11 @@ class ActividadForm(SgrModelForm):
             vecino_recibido = str(self.data.get(self.add_prefix('vecino'), '') if self.is_bound else vecino_inicial or '')
             admitidos = admitidos.filter(pk=int(vecino_recibido)) if vecino_recibido.isascii() and vecino_recibido.isdigit() and len(vecino_recibido) <= 18 else admitidos.none()
         self.fields['vecino'].queryset = admitidos
-        self.fields['compromiso'].queryset = Compromiso.objects.filter(
-            territorio_id=territorio_id, responsable_id=getattr(funcionario_elegido, 'cuenta_id', None),
-        ).order_by('fecha_compromiso', 'pk') if funcionario_elegido else Compromiso.objects.none()
+        compromisos = Compromiso.objects.filter(territorio_id=territorio_id)
+        autorizados = Q(responsable_id=funcionario_elegido.cuenta_id) if funcionario_elegido else Q(pk__in=[])
+        if self.instance.pk and self.instance.compromiso_id:
+            autorizados |= Q(pk=self.instance.compromiso_id)
+        self.fields['compromiso'].queryset = compromisos.filter(autorizados).order_by('fecha_compromiso', 'pk')
 
         hoy = timezone.localdate()
         self.initial['fecha'] = self.initial.get('fecha') or hoy
@@ -230,11 +233,14 @@ class ActividadForm(SgrModelForm):
             self.add_error('fecha', 'El período está cerrado: no se pueden registrar actividades en esa fecha.')
         vecino = datos.get('vecino')
         compromiso = datos.get('compromiso')
-        if vecino or compromiso:
+        if compromiso and self.origen_movil:
+            datos['contacto'] = compromiso.vecino
+            datos['telefono'] = compromiso.telefono
+        elif vecino or compromiso:
             fuente = vecino or compromiso
             datos['contacto'] = fuente.nombre if vecino else fuente.vecino
             datos['telefono'] = fuente.telefono
-        elif self.instance.pk and not self.instance.vecino_id and self.instance.contacto:
+        elif not self.origen_movil and self.instance.pk and not self.instance.vecino_id and self.instance.contacto:
             datos['contacto'] = self.instance.contacto
             datos['telefono'] = self.instance.telefono
         else:

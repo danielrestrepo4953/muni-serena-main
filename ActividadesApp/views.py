@@ -275,7 +275,12 @@ def _exigir_actividad_independiente(actividad):
 
 
 @role_permission_required('actividades.edit')
+@transaction.atomic
 def editar_actividad(request, actividad_id):
+    if request.method == 'POST':
+        get_object_or_404(Actividad.objects.select_for_update().filter(
+            pk__in=actividades_visibles(request, prefetch_evidencias=False).filter(pk=actividad_id).values('pk'),
+        ), pk=actividad_id)
     actividad = get_object_or_404(actividades_visibles(request), pk=actividad_id)
     _exigir_actividad_independiente(actividad)
     redireccion = redirigir_a_modal(
@@ -486,28 +491,20 @@ def cerrar_actividad(request, actividad_id):
 @role_permission_required('actividades.delete')
 @require_POST
 def eliminar_actividad(request, actividad_id):
-    actividad = get_object_or_404(_actividades_visibles(request), pk=actividad_id)
+    actividad = get_object_or_404(actividades_visibles(request), pk=actividad_id)
     _exigir_actividad_independiente(actividad)
     if actividad.estado == Actividad.ESTADO_APROBADA and not es_vision_global(request.user):
         messages.error(request, 'Solo un administrador puede eliminar una actividad aprobada.')
         return redirect('actividades_app_lista')
+    from .services import enviar_actividad_a_papelera
+
+    referencia = actividad.pk
     with transaction.atomic():
-        if actividad.avance_aplicado:
-            if actividad.item_id:
-                ItemDesempeno = actividad.item.__class__
-                ItemDesempeno.objects.filter(pk=actividad.item_id).update(
-                    avance=F('avance') - actividad.cantidad,
-                )
-            if actividad.funcionario_id:
-                from ficha_desempeno.models import Funcionario
-                Funcionario.objects.filter(pk=actividad.funcionario_id).update(
-                    avance_actual=F('avance_actual') - actividad.cantidad,
-                )
-            actividad.avance_aplicado = False
-            actividad.aplicado_en = None
-            actividad.save(update_fields=['avance_aplicado', 'aplicado_en'])
-        referencia = actividad.pk
-        actividad.delete(user=request.user)
-    registrar_evento('Actividad eliminada (recuperable)', request=request, identificador_objetivo=str(referencia))
+        actividad = get_object_or_404(Actividad.objects.select_for_update(), pk=referencia)
+        _exigir_actividad_independiente(actividad)
+        if actividad.estado == Actividad.ESTADO_APROBADA and not es_vision_global(request.user):
+            messages.error(request, 'Solo un administrador puede eliminar una actividad aprobada.')
+            return redirect('actividades_app_lista')
+        enviar_actividad_a_papelera(actividad, request)
     messages.warning(request, f'La actividad ACT-{referencia} se movió a la papelera.')
     return eliminado_ok(request, reverse('actividades_app_lista'), f'La actividad ACT-{referencia} se movió a la papelera.')

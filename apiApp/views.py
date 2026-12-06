@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Count, F, Q
+from django.db.models import Count, Exists, F, OuterRef, Q
 from django.contrib.auth import get_user_model, login as auth_login
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.forms import AuthenticationForm, SetPasswordForm
@@ -25,6 +25,7 @@ from django.views.decorators.http import require_GET, require_POST
 from agenda_colectiva.models import Compromiso
 from atencion_social.models import CasoSocial
 from auditoriaApp.services import registrar_evento
+from correspondenciaApp.models import Carta
 from evidenciasApp.forms import EvidenciaUploadForm
 from evidenciasApp.models import Evidencia
 from loginApp.models import SecurityProfile
@@ -450,6 +451,7 @@ def api_tubo(request):
 
     queryset = (
         Compromiso.objects
+        .annotate(tiene_carta_activa=Exists(Carta.objects.filter(compromiso_id=OuterRef('pk'))))
         .select_related('responsable', 'territorio', 'trimestre', 'programacion', 'unidad')
         .prefetch_related('evidencias', 'actividades_app__evidencias')
     )
@@ -483,6 +485,9 @@ def datos_delegacion(delegacion):
 
 def serializar_tarjeta_tubo(request, compromiso):
     acciones = acciones_compromiso(request, compromiso)
+    tiene_carta = getattr(compromiso, 'tiene_carta_activa', None)
+    if tiene_carta is None:
+        tiene_carta = Carta.objects.filter(compromiso_id=compromiso.pk).exists()
     return {
         'version': compromiso.version,
         'acciones': acciones,
@@ -498,6 +503,7 @@ def serializar_tarjeta_tubo(request, compromiso):
         'fecha_solicitud': compromiso.fecha_solicitud.isoformat() if compromiso.fecha_solicitud else None,
         'fecha_compromiso': compromiso.fecha_compromiso.isoformat() if compromiso.fecha_compromiso else None,
         'tipo_tubo': compromiso.tipo_tubo,
+        'tiene_carta': tiene_carta,
         'ambito': compromiso.ambito,
         'mes_com': compromiso.mes_com,
         'unidad': compromiso.unidad.nombre if compromiso.unidad else None,

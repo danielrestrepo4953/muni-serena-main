@@ -8,13 +8,15 @@ from rolCRUDApp.decorators import user_has_role_permission
 
 
 from .permisos_tubo import PERMISOS_TUBO
+from .permisos_actividades import ESCRITURAS
 
 
 PERMISOS_MOVILES = frozenset({
     'movil.tubo', 'movil.social', 'movil.subir_evidencias', 'movil.validar_evidencias',
     'movil.adjuntar_global', 'movil.vision_global',
     'movil.actividades', 'movil.actividades_vision_global',
-} | {f'movil.tubo_{accion}' for accion in PERMISOS_TUBO})
+} | {f'movil.tubo_{accion}' for accion in PERMISOS_TUBO}
+  | {f'movil.actividades_{accion}' for accion in ESCRITURAS})
 
 
 def _mismo_origen(request, valor):

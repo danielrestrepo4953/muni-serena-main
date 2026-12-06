@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import actividades, tubo_gestion, views
+from . import actividades, actividades_gestion, tubo_gestion, views
 
 
 urlpatterns = [
@@ -15,6 +15,12 @@ urlpatterns = [
     path('password-reset/open/', views.api_password_reset_open, name='api_password_reset_open'),
     path("actividades/", actividades.listado, name="api_actividades"),
     path("actividades/catalogos/", actividades.catalogos, name="api_actividades_catalogos"),
+    path('actividades/formulario/', actividades_gestion.formulario, name='api_actividad_formulario'),
+    path('actividades/vecinos/', actividades_gestion.vecinos, name='api_actividad_vecinos'),
+    path('actividades/compromisos/', actividades_gestion.compromisos, name='api_actividad_compromisos'),
+    path('actividades/<int:actividad_id>/formulario/', actividades_gestion.formulario, name='api_actividad_edicion'),
+    path('actividades/<int:actividad_id>/evidencias/', actividades_gestion.adjuntar, name='api_actividad_adjuntar'),
+    path('actividades/<int:actividad_id>/evidencias/<int:evidencia_id>/', actividades_gestion.retirar_adjunto, name='api_actividad_retirar_evidencia'),
     path("actividades/<int:actividad_id>/", actividades.detalle, name="api_actividad_detalle"),
     path('tubo/', views.api_tubo, name='api_tubo'),
     path('tubo/cumplimiento/', views.api_tubo_cumplimiento, name='api_tubo_cumplimiento'),

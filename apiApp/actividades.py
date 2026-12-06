@@ -5,6 +5,7 @@ from django.db.models import Q
 from django.db.models.functions import Coalesce
 from django.http import JsonResponse
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 
 from ActividadesApp.models import Actividad
 from configurarMetasApp.models import Periodo, periodo_vigente
@@ -14,12 +15,10 @@ from gestorPeriodosApp.services import periodo_con_programacion
 from rolCRUDApp.decorators import user_has_role_permission
 from sgr_project.utils import nombre_de_usuario
 
+from .permisos_actividades import PERMISO, VISION_GLOBAL, acciones_actividad
 from .tubo import id_tubo
 from .tubo_gestion import ErrorTubo, catalogo_paginado, endpoint, validar_error_campos
 
-
-PERMISO = 'movil.actividades'
-VISION_GLOBAL = 'movil.actividades_vision_global'
 
 
 def alcance_actividades(request):
@@ -103,7 +102,7 @@ def actividades_consultadas(request):
         filtro |= Q(delegacion_efectiva_id=delegacion_id) & pertenece
     actividades = actividades.filter(filtro).select_related(
         'cuenta', 'funcionario__delegacion', 'delegacion', 'item',
-    ).prefetch_related('evidencias').order_by('-fecha', '-pk')
+    ).prefetch_related('evidencias').select_related('compromiso_revision_directa').order_by('-fecha', '-pk')
     return actividades, periodos
 
 
@@ -117,10 +116,22 @@ def datos_periodo(periodo):
     }
 
 
-def datos_actividad(actividad, periodo, *, detalle=False):
+def version_actividad(actividad):
+    campos = (
+        actividad.pk, actividad.fecha, actividad.descripcion, actividad.delegacion_id,
+        actividad.cuenta_id, actividad.funcionario_id, actividad.vecino_id,
+        actividad.contacto, actividad.telefono, actividad.item_id, actividad.compromiso_id,
+        actividad.estado, actividad.verificado_en, actividad.observacion_verificacion,
+        tuple(sorted(e.pk for e in actividad.evidencias.all())),
+    )
+    return salted_hmac('api.actividad.version', repr(campos), algorithm='sha256').hexdigest()
+
+
+def datos_actividad(request, actividad, periodo, *, detalle=False):
     delegacion = actividad.delegacion or actividad.funcionario.delegacion
     datos = {
         'id': actividad.pk, 'fecha': actividad.fecha, 'descripcion': actividad.descripcion,
+        'version': version_actividad(actividad), 'acciones': acciones_actividad(request, actividad, periodo),
         'propietario': {'id': actividad.cuenta_id, 'nombre': nombre_de_usuario(actividad.cuenta)},
         'delegacion': {'id': delegacion.pk, 'nombre': delegacion.nombre},
         'contacto': actividad.contacto,
@@ -141,24 +152,32 @@ def datos_actividad(actividad, periodo, *, detalle=False):
     return datos
 
 
-@endpoint('GET', permiso_base=PERMISO)
+@endpoint('GET', 'POST', permiso_base=PERMISO)
 def listado(request):
+    if request.method == 'POST':
+        from .actividades_gestion import guardar_actividad
+
+        return guardar_actividad(request)
     actividades, periodos = actividades_consultadas(request)
     return catalogo_paginado(
         request, actividades, 20,
-        lambda actividad: datos_actividad(actividad, periodos[actividad.delegacion_efectiva_id]),
+        lambda actividad: datos_actividad(request, actividad, periodos[actividad.delegacion_efectiva_id]),
     )
 
 
-@endpoint('GET', permiso_base=PERMISO)
+@endpoint('GET', 'PATCH', 'DELETE', permiso_base=PERMISO)
 def detalle(request, actividad_id):
+    if request.method != 'GET':
+        from .actividades_gestion import actualizar_actividad
+
+        return actualizar_actividad(request, actividad_id)
     actividades, periodos = actividades_consultadas(request)
     actividad = actividades.filter(pk=actividad_id).first()
     if actividad is None:
         raise ErrorTubo('not_found', 404)
     return JsonResponse({
         'ok': True,
-        'actividad': datos_actividad(actividad, periodos[actividad.delegacion_efectiva_id], detalle=True),
+        'actividad': datos_actividad(request, actividad, periodos[actividad.delegacion_efectiva_id], detalle=True),
     }, headers={'Cache-Control': 'private, no-store'})
 
 

@@ -151,8 +151,6 @@ class Actividad(SoftDeleteModel):
 		if self.cuenta_id and self.funcionario_id and self.funcionario.cuenta_id != self.cuenta_id:
 			raise ValidationError({'cuenta': 'La cuenta debe corresponder al funcionario seleccionado.'})
 		if self.compromiso_id:
-			if self.compromiso.responsable_id != self.cuenta_id:
-				raise ValidationError({'compromiso': 'El compromiso debe pertenecer al funcionario que registra la actividad.'})
 			if self.compromiso.territorio_id != (self.delegacion_id or self.funcionario.delegacion_id):
 				raise ValidationError({'compromiso': 'El compromiso debe pertenecer a la delegacion del funcionario.'})
 
