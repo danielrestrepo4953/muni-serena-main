@@ -377,6 +377,68 @@ class AlcanceTuboMovilTests(TestCase):
         self.assertEqual(conflicto.status_code, 409)
         self.assertEqual(conflicto.json()['error'], 'version_conflict')
 
+    def test_edicion_conserva_responsable_no_elegible_solo_en_territorio_actual(self):
+        from django.contrib.auth import get_user_model
+
+        from agenda_colectiva.models import Compromiso
+
+        self.otorgar('movil.tubo_editar')
+        self.otorgar('movil.tubo_reasignar')
+        self.otorgar('movil.vision_global')
+        responsable = get_user_model().objects.create_user(username='responsable-anterior', is_active=False)
+        compromiso = Compromiso.objects.get(territorio=self.centro)
+        Compromiso.objects.filter(pk=compromiso.pk).update(responsable=responsable)
+        url = f'/api/tubo/compromisos/{compromiso.pk}/'
+
+        formulario = self.client.get(url + 'formulario/')
+        self.assertEqual(formulario.status_code, 200, formulario.content)
+        opcion = next(c for c in formulario.json()['catalogos']['responsables'] if c['id'] == responsable.pk)
+        self.assertTrue(opcion['solo_conservar'])
+        cambio = {'version': compromiso.version, 'descripcion': 'Descripción actualizada por Android'}
+        respuesta = self.client.patch(url, cambio, content_type='application/json')
+        self.assertEqual(respuesta.status_code, 200, respuesta.content)
+        compromiso.refresh_from_db()
+        self.assertEqual(compromiso.responsable_id, responsable.pk)
+        cambio = {'version': compromiso.version, 'territorio_id': self.norte.pk}
+        self.assertEqual(self.client.patch(url, cambio, content_type='application/json').status_code, 400)
+        otro = Compromiso.objects.get(territorio=self.norte)
+        otro_url = f'/api/tubo/compromisos/{otro.pk}/formulario/'
+        self.assertEqual(self.client.get(otro_url, {'responsable_id': responsable.pk}).status_code, 400)
+
+    def test_busqueda_filtra_por_folio_nombre_rut_y_telefono_dentro_del_alcance(self):
+        from django.utils import timezone
+
+        from agenda_colectiva.models import Compromiso
+        from atencion_social.models import CasoSocial
+        from vecinosApp.models import Vecino
+
+        vecino = Vecino.objects.create(nombre='María Álvarez', rut='12.345.678-5', territorio=self.centro)
+        caso = CasoSocial.objects.create(nombre_vecino='María Álvarez', rut_vecino='11.222.333-4', delegacion=self.centro)
+        propio = Compromiso.objects.get(territorio=self.centro)
+        Compromiso.objects.filter(pk=propio.pk).update(
+            vecino=vecino.nombre, vecino_padron=vecino, caso_social=caso, telefono='+56 9 8765-4321',
+        )
+        homonimo = Compromiso.objects.create(
+            vecino=vecino.nombre, territorio=self.centro, telefono='911111111', fecha_compromiso=timezone.localdate(),
+        )
+        Compromiso.objects.filter(territorio=self.norte).update(vecino=vecino.nombre)
+        for consulta in (f'COMP {propio.pk}', '12.345.678-5', '123456', '11.222.333-4', '112223',
+                         '987654321', '+56 9 8765-4321', '8765-43'):
+            with self.subTest(consulta=consulta):
+                datos = self.client.get(self.url, {'q': consulta}).json()
+                self.assertEqual(datos['busqueda'], {'aplicada': True, 'consulta': consulta})
+                self.assertEqual([c['id'] for c in datos['compromisos']], [propio.pk])
+                self.assertNotIn('rut', datos['compromisos'][0])
+                self.assertNotIn('telefono', datos['compromisos'][0])
+        datos = self.client.get(self.url, {'q': 'maria alv'}).json()
+        self.assertEqual({c['id'] for c in datos['compromisos']}, {propio.pk, homonimo.pk})
+        self.otorgar('movil.vision_global')
+        parametros = {'q': 'maria', 'alcance': 'global', 'mine': 1, 'estado': propio.estado}
+        datos = self.client.get(self.url, parametros).json()
+        self.assertEqual([c['id'] for c in datos['compromisos']], [propio.pk])
+        externo = self.client.get(self.url, {'q': 'maria', 'alcance': 'delegacion', 'delegacion_id': self.norte.pk}).json()
+        self.assertEqual([c['territorio_id'] for c in externo['compromisos']], [self.norte.pk])
+
     def test_comentarios_propios_y_moderacion_en_otra_delegacion(self):
         from agenda_colectiva.models import Compromiso
 

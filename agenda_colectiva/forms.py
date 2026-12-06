@@ -2,6 +2,7 @@ import re
 
 from django import forms
 from django.contrib.auth import get_user_model
+from django.db.models import Q
 from django.utils import timezone
 
 from sgr_project.validators import validar_nombre
@@ -113,7 +114,7 @@ class CompromisoForm(SgrModelForm):
 
     version = forms.IntegerField(required=False, widget=forms.HiddenInput)
 
-    def __init__(self, *args, delegacion_fija=None, restringir=False, user=None, origen_social=None, permiso_accion=None, **kwargs):
+    def __init__(self, *args, delegacion_fija=None, restringir=False, user=None, origen_social=None, permiso_accion=None, conservar_responsable=False, **kwargs):
         """Si la cuenta no tiene visión global, su territorio queda limitado a su municipio."""
         super().__init__(*args, **kwargs)
         self.request_user = user
@@ -174,7 +175,7 @@ class CompromisoForm(SgrModelForm):
             funcionario__cuenta__in=self.fields['responsable'].queryset,
         )
         if puede_reasignar:
-            from django.db.models import Exists, OuterRef, Q
+            from django.db.models import Exists, OuterRef
             from rolCRUDApp.permisos import asignaciones_vision_global
 
             globales = asignaciones_vision_global(OuterRef('pk'))
@@ -194,6 +195,16 @@ class CompromisoForm(SgrModelForm):
                 self.responsables_candidatos = candidatos
             self.fields['responsable'].queryset = candidatos.filter(
                 Q(security_profile__delegacion_id=territorio_responsable) | Q(alcance_global=True),
+            )
+
+        self.responsables_asignables = self.fields['responsable'].queryset
+        if conservar_responsable and self.instance.responsable_id and puede_reasignar:
+            self.fields['responsable'].queryset = User.objects.filter(
+                Q(pk__in=self.responsables_asignables.values('pk')) | Q(pk=self.instance.responsable_id),
+            ).order_by('first_name', 'last_name', 'username')
+            items = items_compromiso().filter(
+                programacion__delegacion=delegacion_fija,
+                funcionario__cuenta__in=self.fields['responsable'].queryset,
             )
 
         self.fields['item'].queryset = items

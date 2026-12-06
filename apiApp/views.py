@@ -60,7 +60,7 @@ from .decorators import (
 from .permisos_tubo import acciones_compromiso, permiso_compromiso
 from .tubo import (
     alcance_visible_tubo, compromisos_tubo_moviles, delegacion_principal_activa,
-    delegaciones_visibles_tubo, id_tubo,
+    delegaciones_visibles_tubo, filtrar_busqueda_compromisos, id_tubo,
 )
 
 User = get_user_model()
@@ -463,10 +463,18 @@ def api_tubo(request):
     if request.GET.get('mine') in ('1', 'true', 'True'):
         queryset = queryset.filter(responsable=request.user)
 
+    consultas = request.GET.getlist('q')
+    consulta = consultas[0].strip() if consultas else ''
+    if len(consultas) > 1 or len(consulta) > 150:
+        return JsonResponse({'ok': False, 'error': 'invalid_query'}, status=400)
+    if consulta:
+        queryset = filtrar_busqueda_compromisos(queryset, consulta)
+
     return JsonResponse({
         'ok': True, 'alcance': alcance, 'delegacion': datos_delegacion(delegacion),
+        'busqueda': {'aplicada': bool(consulta), 'consulta': consulta},
         'compromisos': [serializar_tarjeta_tubo(request, compromiso) for compromiso in queryset],
-    })
+    }, headers={'Cache-Control': 'private, no-store'})
 
 
 def datos_delegacion(delegacion):

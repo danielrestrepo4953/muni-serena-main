@@ -22,7 +22,7 @@ from auditoriaApp.services import registrar_evento
 from evidenciasApp.forms import FORMATOS_IMAGEN, validar_adjunto_compromiso
 from evidenciasApp.models import Evidencia
 from evidenciasApp.views import _guardar_archivo_evidencia
-from loginApp.security import periodo_medicion_activo
+from loginApp.security import delegacion_de, es_vision_global, periodo_medicion_activo
 from sgr_project.utils import nombre_de_usuario
 from vecinosApp.forms import VecinoForm
 from vecinosApp.models import Vecino
@@ -202,15 +202,23 @@ def datos_formulario(request, entrada, compromiso=None):
     for campo in CAMPOS_TEXTO:
         if campo in entrada and not isinstance(entrada[campo], str):
             validar_error_campos({campo: ['Ingresa un texto válido.']})
-    if 'responsable_id' in entrada and valores['responsable_id'] != (
-        compromiso.responsable_id if compromiso else request.user.pk
-    ):
+    responsable_anterior = compromiso.responsable_id if compromiso else request.user.pk
+    cambia_responsable = valores['responsable_id'] != responsable_anterior
+    cambia_territorio = bool(compromiso and valores['territorio_id'] != compromiso.territorio_id)
+    if cambia_responsable:
         exigir(request, 'reasignar')
+    conservar_responsable = bool(compromiso and not cambia_responsable and not cambia_territorio)
     for campo, accion in (('caso_social_id', 'social'), ('gestion_social_id', 'social'),
                           ('actividad_origen_id', 'vincular_actividad')):
         if campo in entrada and valores[campo] != getattr(compromiso, ATRIBUTOS_IDS.get(campo, campo), None):
             exigir(request, accion)
     territorio = delegacion_visible(request, valores['territorio_id'])
+    if cambia_territorio and not cambia_responsable:
+        actual = compromiso.responsable
+        if not actual or not actual.is_active or not (
+            delegacion_de(actual) == territorio or es_vision_global(actual)
+        ):
+            validar_error_campos({'responsable_id': ['Selecciona un responsable autorizado para la nueva delegación.']})
     datos = {campo: valores.get(campo) or '' for campo in (*CAMPOS_TEXTO, *CAMPOS_EXISTENTES)}
     datos.update({campo: valores[id_] for id_, campo in CAMPOS_IDS.items()})
     datos['version'] = compromiso.version if compromiso else None
@@ -218,6 +226,7 @@ def datos_formulario(request, entrada, compromiso=None):
         datos, instance=compromiso, user=request.user, delegacion_fija=territorio,
         restringir=alcance_visible_tubo(request.user) == 'local',
         permiso_accion=lambda accion: permiso(request, accion),
+        conservar_responsable=conservar_responsable,
     )
     if compromiso and 'vecino_id' in entrada and valores['vecino_id'] is None:
         form.instance.vecino_padron = None
@@ -347,6 +356,7 @@ def formulario(request, pk=None):
         funcionario__cuenta_id=responsable_id, funcionario__delegacion_id=territorio_id,
         programacion__delegacion_id=territorio_id,
     )
+    asignables = set(form.responsables_asignables.values_list('pk', flat=True))
     campos_editables = [
         nombre for nombre, campo in CAMPOS_IDS.items()
         if not form.fields[campo].disabled and (
@@ -357,7 +367,10 @@ def formulario(request, pk=None):
         'ok': True, 'valores': valores, 'campos_editables': [*CAMPOS_TEXTO, *campos_editables],
         'catalogos': {
             'territorios': opciones(form.fields['territorio'].queryset.order_by('nombre'), lambda d: d.nombre),
-            'responsables': opciones(responsables, nombre_de_usuario),
+            'responsables': [
+                {'id': cuenta.pk, 'nombre': nombre_de_usuario(cuenta), 'solo_conservar': cuenta.pk not in asignables}
+                for cuenta in responsables
+            ],
             'items': opciones(items, lambda item: item.nombre),
             'areas_apoyo': opciones(form.fields['area_apoyo'].queryset, lambda area: area.nombre),
             'unidades': opciones(form.fields['unidad'].queryset, lambda unidad: unidad.nombre),
