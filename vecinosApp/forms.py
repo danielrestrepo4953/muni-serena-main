@@ -6,16 +6,13 @@ from django.db import models
 from django.db import transaction
 
 from gestion_institucional.models import Delegacion
-from loginApp.security import es_vision_global
 from rolCRUDApp.decorators import user_has_role_permission
 from sgr_project.forms import SgrModelForm
 from .models import JuntaVecinal, MiembroDirectiva, Vecino, vecino_tiene_cargo_directiva
 
 
 def puede_seleccionar_delegacion(user):
-    if not getattr(user, 'is_authenticated', False) or user.is_superuser:
-        return True
-    return es_vision_global(user) or user_has_role_permission(user, 'acceso.elegir_delegacion_vecinos')
+    return user_has_role_permission(user, 'acceso.elegir_delegacion_vecinos')
 
 
 class VecinoDelegacionSelect(forms.Select):
@@ -63,9 +60,15 @@ class VecinoForm(SgrModelForm):
         if permitir_delegacion:
             self.fields['territorio'].queryset = delegaciones_activas
         elif delegacion_fija is not None:
-            self.fields['territorio'].queryset = delegaciones_activas.filter(pk=delegacion_fija.pk)
-            self.fields['territorio'].initial = delegacion_fija
-            self.fields['territorio'].help_text = 'La delegación se asigna automáticamente según tu sesión.'
+            territorio = self.fields['territorio']
+            if self.instance.pk and self.instance.territorio_id == delegacion_fija.pk:
+                territorio.queryset = Delegacion.objects.filter(pk=delegacion_fija.pk)
+                territorio.help_text = 'Se conserva la delegación registrada del vecino.'
+            else:
+                territorio.queryset = delegaciones_activas.filter(pk=delegacion_fija.pk)
+                territorio.help_text = 'La delegación se asigna automáticamente según tu cuenta.'
+            territorio.empty_label = None
+            territorio.initial = delegacion_fija
         else:
             self.fields['territorio'].queryset = Delegacion.objects.none()
             self.fields['territorio'].help_text = 'Tu cuenta no tiene una delegación activa asignada.'

@@ -7,13 +7,17 @@ from loginApp.security import obtener_perfil
 from rolCRUDApp.decorators import user_has_role_permission
 
 
+from .permisos_alcance import VISTA_GLOBAL_MOVIL
 from .permisos_tubo import PERMISOS_TUBO
 from .permisos_actividades import ESCRITURAS
+from . import permisos_verificacion
 
 
 PERMISOS_MOVILES = frozenset({
     'movil.tubo', 'movil.social', 'movil.subir_evidencias', 'movil.validar_evidencias',
-    'movil.adjuntar_global', 'movil.vision_global',
+    'movil.adjuntar_global', 'movil.vision_global', VISTA_GLOBAL_MOVIL,
+    permisos_verificacion.CONSULTAR, permisos_verificacion.VERIFICAR,
+    permisos_verificacion.VISION_GLOBAL, permisos_verificacion.VERIFICAR_GLOBAL,
     'movil.actividades', 'movil.actividades_vision_global',
 } | {f'movil.tubo_{accion}' for accion in PERMISOS_TUBO}
   | {f'movil.actividades_{accion}' for accion in ESCRITURAS})

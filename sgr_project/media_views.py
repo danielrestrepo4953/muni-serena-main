@@ -18,7 +18,7 @@ from agenda_colectiva.services import (
     puede_consultar_adjuntos,
     puede_gestionar_adjuntos_en_peticion,
 )
-from apiApp.tubo import compromisos_tubo_moviles
+from apiApp.tubo import alcance_visible_tubo, compromisos_tubo_moviles
 from auditoriaApp.services import registrar_evento
 from correspondenciaApp.models import Carta
 from evidenciasApp.models import Evidencia
@@ -59,7 +59,7 @@ def _puede_ver(request, delegacion, propietario_id=None):
 def _tubo_movil_visible(request, compromiso):
     if not user_has_role_permission(request.user, 'movil.tubo'):
         return False
-    alcance = 'global' if user_has_role_permission(request.user, 'movil.vision_global') else 'local'
+    alcance = alcance_visible_tubo(request.user, lectura=True)
     return compromisos_tubo_moviles(
         request, Compromiso.objects.filter(pk=compromiso.pk), alcance=alcance,
     ).exists()

@@ -2,7 +2,7 @@ from django.core.exceptions import PermissionDenied
 from django import forms
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -27,6 +27,7 @@ from sgr_project.paginacion import paginar
 from vecinosApp.models import Vecino
 
 from .forms import ActividadForm
+from .verificacion import registrar_verificacion_actividad
 from .models import (
     Actividad,
     VerificacionActividad,
@@ -369,56 +370,8 @@ def verificar_actividad(request, actividad_id):
                             })
                         messages.error(request, 'La actividad no tiene evidencias cargadas; no se puede aprobar.')
                         return redirect('dashboard_evidencias')
-                actividad.estado = nuevo_estado
-                actividad.verificador = request.user
-                actividad.verificado_en = timezone.now()
-                actividad.observacion_verificacion = observacion
-                campos = [
-                    'estado', 'verificador', 'verificado_en', 'observacion_verificacion',
-                ]
-
-                if (
-                    not periodo_cerrado
-                    and nuevo_estado == Actividad.ESTADO_APROBADA
-                    and not actividad.avance_aplicado
-                ):
-                    if actividad.item_id and actividad.funcionario_id:
-                        ItemDesempeno = actividad.item.__class__
-                        ItemDesempeno.objects.filter(pk=actividad.item_id).update(
-                            avance=F('avance') + actividad.cantidad,
-                        )
-                        from ficha_desempeno.models import Funcionario
-                        Funcionario.objects.filter(pk=actividad.funcionario_id).update(
-                            avance_actual=F('avance_actual') + actividad.cantidad,
-                        )
-                    actividad.avance_aplicado = True
-                    actividad.aplicado_en = timezone.now()
-                    campos += ['avance_aplicado', 'aplicado_en']
-
-                if (
-                    not periodo_cerrado
-                    and nuevo_estado in (Actividad.ESTADO_RECHAZADA, Actividad.ESTADO_CORRECCION)
-                    and actividad.avance_aplicado
-                ):
-                    if actividad.item_id and actividad.funcionario_id:
-                        ItemDesempeno = actividad.item.__class__
-                        ItemDesempeno.objects.filter(pk=actividad.item_id).update(
-                            avance=F('avance') - actividad.cantidad,
-                        )
-                        from ficha_desempeno.models import Funcionario
-                        Funcionario.objects.filter(pk=actividad.funcionario_id).update(
-                            avance_actual=F('avance_actual') - actividad.cantidad,
-                        )
-                    actividad.avance_aplicado = False
-                    actividad.aplicado_en = None
-                    campos += ['avance_aplicado', 'aplicado_en']
-
-                actividad.save(update_fields=list(dict.fromkeys(campos)))
-                VerificacionActividad.objects.create(
-                    actividad=actividad,
-                    estado=nuevo_estado,
-                    verificador=request.user,
-                    observacion=observacion,
+                registrar_verificacion_actividad(
+                    actividad, nuevo_estado, observacion, request.user, periodo_cerrado,
                 )
             messages.success(request, f'Actividad marcada como {nuevo_estado}.')
             return guardado_ok(request, reverse('dashboard_evidencias'))

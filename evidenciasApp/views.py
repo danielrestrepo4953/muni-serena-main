@@ -16,8 +16,8 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
 from auditoriaApp.services import registrar_evento
-from agenda_colectiva.models import Compromiso, CompromisoAvance
-from agenda_colectiva.services import (ajustar_puntaje_compromiso, compromisos_para_adjuntar,
+from agenda_colectiva.models import Compromiso
+from agenda_colectiva.services import (compromisos_para_adjuntar,
                                        puede_consultar_adjuntos, puede_gestionar_adjuntos_en_peticion, tiene_evidencia_anterior, validar_envio_compromiso)
 from gestorPeriodosApp.models import ProgramacionPeriodo
 from loginApp.security import filtrar_alcance_listado
@@ -44,6 +44,7 @@ from ActividadesApp.models import (
 )
 from .forms import EvidenciaEditForm, EvidenciaUploadForm, validar_adjunto_compromiso
 from .models import Evidencia
+from .verificacion import programacion_activa, registrar_verificacion_compromiso
 
 
 PLANTILLA_SUBIDA = 'evidenciasApp/_subir_form.html'
@@ -382,14 +383,11 @@ def verificar_compromiso(request, compromiso_id):
     if request.method == 'POST' and form.is_valid():
         estado = form.cleaned_data['estado']
         comentario = form.cleaned_data['comentario']
-        hoy = timezone.localdate()
         if not version_coincide(compromiso, form.cleaned_data['version']):
             form.add_error(None, 'El compromiso o sus evidencias cambiaron. Vuelve a abrir la revisión.')
         elif (
             programacion is None or compromiso.programacion_id != programacion.pk
-            or programacion.estado != ProgramacionPeriodo.ESTADO_ACTIVO
-            or programacion.inicio_real is None
-            or not programacion.inicio_real <= hoy <= programacion.fecha_fin
+            or not programacion_activa(programacion)
         ):
             form.add_error(None, 'El compromiso debe pertenecer a un período activo para revisarlo.')
         elif estado != Compromiso.REVISION_ACEPTADA and len(comentario) < 15:
@@ -400,23 +398,7 @@ def verificar_compromiso(request, compromiso_id):
             except ValidationError as exc:
                 form.add_error(None, exc)
         if not form.errors:
-            avance_anterior = bool(compromiso.actividad_revision_anterior_id and
-                                    compromiso.actividad_revision_anterior.avance_aplicado)
-            aplicar_avance = estado == Compromiso.REVISION_ACEPTADA and not avance_anterior
-            ajustar_puntaje_compromiso(compromiso, int(aplicar_avance) - int(compromiso.avance_por_revision_directa))
-            Compromiso.objects.filter(pk=compromiso.pk).update(
-                revision=estado, comentario_revision=comentario, verificador=request.user,
-                avance_revision_convertida=bool(compromiso.actividad_revision_anterior_id and aplicar_avance),
-                verificado_en=timezone.now(), version=F('version') + 1,
-            )
-            CompromisoAvance.objects.create(
-                compromiso=compromiso, estado=compromiso.estado, usuario=request.user,
-                observacion=f'Revisión: {estado}. {comentario}'.strip(),
-            )
-            registrar_evento(
-                'Compromiso verificado', request=request, identificador_objetivo=str(compromiso.pk),
-                valor_antiguo=compromiso.revision, valor_nuevo=estado,
-            )
+            registrar_verificacion_compromiso(compromiso, estado, comentario, request)
             if es_peticion_ajax(request):
                 return JsonResponse({'ok': True, 'recargar': True, 'mensaje': 'Revisión guardada.'})
             return redirect('dashboard_evidencias')

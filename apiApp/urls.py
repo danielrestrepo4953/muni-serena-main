@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import actividades, actividades_gestion, tubo_gestion, views
+from . import actividades, actividades_gestion, tubo_gestion, verificacion_evidencias, views
 
 
 urlpatterns = [
@@ -44,6 +44,12 @@ urlpatterns = [
     path('tubo/compromisos/<int:pk>/comentarios/<int:comentario_id>/', tubo_gestion.retirar_comentario, name='api_tubo_retirar_comentario'),
     path('tubo/compromisos/<int:pk>/evidencias/', tubo_gestion.evidencias, name='api_tubo_evidencias'),
     path('tubo/compromisos/<int:pk>/evidencias/<int:evidencia_id>/', tubo_gestion.retirar_evidencia, name='api_tubo_retirar_evidencia'),
+    path('verificacion-evidencias/', verificacion_evidencias.bandeja, name='api_verificacion_bandeja'),
+    path('verificacion-evidencias/delegaciones/', verificacion_evidencias.delegaciones, name='api_verificacion_delegaciones'),
+    path('verificacion-evidencias/<str:tipo>/<int:pk>/', verificacion_evidencias.detalle, name='api_verificacion_detalle'),
+    path('verificacion-evidencias/<str:tipo>/<int:pk>/decision/', verificacion_evidencias.decision, name='api_verificacion_decision'),
+    path('verificacion-evidencias/<str:tipo>/<int:pk>/archivos/<str:origen>/<int:evidencia_id>/',
+         verificacion_evidencias.archivo, name='api_verificacion_archivo'),
     path('evidencias/', views.api_subir_evidencia, name='api_subir_evidencia'),
     path('evidencias/<int:evidencia_id>/validar/', views.api_validar_evidencia, name='api_validar_evidencia'),
 ]

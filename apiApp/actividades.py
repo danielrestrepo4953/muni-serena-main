@@ -15,13 +15,14 @@ from gestorPeriodosApp.services import periodo_con_programacion
 from rolCRUDApp.decorators import user_has_role_permission
 from sgr_project.utils import nombre_de_usuario
 
+from .permisos_alcance import puede_leer_global
 from .permisos_actividades import PERMISO, VISION_GLOBAL, acciones_actividad
 from .tubo import id_tubo
 from .tubo_gestion import ErrorTubo, catalogo_paginado, endpoint, validar_error_campos
 
 
 
-def alcance_actividades(request):
+def alcance_actividades(request, *, lectura=False):
     alcance = request.GET.get('alcance', 'propio')
     ids = request.GET.getlist('delegacion_id')
     if (len(request.GET.getlist('alcance')) > 1 or alcance not in ('propio', 'delegacion', 'global')
@@ -29,7 +30,8 @@ def alcance_actividades(request):
         raise ErrorTubo('invalid_scope', 400)
     delegaciones = Delegacion.objects.filter(activo=True)
     if alcance != 'propio':
-        if not user_has_role_permission(request.user, VISION_GLOBAL):
+        permiso = puede_leer_global if lectura else user_has_role_permission
+        if not permiso(request.user, VISION_GLOBAL):
             raise ErrorTubo('permission_denied', 403)
         if alcance == 'delegacion':
             delegacion_id = id_tubo(ids[0])
@@ -79,8 +81,8 @@ def periodos_consultados(request, delegaciones):
     return periodos
 
 
-def actividades_consultadas(request):
-    alcance, delegaciones = alcance_actividades(request)
+def actividades_consultadas(request, *, lectura=False):
+    alcance, delegaciones = alcance_actividades(request, lectura=lectura)
     actividades = Actividad.objects.annotate(
         delegacion_efectiva_id=Coalesce('delegacion_id', 'funcionario__delegacion_id'),
     ).filter(
@@ -158,7 +160,7 @@ def listado(request):
         from .actividades_gestion import guardar_actividad
 
         return guardar_actividad(request)
-    actividades, periodos = actividades_consultadas(request)
+    actividades, periodos = actividades_consultadas(request, lectura=True)
     return catalogo_paginado(
         request, actividades, 20,
         lambda actividad: datos_actividad(request, actividad, periodos[actividad.delegacion_efectiva_id]),
@@ -171,7 +173,7 @@ def detalle(request, actividad_id):
         from .actividades_gestion import actualizar_actividad
 
         return actualizar_actividad(request, actividad_id)
-    actividades, periodos = actividades_consultadas(request)
+    actividades, periodos = actividades_consultadas(request, lectura=True)
     actividad = actividades.filter(pk=actividad_id).first()
     if actividad is None:
         raise ErrorTubo('not_found', 404)
@@ -183,18 +185,21 @@ def detalle(request, actividad_id):
 
 @endpoint('GET', permiso_base=PERMISO)
 def catalogos(request):
-    if not user_has_role_permission(request.user, VISION_GLOBAL):
+    if not puede_leer_global(request.user, VISION_GLOBAL):
         raise ErrorTubo('permission_denied', 403)
-    alcance, delegaciones = alcance_actividades(request)
+    alcance, delegaciones = alcance_actividades(request, lectura=True)
+    puede_historial = user_has_role_permission(request.user, VISION_GLOBAL)
     cerradas = ProgramacionPeriodo.objects.filter(
         delegacion__in=delegaciones, estado=ProgramacionPeriodo.ESTADO_CERRADO,
     ).select_related('periodo').order_by('-fecha_inicio', '-pk')
+    if not puede_historial:
+        cerradas = cerradas.none()
     instancias = {}
     for programacion in cerradas:
         instancias.setdefault(programacion.instancia_id, datos_periodo(periodo_con_programacion(programacion)))
     historicos = [*instancias.values(), *(
         datos_periodo(periodo) for periodo in periodos_legados().filter(estado=Periodo.ESTADO_CERRADO)
-    )]
+    )] if puede_historial else []
     historicos.sort(key=lambda p: (p['fecha_inicio'] is not None, p['fecha_inicio'], p['id']), reverse=True)
     return JsonResponse({
         'ok': True,

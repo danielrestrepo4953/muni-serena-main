@@ -759,3 +759,62 @@ class ConciliarDirectivasTests(TestCase):
         self.assertEqual(respuesta.status_code, 302)
         self.assertIn('/vecinos/', respuesta['Location'])
         self.assertIn('abrir_modal=', respuesta['Location'])
+
+
+class PermisoTerritorialVecinosTests(TestCase):
+    def setUp(self):
+        self.principal = Delegacion.objects.create(nombre='Centro')
+        self.otra = Delegacion.objects.create(nombre='Norte')
+        self.usuario = User.objects.create_user(username='gestor-territorial')
+        perfil = self.usuario.security_profile
+        perfil.correo_verificado = True
+        perfil.delegacion = self.principal
+        perfil.save()
+        self.rol = rol.objects.create(nombre='Administrador de prueba', tipo_rol='admin')
+        self.rol.permisos.add(*permiso.objects.filter(codigo__in=(
+            'acceso.vision_global', 'vecinos.create', 'vecinos.edit',
+        )))
+        UserRole.objects.create(user=self.usuario, rol=self.rol)
+        self.client.force_login(self.usuario)
+        sesion = self.client.session
+        sesion['delegacion_activa_id'] = self.otra.pk
+        sesion.save()
+        self.ajax = {'secure': True, 'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+        self.datos = {
+            'nombre': 'Rosa Vega', 'rut': '12345678-5', 'direccion': 'Calle Central 150',
+            'telefono': '912345678', 'estado': 'True',
+        }
+
+    def test_vision_global_solo_presenta_la_principal_al_crear(self):
+        respuesta = self.client.get(reverse('crear_vecino'), **self.ajax)
+        campo = respuesta.context['form'].fields['territorio']
+        self.assertEqual(list(campo.queryset), [self.principal])
+        self.assertEqual(campo.initial, self.principal)
+
+    def test_altas_rechazan_otra_delegacion_y_aceptan_la_principal(self):
+        for nombre in ('crear_vecino', 'crear_vecino_rapido'):
+            with self.subTest(ruta=nombre):
+                ruta = reverse(nombre)
+                self.client.post(ruta, {**self.datos, 'territorio': self.otra.pk}, **self.ajax)
+                self.assertFalse(Vecino.objects.exists())
+        self.client.post(reverse('crear_vecino_rapido'), self.datos, **self.ajax)
+        self.assertEqual(Vecino.objects.get().territorio, self.principal)
+
+    def test_edicion_conserva_territorio_existente(self):
+        vecino = Vecino.objects.create(
+            nombre='Rosa Vega', rut=self.datos['rut'], direccion='Calle Central 100',
+            telefono='912345678', territorio=self.otra,
+        )
+        ruta = reverse('editar_vecino', args=[vecino.pk])
+        self.client.post(ruta, {**self.datos, 'territorio': self.principal.pk}, **self.ajax)
+        vecino.refresh_from_db()
+        self.assertEqual(vecino.direccion, 'Calle Central 100')
+        self.client.post(ruta, {**self.datos, 'territorio': self.otra.pk}, **self.ajax)
+        vecino.refresh_from_db()
+        self.assertEqual(vecino.territorio, self.otra)
+        self.assertEqual(vecino.direccion, self.datos['direccion'])
+
+    def test_permiso_explicito_permite_crear_en_otra_delegacion(self):
+        self.rol.permisos.add(permiso.objects.get(codigo='acceso.elegir_delegacion_vecinos'))
+        self.client.post(reverse('crear_vecino'), {**self.datos, 'territorio': self.otra.pk}, **self.ajax)
+        self.assertEqual(Vecino.objects.get().territorio, self.otra)

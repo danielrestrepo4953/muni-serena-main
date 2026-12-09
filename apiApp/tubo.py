@@ -1,5 +1,11 @@
 from agenda_colectiva.services import filtrar_revision_vigente
 from loginApp.security import delegacion_de
+from rolCRUDApp.decorators import user_has_role_permission
+
+from .permisos_alcance import puede_leer_global
+
+
+VISION_GLOBAL_TUBO = 'movil.vision_global'
 
 
 def delegacion_principal_activa(user):
@@ -15,17 +21,23 @@ def compromisos_tubo_moviles(request, queryset, *, alcance='local'):
     return queryset.filter(territorio=delegacion) if delegacion else queryset.none()
 
 
-def alcance_visible_tubo(user):
-    from rolCRUDApp.decorators import user_has_role_permission
+def alcance_visible_tubo(user, *, lectura=False):
+    permiso = puede_leer_global if lectura else user_has_role_permission
+    return 'global' if permiso(user, VISION_GLOBAL_TUBO) else 'local'
 
-    return 'global' if user_has_role_permission(user, 'movil.vision_global') else 'local'
+
+def territorio_operativo_tubo(user, territorio_id):
+    if alcance_visible_tubo(user) == 'global':
+        return True
+    principal = delegacion_principal_activa(user)
+    return bool(principal and principal.pk == territorio_id)
 
 
-def delegaciones_visibles_tubo(user):
+def delegaciones_visibles_tubo(user, *, lectura=False):
     from gestion_institucional.models import Delegacion
 
     activas = Delegacion.objects.filter(activo=True)
-    if alcance_visible_tubo(user) == 'global':
+    if alcance_visible_tubo(user, lectura=lectura) == 'global':
         return activas
     principal = delegacion_principal_activa(user)
     return activas.filter(pk=principal.pk) if principal else activas.none()

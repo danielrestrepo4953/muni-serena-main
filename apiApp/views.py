@@ -438,14 +438,14 @@ def api_tubo(request):
     if (len(alcances) > 1 or alcance not in ('local', 'global', 'delegacion')
             or (len(ids) != 1 if alcance == 'delegacion' else bool(ids))):
         return JsonResponse({'ok': False, 'error': 'invalid_scope'}, status=400)
-    if alcance == 'global' and not user_has_role_permission(request.user, 'movil.vision_global'):
+    if alcance == 'global' and alcance_visible_tubo(request.user, lectura=True) != 'global':
         return JsonResponse({'ok': False, 'error': 'permission_denied'}, status=403)
     delegacion = delegacion_principal_activa(request.user) if alcance == 'local' else None
     if alcance == 'delegacion':
         delegacion_id = id_tubo(ids[0])
         if delegacion_id is None:
             return JsonResponse({'ok': False, 'error': 'invalid_scope'}, status=400)
-        delegacion = delegaciones_visibles_tubo(request.user).filter(pk=delegacion_id).first()
+        delegacion = delegaciones_visibles_tubo(request.user, lectura=True).filter(pk=delegacion_id).first()
         if delegacion is None:
             return JsonResponse({'ok': False, 'error': 'not_found'}, status=404)
 
@@ -540,7 +540,7 @@ def api_tubo_cumplimiento(request, delegacion_id=None):
     if delegacion_id is None:
         delegacion = delegacion_principal_activa(request.user)
     else:
-        delegacion = delegaciones_visibles_tubo(request.user).filter(pk=delegacion_id).first()
+        delegacion = delegaciones_visibles_tubo(request.user, lectura=True).filter(pk=delegacion_id).first()
         if delegacion is None:
             return JsonResponse({'ok': False, 'error': 'not_found'}, status=404)
     if delegacion is None:

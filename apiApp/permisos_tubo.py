@@ -1,5 +1,7 @@
 from rolCRUDApp.permisos import permisos_de_usuario
 
+from .tubo import territorio_operativo_tubo
+
 
 PERMISOS_TUBO = {
     'crear': 'Registrar compromisos',
@@ -59,6 +61,8 @@ def puede_comentar(request, compromiso):
 
 
 def acciones_compromiso(request, compromiso):
+    if not territorio_operativo_tubo(request.user, compromiso.territorio_id):
+        return []
     tiene_transiciones = bool(compromiso.estados_disponibles)
     acciones = [
         accion for accion, disponible in (

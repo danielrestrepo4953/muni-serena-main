@@ -30,6 +30,8 @@ def permiso_actividad(request, accion):
 
 
 def acciones_actividad(request, actividad, periodo):
+    if request.GET.get('alcance', 'propio') != 'propio' and not tiene_permiso(request, VISION_GLOBAL):
+        return []
     if periodo is None or periodo.estado != 'Activo' or hasattr(actividad, 'compromiso_revision_directa'):
         return []
     propia = actividad.cuenta_id == request.user.pk

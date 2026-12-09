@@ -30,7 +30,7 @@ from vecinosApp.views import _filtro_busqueda_vecinos, _rut_visible
 
 from .decorators import api_login_required, api_permission_required
 from .permisos_tubo import edicion_permitida_por_estado, puede_comentar, permiso_compromiso, permiso_tubo
-from .tubo import alcance_visible_tubo, compromisos_tubo_moviles, delegacion_principal_activa, delegaciones_visibles_tubo, id_tubo
+from .tubo import alcance_visible_tubo, compromisos_tubo_moviles, delegacion_principal_activa, delegaciones_visibles_tubo, id_tubo, territorio_operativo_tubo
 from .views import datos_delegacion, serializar_tarjeta_tubo
 
 
@@ -76,9 +76,9 @@ def exigir_accion_compromiso(request, compromiso, accion):
         raise ErrorTubo('invalid_transition')
 
 
-def compromiso_visible(request, pk):
+def compromiso_visible(request, pk, *, lectura=False):
     consulta = compromisos_tubo_moviles(
-        request, Compromiso.objects.all(), alcance=alcance_visible_tubo(request.user),
+        request, Compromiso.objects.all(), alcance=alcance_visible_tubo(request.user, lectura=lectura),
     )
     if request.method != 'GET':
         consulta = consulta.select_for_update()
@@ -117,8 +117,8 @@ def validar_error_campos(campos):
     raise ErrorTubo('validation_error', 400, campos=campos)
 
 
-def delegacion_visible(request, pk):
-    delegacion = delegaciones_visibles_tubo(request.user).filter(pk=id_tubo(pk)).first()
+def delegacion_visible(request, pk, *, lectura=False):
+    delegacion = delegaciones_visibles_tubo(request.user, lectura=lectura).filter(pk=id_tubo(pk)).first()
     if delegacion is None:
         raise ErrorTubo('not_found', 404)
     return delegacion
@@ -129,13 +129,13 @@ def delegaciones(request):
     principal = delegacion_principal_activa(request.user)
     return JsonResponse({'ok': True, 'delegaciones': [
         {**datos_delegacion(d), 'es_principal': d == principal}
-        for d in delegaciones_visibles_tubo(request.user).order_by('nombre', 'pk')
+        for d in delegaciones_visibles_tubo(request.user, lectura=True).order_by('nombre', 'pk')
     ]})
 
 
 @endpoint('GET')
 def periodo_vigente(request, delegacion_id=None):
-    delegacion = (delegacion_visible(request, delegacion_id) if delegacion_id is not None
+    delegacion = (delegacion_visible(request, delegacion_id, lectura=True) if delegacion_id is not None
                   else delegacion_principal_activa(request.user))
     periodo = periodo_medicion_activo(delegacion)
     return JsonResponse({
@@ -263,7 +263,7 @@ def crear(request):
 
 @endpoint('GET', 'PATCH', 'DELETE')
 def registro(request, pk):
-    compromiso = compromiso_visible(request, pk)
+    compromiso = compromiso_visible(request, pk, lectura=request.method == 'GET')
     if request.method == 'GET':
         return JsonResponse({'ok': True, 'compromiso': detalle(request, compromiso)})
     vigente(compromiso)
@@ -502,7 +502,7 @@ def actividades(request):
 
 
 def puede_retirar_comentario(request, compromiso, comentario):
-    return puede_comentar(request, compromiso) and (
+    return territorio_operativo_tubo(request.user, compromiso.territorio_id) and puede_comentar(request, compromiso) and (
         permiso(request, 'gestionar_comentarios') or comentario.autor_id == request.user.pk
     )
 
@@ -519,7 +519,7 @@ def datos_comentario(request, compromiso, comentario):
 
 @endpoint('GET', 'POST')
 def comentarios(request, pk):
-    compromiso = compromiso_visible(request, pk)
+    compromiso = compromiso_visible(request, pk, lectura=request.method == 'GET')
     if request.method == 'GET':
         return JsonResponse({'ok': True, 'comentarios': [
             datos_comentario(request, compromiso, c) for c in compromiso.comentarios.select_related('autor')
@@ -566,10 +566,11 @@ def datos_adjunto(request, pk, origen, titulo, url, puede_retirar=False):
 
 @endpoint('GET', 'POST')
 def evidencias(request, pk):
-    compromiso = compromiso_visible(request, pk)
+    compromiso = compromiso_visible(request, pk, lectura=request.method == 'GET')
     if request.method == 'GET':
         puede_retirar = (
-            compromiso.editable and permiso_compromiso(request, compromiso, 'retirar_adjuntos')
+            territorio_operativo_tubo(request.user, compromiso.territorio_id)
+            and compromiso.editable and permiso_compromiso(request, compromiso, 'retirar_adjuntos')
             and not protege_ultima_evidencia(compromiso)
         )
         lista = [

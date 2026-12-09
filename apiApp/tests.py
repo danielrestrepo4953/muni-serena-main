@@ -206,6 +206,29 @@ class AlcanceTuboMovilTests(TestCase):
         self.assertEqual(self.territorios(alcance='global', mine=1), {self.centro.pk})
         self.assertIn('movil.vision_global', self.client.get('/api/me/').json()['mobile_permissions'])
 
+    def test_nueva_vision_global_del_tubo_solo_amplia_lectura(self):
+        from agenda_colectiva.models import Compromiso
+
+        for codigo in ('movil.vista_global', 'movil.tubo_editar', 'movil.tubo_gestionar_comentarios'):
+            self.otorgar(codigo)
+        self.assertIn('movil.vista_global', self.client.get('/api/me/').json()['mobile_permissions'])
+        self.assertEqual(self.territorios(alcance='global'), {self.centro.pk, self.norte.pk})
+        self.assertEqual(self.territorios(alcance='delegacion', delegacion_id=self.norte.pk), {self.norte.pk})
+        remoto = Compromiso.objects.get(territorio=self.norte)
+        ruta = f'/api/tubo/compromisos/{remoto.pk}/'
+        detalle = self.client.get(ruta).json()['compromiso']
+        self.assertEqual(detalle['acciones'], [])
+        self.assertEqual(self.client.get(ruta + 'evidencias/').status_code, 200)
+        self.assertEqual(self.client.get(ruta + 'comentarios/').status_code, 200)
+        self.assertEqual(self.client.get(ruta + 'formulario/').status_code, 404)
+        self.assertEqual(self.client.patch(ruta, {}, content_type='application/json').status_code, 404)
+        self.assertEqual(self.client.post(ruta + 'comentarios/', {}, content_type='application/json').status_code, 404)
+        self.assertEqual(self.client.get(f'/api/tubo/delegaciones/{self.norte.pk}/cumplimiento/').status_code, 200)
+        self.assertEqual(self.client.get(f'/api/tubo/delegaciones/{self.norte.pk}/periodo-vigente/').status_code, 200)
+        local = Compromiso.objects.get(territorio=self.centro)
+        detalle_local = self.client.get(f'/api/tubo/compromisos/{local.pk}/').json()['compromiso']
+        self.assertIn('editar', detalle_local['acciones'])
+
     def test_alcance_local_ignora_delegaciones_autorizadas_y_sesion_web(self):
         perfil = self.usuario.security_profile
         perfil.delegaciones_autorizadas.add(self.norte)
@@ -743,6 +766,27 @@ class RegistroActividadesMovilTests(TestCase):
         self.assertEqual(self.client.get('/api/actividades/', {'alcance': 'global'}).status_code, 403)
         self.assertEqual(self.client.get('/api/actividades/', {'instancia_id': self.anterior.pk}).status_code, 403)
         self.assertEqual(self.client.post('/api/actividades/').status_code, 403)
+
+    def test_nueva_vision_global_de_actividades_es_vigente_y_de_solo_lectura(self):
+        from rolCRUDApp.models import permiso
+
+        self.rol.permisos.add(*permiso.objects.filter(codigo__in=(
+            'movil.vista_global', 'movil.actividades_editar_visibles',
+        )))
+        consulta = f'?alcance=delegacion&delegacion_id={self.norte.pk}'
+        catalogos = self.client.get('/api/actividades/catalogos/?alcance=global').json()
+        self.assertEqual(catalogos['periodos'], [])
+        self.assertEqual({d['id'] for d in catalogos['delegaciones']}, {self.centro.pk, self.norte.pk})
+        lista = self.client.get('/api/actividades/' + consulta).json()['resultados']
+        self.assertEqual([fila['id'] for fila in lista], [self.ajena.pk])
+        self.assertEqual(lista[0]['acciones'], [])
+        ruta = f'/api/actividades/{self.ajena.pk}/'
+        self.assertEqual(self.client.get(ruta + consulta).status_code, 200)
+        self.assertEqual(self.client.get(ruta + 'formulario/' + consulta).status_code, 403)
+        self.assertEqual(self.client.patch(ruta + consulta, {}, content_type='application/json').status_code, 403)
+        self.assertEqual(self.client.get(
+            f'/api/actividades/?alcance=global&instancia_id={self.anterior.pk}',
+        ).status_code, 403)
 
     def test_vision_global_filtra_por_delegacion_y_por_instancia_cerrada(self):
         from rolCRUDApp.models import permiso

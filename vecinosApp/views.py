@@ -122,7 +122,7 @@ def crear_vecino_rapido(request):
     permitir_delegacion = puede_seleccionar_delegacion(request.user)
     delegacion = None
     if not permitir_delegacion:
-        delegacion = delegacion_activa_de(request) or delegacion_de(request.user)
+        delegacion = delegacion_principal_vecinos(request)
         if delegacion is None:
             return JsonResponse({'ok': False, 'mensaje': 'Tu cuenta no tiene una delegación activa.'}, status=400)
         if not datos.get('territorio'):
@@ -146,14 +146,24 @@ def crear_vecino_rapido(request):
 
 
 
+def delegacion_principal_vecinos(request):
+    delegacion = delegacion_de(request.user)
+    return delegacion if delegacion and delegacion.activo else None
+
+
 def _form_vecino(request, data=None, instance=None):
     permitir_delegacion = puede_seleccionar_delegacion(request.user)
-    delegacion = delegacion_activa_de(request) or delegacion_de(request.user)
+    inicial = None
+    fija = None
+    if permitir_delegacion:
+        if instance is None:
+            delegacion = delegacion_activa_de(request) or delegacion_de(request.user)
+            if delegacion:
+                inicial = {'territorio': delegacion.pk}
+    else:
+        fija = instance.territorio if instance else delegacion_principal_vecinos(request)
     return VecinoForm(
-        data,
-        instance=instance,
-        initial={'territorio': delegacion.pk} if permitir_delegacion and delegacion and not instance else None,
-        delegacion_fija=None if permitir_delegacion else delegacion,
+        data, instance=instance, initial=inicial, delegacion_fija=fija,
         permitir_delegacion=permitir_delegacion,
     )
 
