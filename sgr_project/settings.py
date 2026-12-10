@@ -71,7 +71,7 @@ MIDDLEWARE = [
     'sgr_project.security_headers.SecurityHeadersMiddleware',
     'sgr_project.method_restriction.HttpMethodRestrictionMiddleware',
     'sgr_project.admin_access.AdminAccessMiddleware',
-    'django.contrib.sessions.middleware.SessionMiddleware',
+    'sgr_project.session_timeout.SessionMiddlewareConConsulta',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',

@@ -11,8 +11,19 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth import logout
+from django.contrib.sessions.middleware import SessionMiddleware
 from django.http import JsonResponse
 from django.shortcuts import redirect, resolve_url
+from django.utils.cache import patch_vary_headers
+
+
+class SessionMiddlewareConConsulta(SessionMiddleware):
+    def process_response(self, request, response):
+        # Una lectura de vigencia no debe guardar una copia anterior de la sesión.
+        if getattr(request, 'consulta_vigencia_sesion', False) and not request.session.modified:
+            patch_vary_headers(response, ('Cookie',))
+            return response
+        return super().process_response(request, response)
 
 
 class SessionIdleTimeoutMiddleware:
@@ -29,8 +40,9 @@ class SessionIdleTimeoutMiddleware:
                 try:
                     inactivo = ahora - float(ultima_actividad)
                 except (TypeError, ValueError):
+                    ultima_actividad = None
                     inactivo = 0
-                if inactivo > limite:
+                if inactivo >= limite:
                     logout(request)
                     if (
                         request.path.startswith('/api/')
@@ -49,6 +61,14 @@ class SessionIdleTimeoutMiddleware:
                     })
                     return redirect(f'{destino}?{parametros}')
 
-            request.session['last_activity'] = ahora
+            consulta_estado = (
+                request.method == 'GET'
+                and request.path == resolve_url('mantener_sesion')
+                and request.GET.get('estado') == '1'
+            )
+            if not consulta_estado or ultima_actividad is None:
+                request.session['last_activity'] = ahora
+            else:
+                request.consulta_vigencia_sesion = True
 
         return self.get_response(request)

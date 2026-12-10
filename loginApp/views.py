@@ -379,14 +379,12 @@ def reenviar_codigo_recuperacion(request):
 
 @login_required
 def mantener_sesion(request):
-    """Latido del cliente: renueva la marca de actividad mientras el usuario interactúa.
-
-    El middleware de inactividad renueva `last_activity` en cada petición; este
-    endpoint existe para que la página abierta pueda enviar actividad (teclado,
-    mouse, scroll) sin recargar ni enviar un formulario.
-    """
-    request.session['last_activity'] = time.time()
-    return JsonResponse({'ok': True})
+    """Devuelve la vigencia confirmada por el servidor para la página abierta."""
+    limite = settings.SESSION_IDLE_TIMEOUT
+    restante = max(0, float(request.session['last_activity']) + limite - time.time())
+    response = JsonResponse({'ok': True, 'restante_ms': int(restante * 1000)})
+    response['Cache-Control'] = 'no-store'
+    return response
 
 
 @login_required

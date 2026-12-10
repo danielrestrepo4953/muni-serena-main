@@ -71,12 +71,42 @@ class SessionIdleTimeoutTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {'ok': True})
+        self.assertTrue(response.json()['ok'])
+        self.assertGreater(response.json()['restante_ms'], 590000)
         self.assertGreater(
             self.client.session['last_activity'],
             time.time() - 5,
         )
         self.assertEqual(self.client.get(reverse('perfil')).status_code, 200)
+
+    def test_consultar_vigencia_no_renueva_la_inactividad(self):
+        anterior = time.time() - 300
+        session = self.client.session
+        session['last_activity'] = anterior
+        session.save()
+
+        response = self.client.get(reverse('mantener_sesion'), {'estado': '1'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['ok'])
+        self.assertGreater(response.json()['restante_ms'], 290000)
+        self.assertLessEqual(response.json()['restante_ms'], 300000)
+        self.assertEqual(self.client.session['last_activity'], anterior)
+        self.assertEqual(response.headers['Cache-Control'], 'no-store')
+        self.assertNotIn(settings.SESSION_COOKIE_NAME, response.cookies)
+
+    def test_consultar_vigencia_expirada_devuelve_401(self):
+        session = self.client.session
+        session['last_activity'] = time.time() - settings.SESSION_IDLE_TIMEOUT - 1
+        session.save()
+
+        response = self.client.get(
+            reverse('mantener_sesion'), {'estado': '1'},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()['error'], 'session_expired')
 
     def test_latido_de_actividad_requiere_autenticacion(self):
         self.client.logout()
