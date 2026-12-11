@@ -4,7 +4,8 @@ from mimetypes import guess_type
 from django.core.exceptions import ValidationError
 from django.core.files.storage import default_storage
 from django.core.paginator import EmptyPage, Paginator
-from django.db.models import Q
+from django.db.models import Q, Value
+from django.db.models.functions import Coalesce, Concat, NullIf, Trim
 from django.http import FileResponse, JsonResponse
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
@@ -166,7 +167,11 @@ def bandeja(request):
         if tipo == 'actividades':
             filtro |= Q(codigo_evidencia__icontains=q) | Q(item__nombre__icontains=q) | Q(funcionario__nombre__icontains=q)
         else:
-            filtro |= Q(vecino__icontains=q)
+            consulta = consulta.alias(nombre_responsable=Coalesce(
+                NullIf(Trim(Concat('responsable__first_name', Value(' '), 'responsable__last_name')), Value('')),
+                'responsable__username',
+            ))
+            filtro |= Q(vecino__icontains=q) | Q(nombre_responsable__icontains=q) | Q(item__nombre__icontains=q)
         folio = id_tubo(q.upper().removeprefix('ACT-' if tipo == 'actividades' else 'COMP-'))
         if folio is not None:
             filtro |= Q(pk=folio)

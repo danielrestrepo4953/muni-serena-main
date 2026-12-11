@@ -91,6 +91,38 @@ class BandejaEvidenciasMovilTests(TestCase):
         self.otorgar(VERIFICAR_GLOBAL)
         self.assertEqual(self.decidir('actividades', self.ajena, sufijo='?alcance=global').status_code, 200)
 
+    def test_busca_compromisos_por_responsable_e_item_dentro_del_alcance(self):
+        self.otorgar(CONSULTAR)
+        self.usuario.first_name = 'Gabriela'
+        self.usuario.last_name = 'Mistral'
+        self.usuario.save(update_fields=['first_name', 'last_name'])
+        self.compromiso.responsable = self.usuario
+        self.compromiso.item = self.item
+        self.compromiso.save(update_fields=['responsable', 'item'])
+        base = {
+            'estado': Compromiso.ESTADO_REALIZADO, 'vecino': 'Registro de prueba',
+            'fecha_compromiso': self.hoy,
+        }
+        Compromiso.objects.create(
+            **base, territorio=self.norte, responsable=self.usuario, item=self.item,
+        )
+        sin_asignacion = Compromiso.objects.create(**base, territorio=self.compromiso.territorio)
+        for busqueda in ('IELA MIS', 'mIsTrAl', 'stion', f'COMP-{self.compromiso.pk}'):
+            with self.subTest(q=busqueda):
+                respuesta = self.client.get(self.base, {'tipo': 'compromisos', 'q': busqueda})
+                self.assertEqual(respuesta.status_code, 200)
+                datos = respuesta.json()
+                self.assertEqual([fila['id'] for fila in datos['resultados']], [self.compromiso.pk])
+                self.assertEqual(datos['totales']['pendiente'], 1)
+                self.assertEqual(datos['paginacion']['total'], 1)
+        datos = self.client.get(self.base, {'tipo': 'compromisos', 'q': 'Registro de pru'}).json()
+        self.assertEqual([fila['id'] for fila in datos['resultados']], [sin_asignacion.pk])
+
+        self.usuario.first_name = self.usuario.last_name = ''
+        self.usuario.save(update_fields=['first_name', 'last_name'])
+        datos = self.client.get(self.base, {'tipo': 'compromisos', 'q': 'IFICADOR'}).json()
+        self.assertEqual([fila['id'] for fila in datos['resultados']], [self.compromiso.pk])
+
     def test_actividad_historica_es_visible_y_de_solo_lectura(self):
         self.otorgar(CONSULTAR, VERIFICAR, 'actividades.verify_closed_period')
         ruta = f'{self.base}actividades/{self.historica.pk}/'
