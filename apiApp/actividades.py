@@ -3,7 +3,8 @@ from pathlib import PurePosixPath
 
 from django.db.models import Q
 from django.db.models.functions import Coalesce
-from django.http import JsonResponse
+from django.http import FileResponse, JsonResponse
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 
@@ -151,6 +152,13 @@ def datos_actividad(request, actividad, periodo, *, detalle=False):
     }
     if detalle:
         datos['telefono'] = actividad.telefono or None
+        filtros = request.GET.copy()
+        for campo in set(filtros) - {'alcance', 'delegacion_id', 'instancia_id', 'periodo_id'}:
+            del filtros[campo]
+        consulta = f'?{filtros.urlencode()}' if filtros else ''
+        for evidencia in datos['evidencias']:
+            ruta = reverse('api_actividad_archivo', args=(actividad.pk, evidencia['id']))
+            evidencia['url'] = request.build_absolute_uri(ruta + consulta)
     return datos
 
 
@@ -167,20 +175,41 @@ def listado(request):
     )
 
 
+def actividad_visible(request, actividad_id):
+    actividades, periodos = actividades_consultadas(request, lectura=True)
+    actividad = actividades.filter(pk=actividad_id).first()
+    if actividad is None:
+        raise ErrorTubo('not_found', 404)
+    return actividad, periodos[actividad.delegacion_efectiva_id]
+
+
 @endpoint('GET', 'PATCH', 'DELETE', permiso_base=PERMISO)
 def detalle(request, actividad_id):
     if request.method != 'GET':
         from .actividades_gestion import actualizar_actividad
 
         return actualizar_actividad(request, actividad_id)
-    actividades, periodos = actividades_consultadas(request, lectura=True)
-    actividad = actividades.filter(pk=actividad_id).first()
-    if actividad is None:
-        raise ErrorTubo('not_found', 404)
+    actividad, periodo = actividad_visible(request, actividad_id)
     return JsonResponse({
         'ok': True,
-        'actividad': datos_actividad(request, actividad, periodos[actividad.delegacion_efectiva_id], detalle=True),
+        'actividad': datos_actividad(request, actividad, periodo, detalle=True),
     }, headers={'Cache-Control': 'private, no-store'})
+
+
+@endpoint('GET', permiso_base=PERMISO)
+def archivo(request, actividad_id, evidencia_id):
+    actividad, _ = actividad_visible(request, actividad_id)
+    evidencia = next((e for e in actividad.evidencias.all() if e.pk == evidencia_id), None)
+    if evidencia is None or not evidencia.archivo:
+        raise ErrorTubo('not_found', 404)
+    try:
+        archivo_guardado = evidencia.archivo.open('rb')
+    except FileNotFoundError:
+        raise ErrorTubo('not_found', 404) from None
+    return FileResponse(
+        archivo_guardado, as_attachment=True, filename=PurePosixPath(evidencia.archivo.name).name,
+        headers={'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'},
+    )
 
 
 @endpoint('GET', permiso_base=PERMISO)

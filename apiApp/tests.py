@@ -767,6 +767,68 @@ class RegistroActividadesMovilTests(TestCase):
         self.assertEqual(self.client.get('/api/actividades/', {'instancia_id': self.anterior.pk}).status_code, 403)
         self.assertEqual(self.client.post('/api/actividades/').status_code, 403)
 
+    def test_descarga_adjunto_visible_sin_permiso_de_bandeja(self):
+        from django.core.files.base import ContentFile
+        from tempfile import TemporaryDirectory
+
+        evidencia = self.propia.evidencias.get()
+        with TemporaryDirectory() as directorio, self.settings(MEDIA_ROOT=directorio):
+            evidencia.archivo.save('prueba.pdf', ContentFile(b'%PDF-1.4 documento de prueba'))
+            detalle = self.client.get(f'/api/actividades/{self.propia.pk}/').json()
+            url = detalle['actividad']['evidencias'][0]['url']
+            respuesta = self.client.get(url)
+            self.assertEqual(respuesta.status_code, 200)
+            self.assertEqual(respuesta['Content-Type'], 'application/pdf')
+            self.assertIn('attachment;', respuesta['Content-Disposition'])
+            self.assertIn('private', respuesta['Cache-Control'])
+            self.assertIn('no-store', respuesta['Cache-Control'])
+            self.assertEqual(b''.join(respuesta.streaming_content), b'%PDF-1.4 documento de prueba')
+            self.client.logout()
+            self.assertEqual(self.client.get(url).status_code, 401)
+
+    def test_descarga_respeta_actividad_adjunto_y_permisos(self):
+        from ActividadesApp.models import EvidenciaActividad
+        from rolCRUDApp.models import permiso
+
+        ajeno = EvidenciaActividad.objects.create(
+            actividad=self.ajena, subido_por=self.ajena.cuenta, archivo='ajeno.pdf',
+        )
+        base = f'/api/actividades/{self.propia.pk}/evidencias/'
+        self.assertEqual(self.client.get(f'{base}{ajeno.pk}/archivo/').status_code, 404)
+        self.assertEqual(self.client.get(
+            f'/api/actividades/{self.ajena.pk}/evidencias/{ajeno.pk}/archivo/',
+        ).status_code, 404)
+        url = f'{base}{self.propia.evidencias.get().pk}/archivo/'
+        self.assertEqual(self.client.get(url, {'alcance': 'otro'}).status_code, 400)
+        self.assertEqual(self.client.get(url).status_code, 404)  # El archivo físico no existe.
+        self.rol.permisos.remove(permiso.objects.get(codigo='movil.actividades'))
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_descarga_historica_conserva_el_contexto_del_detalle(self):
+        from django.core.files.base import ContentFile
+        from tempfile import TemporaryDirectory
+        from urllib.parse import parse_qs, urlsplit
+
+        from ActividadesApp.models import EvidenciaActividad
+        from rolCRUDApp.models import permiso
+
+        with TemporaryDirectory() as directorio, self.settings(MEDIA_ROOT=directorio):
+            evidencia = EvidenciaActividad(actividad=self.historica, subido_por=self.usuario)
+            evidencia.archivo.save('historica.pdf', ContentFile(b'%PDF-1.4 archivo historico'))
+            self.otorgar_actividad('vision_global')
+            filtros = {
+                'alcance': 'delegacion', 'delegacion_id': self.centro.pk, 'instancia_id': self.anterior.pk,
+            }
+            detalle = self.client.get(f'/api/actividades/{self.historica.pk}/', filtros).json()
+            url = detalle['actividad']['evidencias'][0]['url']
+            self.assertEqual(parse_qs(urlsplit(url).query), {k: [str(v)] for k, v in filtros.items()})
+            respuesta = self.client.get(url)
+            self.assertEqual(respuesta.status_code, 200)
+            respuesta.close()
+            self.assertEqual(self.client.get(urlsplit(url).path).status_code, 404)
+            self.rol.permisos.remove(permiso.objects.get(codigo='movil.actividades_vision_global'))
+            self.assertEqual(self.client.get(url).status_code, 403)
+
     def test_nueva_vision_global_de_actividades_es_vigente_y_de_solo_lectura(self):
         from rolCRUDApp.models import permiso
 

@@ -21,6 +21,8 @@ urlpatterns = [
     path('actividades/<int:actividad_id>/formulario/', actividades_gestion.formulario, name='api_actividad_edicion'),
     path('actividades/<int:actividad_id>/evidencias/', actividades_gestion.adjuntar, name='api_actividad_adjuntar'),
     path('actividades/<int:actividad_id>/evidencias/<int:evidencia_id>/', actividades_gestion.retirar_adjunto, name='api_actividad_retirar_evidencia'),
+    path('actividades/<int:actividad_id>/evidencias/<int:evidencia_id>/archivo/',
+         actividades.archivo, name='api_actividad_archivo'),
     path("actividades/<int:actividad_id>/", actividades.detalle, name="api_actividad_detalle"),
     path('tubo/', views.api_tubo, name='api_tubo'),
     path('tubo/cumplimiento/', views.api_tubo_cumplimiento, name='api_tubo_cumplimiento'),
