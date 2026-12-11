@@ -9,7 +9,13 @@
 </a>
 {% endif %}
 
+{% if funcionario and not periodo %}
+<p class="alert alert-info">Sin período de medición vigente.</p>
+{% elif funcionario and not funcionario.items_vigentes %}
+<p class="alert alert-info">{{ periodo.nombre }} · Sin ítems de medición asignados.</p>
+{% else %}
 {% include 'ficha_desempeno/_resumen_personal.html' %}
+{% endif %}
 
 <div class="row">
     <div class="col-md-6">
@@ -19,12 +25,15 @@
             <li class="list-group-item d-flex justify-content-between align-items-center"><span>#{{ c.pk }} {{ c.descripcion|truncatechars:45 }}</span><span class="badge bg-secondary">{{ c.estado }}</span></li>
             {% empty %}<li class="list-group-item text-muted">Sin compromisos asignados.</li>{% endfor %}
         </ul>
+        {% if page_obj.has_other_pages %}
+        {% include 'partials/paginacion.html' with paginador_grupo='compromisos' paginador_ubicacion='fin' %}
+        {% endif %}
     </div>
     <div class="col-md-6">
         <h5>Mis evidencias</h5>
         <ul class="list-group">
             {% for e in evidencias %}
-            <li class="list-group-item d-flex justify-content-between align-items-center"><span>{{ e.titulo }}</span><span class="badge bg-secondary">{{ e.estado }}</span></li>
+            <li class="list-group-item d-flex justify-content-between align-items-center"><span>{{ e.titulo }}{% if e.origen_registro == 'actividad' %} <small class="text-muted">Actividad</small>{% endif %}</span><span class="badge bg-secondary">{{ e.estado }}</span></li>
             {% empty %}<li class="list-group-item text-muted">Sin evidencias cargadas.</li>{% endfor %}
         </ul>
     </div>

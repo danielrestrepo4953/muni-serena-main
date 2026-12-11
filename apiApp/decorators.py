@@ -10,7 +10,7 @@ from rolCRUDApp.decorators import user_has_role_permission
 from .permisos_alcance import VISTA_GLOBAL_MOVIL
 from .permisos_tubo import PERMISOS_TUBO
 from .permisos_actividades import ESCRITURAS
-from . import permisos_verificacion
+from . import permisos_desempeno, permisos_verificacion
 
 
 PERMISOS_MOVILES = frozenset({
@@ -18,7 +18,7 @@ PERMISOS_MOVILES = frozenset({
     'movil.adjuntar_global', 'movil.vision_global', VISTA_GLOBAL_MOVIL,
     permisos_verificacion.CONSULTAR, permisos_verificacion.VERIFICAR,
     permisos_verificacion.VISION_GLOBAL, permisos_verificacion.VERIFICAR_GLOBAL,
-    'movil.actividades', 'movil.actividades_vision_global',
+    'movil.actividades', 'movil.actividades_vision_global', permisos_desempeno.CONSULTAR,
 } | {f'movil.tubo_{accion}' for accion in PERMISOS_TUBO}
   | {f'movil.actividades_{accion}' for accion in ESCRITURAS})
 

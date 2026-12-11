@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import actividades, actividades_gestion, tubo_gestion, verificacion_evidencias, views
+from . import actividades, actividades_gestion, mi_tablero, tubo_gestion, verificacion_evidencias, views
 
 
 urlpatterns = [
@@ -24,6 +24,9 @@ urlpatterns = [
     path('actividades/<int:actividad_id>/evidencias/<int:evidencia_id>/archivo/',
          actividades.archivo, name='api_actividad_archivo'),
     path("actividades/<int:actividad_id>/", actividades.detalle, name="api_actividad_detalle"),
+    path('desempeno/mi-tablero/', mi_tablero.resumen, name='api_mi_tablero'),
+    path('desempeno/mi-tablero/compromisos/', mi_tablero.compromisos, name='api_mis_compromisos'),
+    path('desempeno/mi-tablero/evidencias/', mi_tablero.evidencias, name='api_mis_evidencias'),
     path('tubo/', views.api_tubo, name='api_tubo'),
     path('tubo/cumplimiento/', views.api_tubo_cumplimiento, name='api_tubo_cumplimiento'),
     path('tubo/delegaciones/', tubo_gestion.delegaciones, name='api_tubo_delegaciones'),

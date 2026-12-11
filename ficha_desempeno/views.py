@@ -39,6 +39,13 @@ from .models import (
     SemaforoAjuste,
 )
 
+from .tablero_personal import (
+    compromisos_del_tablero,
+    contexto_tablero_personal,
+    evidencias_del_tablero,
+    tarjeta_evidencia_personal,
+)
+
 DIAS_TRANSCURRIDOS = 46
 DIAS_TOTALES = 91
 
@@ -653,32 +660,21 @@ def verificar_actividad(request, actividad_id):
 @role_permission_required('desempeno.view')
 def vista_mi_tablero(request):
     """Tablero personal: metas, avance diario, semáforo, compromisos y evidencias del funcionario."""
-    from evidenciasApp.models import Evidencia
-
-    funcionario = (
-        aplicar_filtro_delegacion(
-            request,
-            Funcionario.objects.select_related('delegacion', 'cuenta').prefetch_related('items__item_meta'),
-            'delegacion',
-        )
-        .filter(cuenta=request.user)
-        .first()
-    )
-    periodo = periodo_vigente(delegacion=funcionario.delegacion) if funcionario else None
+    funcionario, periodo = contexto_tablero_personal(request.user)
     compromisos_page, compromisos_total = paginar(
-        request, Compromiso.objects.filter(responsable=request.user).order_by('fecha_compromiso'),
+        request, compromisos_del_tablero(request.user, funcionario, periodo),
     )
-    compromisos_pagina = compromisos_page.object_list
+    evidencias = evidencias_del_tablero(request.user, funcionario, periodo)
     return render(request, 'ficha_desempeno/tablero_personal.html', {
         **_resumen_personal(funcionario, periodo),
         'tiene_historial_periodos': bool(
             funcionario
             and RendimientoPeriodoSnapshot.objects.filter(funcionario=funcionario).exists()
         ),
-        'compromisos': compromisos_pagina,
+        'compromisos': compromisos_page.object_list,
         'page_obj': compromisos_page,
         'total': compromisos_total,
-        'evidencias': Evidencia.objects.filter(subido_por=request.user).order_by('-subido_en')[:10],
+        'evidencias': [tarjeta_evidencia_personal(evidencia) for evidencia in evidencias[:10]],
     })
 
 
