@@ -10,9 +10,11 @@ from django.views.decorators.http import require_POST
 
 from auditoriaApp.services import registrar_evento
 from rolCRUDApp.decorators import role_permission_required
-from rolCRUDApp.forms import RolForm, TipoRolForm
+from rolCRUDApp.forms import JerarquiaRolForm, RolForm, TipoRolForm
 from rolCRUDApp.models import TipoRol, permiso, rol
-from rolCRUDApp.permisos import actor_tiene_rol, puede_gestionar_rol
+from rolCRUDApp.permisos import (
+    actor_tiene_rol, nivel_jerarquia_usuario, puede_cambiar_jerarquia, puede_gestionar_rol,
+)
 from sgr_project.exportar import exportar_excel
 from sgr_project.modal import eliminado_ok, es_peticion_ajax, guardado_ok, respuesta_formulario
 from sgr_project.paginacion import paginar
@@ -147,7 +149,8 @@ def crearrol(request):
 @role_permission_required('roles.edit')
 @transaction.atomic
 def editarrol(request, rol_id):
-    rol_actual = get_object_or_404(rol, id=rol_id)
+    roles = rol.objects.select_for_update() if request.method == 'POST' else rol.objects.all()
+    rol_actual = get_object_or_404(roles, id=rol_id)
     if not puede_gestionar_rol(request.user, rol_actual):
         raise PermissionDenied('No puedes modificar un rol con más privilegios que el tuyo.')
     if actor_tiene_rol(request.user, rol_actual):
@@ -175,6 +178,40 @@ def editarrol(request, rol_id):
         contexto['form_action'] = request.path
         return respuesta_formulario(request, 'rolCRUDApp/_rol_form.html', contexto)
     return render(request, 'rolCRUDApp/crearrol.html', contexto)
+
+
+@role_permission_required('usuarios.manage')
+@transaction.atomic
+def editar_jerarquia(request):
+    actor = request.user
+    roles = rol.objects.all()
+    if request.method == 'POST':
+        # Serializa cambios de jerarquía antes de evaluar el rango de ambos roles.
+        list(roles.select_for_update().order_by('pk').values_list('pk', flat=True))
+    nivel_actor = None if actor.is_superuser else nivel_jerarquia_usuario(actor)
+    if not actor.is_superuser:
+        elegibles = [
+            objetivo.pk for objetivo in roles
+            if puede_cambiar_jerarquia(actor, objetivo, nivel_actor)
+        ]
+        roles = rol.objects.filter(pk__in=elegibles)
+    form = JerarquiaRolForm(
+        request.POST if request.method == 'POST' else None, roles=roles, nivel_actor=nivel_actor,
+    )
+    if request.method == 'POST' and form.is_valid():
+        objetivo = form.cleaned_data['rol_objetivo']
+        nivel_anterior = objetivo.nivel_jerarquia
+        objetivo.nivel_jerarquia = form.cleaned_data['nivel_jerarquia']
+        objetivo.save(update_fields=['nivel_jerarquia'])
+        registrar_evento(
+            'Cambio de jerarquía de rol', request=request, identificador_objetivo=objetivo.nombre,
+            valor_antiguo=str(nivel_anterior or 'Sin nivel'), valor_nuevo=str(objetivo.nivel_jerarquia),
+        )
+        messages.success(request, 'El nivel de jerarquía se guardó correctamente.')
+        return redirect('editar_jerarquia')
+    return render(request, 'rolCRUDApp/jerarquia.html', {
+        'form': form, 'hay_roles': roles.exists(), 'nivel_actor': nivel_actor,
+    })
 
 
 @require_POST

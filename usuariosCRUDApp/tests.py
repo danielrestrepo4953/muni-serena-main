@@ -228,6 +228,31 @@ class CuentasAislamientoDelegacionTests(TestCase):
         self.assertContains(respuesta, 'cuentaa')
         self.assertNotContains(respuesta, '<html')
 
+    def test_administrador_crea_y_edita_cuenta_con_rol_operativo_inferior(self):
+        cargo = self.admin.asignaciones_roles.get().rol
+        cargo.nivel_jerarquia = 40
+        cargo.save(update_fields=['nivel_jerarquia'])
+        cargo.permisos.add(*permiso.objects.filter(codigo='usuarios.manage'))
+        funcionario = rol.objects.create(nombre='Funcionario de prueba', nivel_jerarquia=100)
+        funcionario.permisos.add(*permiso.objects.filter(codigo='agenda.view'))
+        datos = {
+            'email': 'integracion-jerarquia@example.org',
+            'first_name': 'Camila', 'last_name': 'Valdés', 'is_active': 'on',
+            'roles': funcionario.pk, 'delegacion': self.delegacion_a.pk,
+        }
+        alta = reverse('crear_cuenta')
+        self.assertContains(self.client.get(alta), funcionario.nombre)
+        self.assertRedirects(self.client.post(alta, datos), reverse('cuentas_lista'))
+        cuenta = User.objects.get(email=datos['email'])
+        self.assertEqual(cuenta.asignaciones_roles.get().rol, funcionario)
+        self.assertEqual(cuenta.security_profile.delegacion, self.delegacion_a)
+
+        editar = reverse('editar_cuenta', args=[cuenta.pk])
+        datos['last_name'] = 'Mendoza'
+        self.assertRedirects(self.client.post(editar, datos), reverse('cuentas_lista'))
+        cuenta.refresh_from_db()
+        self.assertEqual(cuenta.last_name, 'Mendoza')
+
 
 class CuentaFormFichaEIdentificadorTests(TestCase):
     """Puntos 33 y 42: la cuenta genera su ficha de desempeño y su identificador institucional."""

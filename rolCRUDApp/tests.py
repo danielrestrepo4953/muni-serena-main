@@ -145,6 +145,67 @@ class EscaladaPrivilegiosTests(TestCase):
         self.assertIn('Poderoso', asignables)
 
 
+class JerarquiaRolesTests(TestCase):
+    def setUp(self):
+        self.actor = User.objects.create_user(username='admin-jerarquia')
+        perfil = self.actor.security_profile
+        perfil.correo_verificado = True
+        perfil.save(update_fields=['correo_verificado'])
+        self.administrador = rol.objects.create(nombre='Administrador de prueba', nivel_jerarquia=50)
+        self.administrador.permisos.add(*_permisos(['usuarios.manage']))
+        UserRole.objects.create(user=self.actor, rol=self.administrador)
+        self.funcionario = rol.objects.create(nombre='Funcionario de prueba', nivel_jerarquia=80)
+        self.funcionario.permisos.add(*_permisos(['agenda.view']))
+        self.url = reverse('editar_jerarquia')
+        self.client.force_login(self.actor)
+
+    def test_asignacion_respeta_rango_permisos_reservados_y_roles_sin_nivel(self):
+        par = rol.objects.create(nombre='Par jerárquico', nivel_jerarquia=50)
+        superior = rol.objects.create(nombre='Superior', nivel_jerarquia=20)
+        legado = rol.objects.create(nombre='Rol sin nivel')
+        reservado = rol.objects.create(nombre='Rol protegido', nivel_jerarquia=90)
+        reservado.permisos.add(*_permisos(['acceso.vision_global']))
+        self.assertEqual(set(roles_asignables(self.actor)), {self.funcionario, legado})
+        self.funcionario.estado = False
+        self.funcionario.save(update_fields=['estado'])
+        self.assertEqual(set(roles_asignables(self.actor)), {legado})
+        self.assertNotIn(par, roles_asignables(self.actor))
+        self.assertNotIn(superior, roles_asignables(self.actor))
+
+    def test_administrar_usuarios_puede_cambiar_solo_rangos_inferiores(self):
+        legado = rol.objects.create(nombre='Rol sin nivel')
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+        for objetivo, nivel in [(self.funcionario, 50), (self.funcionario, 251),
+                                 (self.administrador, 90), (legado, 90)]:
+            with self.subTest(rol=objetivo.nombre, nivel=nivel):
+                respuesta = self.client.post(self.url, {
+                    'rol_objetivo': objetivo.pk, 'nivel_jerarquia': nivel,
+                })
+                self.assertTrue(respuesta.context['form'].errors)
+        self.funcionario.refresh_from_db()
+        self.assertEqual(self.funcionario.nivel_jerarquia, 80)
+        self.assertRedirects(self.client.post(self.url, {
+            'rol_objetivo': self.funcionario.pk, 'nivel_jerarquia': 51,
+        }), self.url)
+        self.funcionario.refresh_from_db()
+        self.assertEqual(self.funcionario.nivel_jerarquia, 51)
+        self.assertEqual(permisos_de_rol(self.funcionario), {'agenda.view'})
+
+    def test_solo_superadministracion_puede_dar_nivel_inicial(self):
+        legado = rol.objects.create(nombre='Rol sin nivel')
+        datos = {'rol_objetivo': legado.pk, 'nivel_jerarquia': 1}
+        self.administrador.permisos.clear()
+        self.assertEqual(self.client.post(self.url, datos).status_code, 403)
+        root = User.objects.create_superuser(username='super-jerarquia')
+        perfil = root.security_profile
+        perfil.correo_verificado = True
+        perfil.save(update_fields=['correo_verificado'])
+        self.client.force_login(root)
+        self.assertRedirects(self.client.post(self.url, datos), self.url)
+        legado.refresh_from_db()
+        self.assertEqual(legado.nivel_jerarquia, 1)
+
+
 class CoherenciaModulosRolesTests(TestCase):
     """Todo módulo registrado debe tener permisos y los roles base deben cubrirlos."""
 

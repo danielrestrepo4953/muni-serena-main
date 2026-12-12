@@ -5,6 +5,7 @@ from rolCRUDApp import views
 
 urlpatterns = [
 	path('', views.inicio_rolCRUD, name='inicio_rolCRUD'),
+    path('jerarquia/', views.editar_jerarquia, name='editar_jerarquia'),
     path('exportar/', views.exportar_roles, name='exportar_roles'),
     path('crearrol/', views.crearrol, name='crearrol'),
     path('editarrol/<int:rol_id>/', views.editarrol, name='editarrol'),

@@ -15,9 +15,7 @@ DEV_MODE = os.getenv('DEV_MODE', 'False').strip().lower() in ('1', 'true', 'yes'
 DEBUG = os.getenv('DJANGO_DEBUG', 'True' if DEV_MODE else 'False').strip().lower() in ('1', 'true', 'yes', 'on')
 SECRET_KEY = os.getenv('DJANGO_SECRET_KEY')
 if not SECRET_KEY:
-    if not DEV_MODE:
-        raise ImproperlyConfigured('Configura DJANGO_SECRET_KEY en producción.')
-    SECRET_KEY = 'django-insecure-muni-serena-development-only'
+    raise ImproperlyConfigured('Configura DJANGO_SECRET_KEY antes de iniciar el sistema.')
 if not DEV_MODE and SECRET_KEY.startswith('cambia-esta-clave-'):
     raise ImproperlyConfigured('Reemplaza la clave de ejemplo por DJANGO_SECRET_KEY de producción.')
 

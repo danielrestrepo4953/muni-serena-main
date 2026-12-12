@@ -1,6 +1,9 @@
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import Q
+from atencionCiudadanaApp.models import AtencionCiudadana
+from atencion_social.models import AtencionCaso
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -24,7 +27,7 @@ from .models import ActividadServicio, AreaApoyo, Cargo, SubAtencion, TipoAtenci
 
 # ---------------------------------------------------------------- Tipos de atención
 def _tipos_filtrados(consulta):
-    tipos = TipoAtencion.objects.prefetch_related('subatenciones').all()
+    tipos = TipoAtencion.objects.prefetch_related('subatenciones').filter(retirado=False)
     if consulta:
         tipos = tipos.filter(
             Q(nombre__icontains=consulta)
@@ -86,7 +89,7 @@ def crear_tipo(request):
 
 @role_permission_required('catalogos.edit')
 def editar_tipo(request, tipo_id):
-    tipo = get_object_or_404(TipoAtencion, pk=tipo_id)
+    tipo = get_object_or_404(TipoAtencion, pk=tipo_id, retirado=False)
     form = TipoAtencionForm(request.POST or None, instance=tipo)
     if request.method == 'POST' and form.is_valid():
         form.save()
@@ -109,13 +112,28 @@ def editar_tipo(request, tipo_id):
 
 @role_permission_required('catalogos.delete')
 @require_POST
+@transaction.atomic
 def eliminar_tipo(request, tipo_id):
-    tipo = get_object_or_404(TipoAtencion, pk=tipo_id)
-    nombre = tipo.nombre
-    tipo.delete()
-    registrar_evento('Tipo de atención eliminado', request=request, identificador_objetivo=nombre)
-    messages.success(request, f'Tipo de atención "{nombre}" eliminado correctamente.')
-    return eliminado_ok(request, reverse('tipos_lista'), f'Tipo de atención "{nombre}" eliminado correctamente.')
+    tipo = get_object_or_404(TipoAtencion.objects.select_for_update(), pk=tipo_id, retirado=False)
+    subtipos = list(tipo.subatenciones.select_for_update().values_list('pk', flat=True))
+    usado = AtencionCiudadana.all_objects.filter(
+        Q(tipo=tipo) | Q(subatencion_id__in=subtipos)
+    ).exists() or AtencionCaso.all_objects.filter(
+        Q(tipo_atencion=tipo) | Q(subtipo_atencion_id__in=subtipos)
+    ).exists()
+    if usado:
+        tipo.retirado = True
+        tipo.estado = False
+        tipo.save(update_fields=['retirado', 'estado'])
+        tipo.subatenciones.update(estado=False)
+        resultado = 'retirado del catálogo'
+    else:
+        tipo.delete()
+        resultado = 'eliminado correctamente'
+    mensaje = f'Tipo de atención "{tipo.nombre}" {resultado}.'
+    registrar_evento(f'Tipo de atención {resultado}', request=request, identificador_objetivo=tipo.nombre)
+    messages.success(request, mensaje)
+    return eliminado_ok(request, reverse('tipos_lista'), mensaje)
 
 
 # ---------------------------------------------------------------- Sub atenciones (se gestionan dentro de Tipos de atención)
@@ -145,7 +163,7 @@ def crear_subatencion(request, tipo_id=None):
 
 @role_permission_required('catalogos.edit')
 def editar_subatencion(request, subatencion_id):
-    subatencion = get_object_or_404(SubAtencion, pk=subatencion_id)
+    subatencion = get_object_or_404(SubAtencion, pk=subatencion_id, tipo_atencion__retirado=False)
     form = SubAtencionForm(request.POST or None, instance=subatencion)
     if request.method == 'POST' and form.is_valid():
         form.save()
@@ -169,7 +187,7 @@ def editar_subatencion(request, subatencion_id):
 @role_permission_required('catalogos.delete')
 @require_POST
 def eliminar_subatencion(request, subatencion_id):
-    subatencion = get_object_or_404(SubAtencion, pk=subatencion_id)
+    subatencion = get_object_or_404(SubAtencion, pk=subatencion_id, tipo_atencion__retirado=False)
     nombre = subatencion.nombre
     subatencion.delete()
     registrar_evento('Sub atención eliminada', request=request, identificador_objetivo=nombre)

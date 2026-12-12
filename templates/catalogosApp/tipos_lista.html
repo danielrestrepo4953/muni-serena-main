@@ -35,7 +35,7 @@
         <div class="d-flex gap-2">
             {% if 'edit' in nav_actions.catalogos %}<button type="button" class="btn btn-sm btn-outline-primary" data-modal-url="{% url 'editar_tipo' tipo.pk %}" data-modal-title="Editar tipo de atención" title="Editar" aria-label="Editar"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>{% endif %}
             {% if 'delete' in nav_actions.catalogos %}
-            <form class="d-inline" method="post" action="{% url 'eliminar_tipo' tipo.pk %}" data-confirm="¿Eliminar el tipo de atención {{ tipo.nombre }} y sus sub atenciones?" data-ajax-delete>
+            <form class="d-inline" method="post" action="{% url 'eliminar_tipo' tipo.pk %}" data-confirm="¿Retirar {{ tipo.nombre }} y sus sub atenciones del catálogo? Los registros en uso se conservarán en el historial." data-ajax-delete>
                 {% csrf_token %}
                 <button class="btn btn-sm btn-outline-danger" type="submit" title="Eliminar" aria-label="Eliminar"><i class="bi bi-trash" aria-hidden="true"></i></button>
             </form>

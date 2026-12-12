@@ -127,10 +127,12 @@ FLUSH PRIVILEGES;
 cp .env.example .env
 ```
 
+En instalaciones nuevas, genera la clave una sola vez con `python -c "import secrets; print(secrets.token_urlsafe(64))"` y guarda el resultado en `DJANGO_SECRET_KEY`. En instalaciones existentes conserva la clave actual. Si una instalación de desarrollo utilizaba la clave implícita anterior para cifrar datos, recupera su valor de la versión anterior y configúralo antes de actualizar.
+
 Editar `.env` con los datos reales (el archivo `.env` **no** se sube al repositorio):
 
 ```
-DJANGO_SECRET_KEY=una-clave-larga-y-unica
+DJANGO_SECRET_KEY=<valor-generado-para-esta-instalacion>
 DJANGO_DEBUG=False
 DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost,IP_O_DNS_DE_LA_EC2
 

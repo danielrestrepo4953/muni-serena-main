@@ -511,7 +511,8 @@ def two_factor_desactivar(request):
         messages.error(request, 'La contraseña actual no es correcta.')
         return redirect('perfil')
     perfil.two_factor_enabled = False
-    perfil.totp_secret = ''
+    # El valor vacío elimina la semilla anterior al desactivar el segundo factor.
+    perfil.totp_secret = ''  # nosec B105
     perfil.totp_confirmado_en = None
     perfil.totp_ultimo_paso = None
     perfil.save(update_fields=[

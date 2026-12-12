@@ -84,6 +84,10 @@ class TipoAtencionForm(SgrModelForm):
 
 
 class SubAtencionForm(SgrModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['tipo_atencion'].queryset = TipoAtencion.objects.filter(retirado=False)
+
     class Meta:
         model = SubAtencion
         fields = ['nombre', 'tipo_atencion', 'descripcion', 'estado']

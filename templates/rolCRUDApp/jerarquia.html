@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Jerarquía de roles | SGR La Serena{% endblock %}
+
+{% block contenido %}
+<h1 class="h3 mb-3">Jerarquía de roles</h1>
+<p>El nivel 1 tiene la mayor jerarquía y el 250 la menor. Los roles con el mismo nivel tienen el mismo rango.</p>
+{% if nivel_actor %}<p>Tu nivel de jerarquía es {{ nivel_actor }}.</p>{% endif %}
+{% if hay_roles or form.is_bound %}
+<form method="post" class="d-grid gap-3" style="max-width: 30rem">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <div><button type="submit" class="btn btn-primary">Guardar nivel</button></div>
+</form>
+{% else %}
+<p>No hay roles cuyo nivel puedas cambiar.</p>
+{% endif %}
+{% endblock %}

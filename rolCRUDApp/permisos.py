@@ -88,12 +88,44 @@ def roles_asignables(actor):
     if actor.is_superuser:
         return rol.objects.filter(estado=True)
     propios = permisos_de_usuario(actor)
+    nivel_actor = nivel_jerarquia_usuario(actor)
     candidatos = rol.objects.filter(estado=True).exclude(tipo_rol='admin')
     pks = [
         candidato.pk for candidato in candidatos
-        if _puede_conceder(actor, candidato, propios, permitir_alcance_inferior=True)
+        if _rol_asignable(actor, candidato, propios, nivel_actor)
     ]
     return candidatos.filter(pk__in=pks)
+
+
+def nivel_jerarquia_usuario(actor):
+    return UserRole.objects.filter(
+        user=actor, rol__estado=True, rol__nivel_jerarquia__isnull=False,
+    ).order_by('rol__nivel_jerarquia').values_list('rol__nivel_jerarquia', flat=True).first()
+
+
+def _rol_protegido(rol_obj, codigos):
+    return rol_obj.tipo_rol == 'admin' or bool(codigos & PERMISOS_RESERVADOS)
+
+
+def _rol_asignable(actor, candidato, propios, nivel_actor):
+    if candidato.nivel_jerarquia is None or nivel_actor is None:
+        return _puede_conceder(actor, candidato, propios, permitir_alcance_inferior=True)
+    return (
+        candidato.nivel_jerarquia > nivel_actor
+        and not _rol_protegido(candidato, permisos_de_rol(candidato))
+    )
+
+
+def puede_cambiar_jerarquia(actor, objetivo, nivel_actor):
+    if actor.is_superuser:
+        return True
+    return (
+        nivel_actor is not None
+        and objetivo.nivel_jerarquia is not None
+        and objetivo.nivel_jerarquia > nivel_actor
+        and not actor_tiene_rol(actor, objetivo)
+        and not _rol_protegido(objetivo, permisos_de_rol(objetivo))
+    )
 
 
 def permisos_asignables(actor):
@@ -113,7 +145,7 @@ def modulo_legado():
 
 def _puede_conceder(actor, objetivo, propios, *, permitir_alcance_inferior=False):
     codigos = permisos_de_rol(objetivo)
-    if objetivo.tipo_rol == 'admin' or codigos & PERMISOS_RESERVADOS:
+    if _rol_protegido(objetivo, codigos):
         return False
     if permitir_alcance_inferior and 'agenda.manage_all' in propios:
         propios = propios | {'agenda.manage_own', 'agenda.manage_delegation'}

@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from sgr_project.validators import validar_texto_coherente
@@ -16,6 +17,10 @@ class rol(models.Model):
     descripcion = models.TextField()
     tipo_rol = models.CharField(max_length=50, default='user')
     ambito_acceso = models.CharField(max_length=50, default='local')
+    nivel_jerarquia = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(250)],
+        verbose_name='Nivel de jerarquía',
+    )
     permisos = models.ManyToManyField('permiso', through='RolPermiso', related_name='roles', blank=True)
     items = models.ManyToManyField(
         'configurarMetasApp.ItemMeta',
@@ -38,6 +43,12 @@ class rol(models.Model):
         verbose_name = 'Rol'
         verbose_name_plural = 'Roles'
         ordering = ['nombre']
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(nivel_jerarquia__isnull=True) | models.Q(nivel_jerarquia__range=(1, 250)),
+                name='rol_nivel_jerarquia_rango',
+            ),
+        ]
 
 
 class permiso(models.Model):

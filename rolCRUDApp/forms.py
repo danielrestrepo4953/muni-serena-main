@@ -5,6 +5,27 @@ from rolCRUDApp.permisos import CAPACIDADES_WEB, permisos_asignables
 from sgr_project.forms import SgrModelForm
 
 
+class RolJerarquiaChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, obj):
+        nivel = obj.nivel_jerarquia if obj.nivel_jerarquia is not None else 'sin nivel'
+        return f'{obj.nombre} ({nivel})'
+
+
+class JerarquiaRolForm(forms.Form):
+    rol_objetivo = RolJerarquiaChoiceField(queryset=rol.objects.none(), label='Rol')
+    nivel_jerarquia = forms.IntegerField(
+        min_value=1, max_value=250, label='Nivel de jerarquía',
+    )
+
+    def __init__(self, *args, roles, nivel_actor=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['rol_objetivo'].queryset = roles
+        if nivel_actor is not None:
+            self.fields['nivel_jerarquia'] = forms.IntegerField(
+                min_value=nivel_actor + 1, max_value=250, label='Nivel de jerarquía',
+            )
+
+
 class RolForm(SgrModelForm):
     permisos = forms.ModelMultipleChoiceField(
         queryset=permiso.objects.filter(activo=True),

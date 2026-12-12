@@ -186,3 +186,48 @@ class AreaApoyoTests(TestCase):
         area = AreaApoyo.objects.get(nombre='Área test admin')
         self.assertEqual(area.usuarios.count(), 0)
         self.assertTrue(area.estado)
+
+class RetiroTipoAtencionTests(TestCase):
+    def setUp(self):
+        from .models import TipoAtencion, SubAtencion
+        self.tipo = TipoAtencion.objects.create(nombre='Orientación vecinal')
+        self.sub = SubAtencion.objects.create(nombre='Participación', tipo_atencion=self.tipo)
+        self.user = User.objects.create_superuser(username='catalogos-prueba')
+        self.user.security_profile.correo_verificado = True
+        self.user.security_profile.save()
+        self.client.force_login(self.user)
+
+    def retirar(self):
+        respuesta = self.client.post(reverse('eliminar_tipo', args=[self.tipo.pk]), secure=True)
+        self.assertRedirects(respuesta, reverse('tipos_lista'), fetch_redirect_response=False)
+        listado = self.client.get(reverse('tipos_lista'), secure=True)
+        self.assertNotIn(self.tipo, listado.context['tipos'])
+
+    def test_gestion_conserva_la_observacion_y_clasificacion(self):
+        from atencion_social.models import AtencionCaso, CasoSocial
+        caso = CasoSocial.objects.create(nombre_vecino='Persona de prueba')
+        gestion = AtencionCaso.objects.create(caso=caso, etapa=1, fecha='2026-12-12',
+            servicio='Orientación', observacion='Se realizó la visita.', tipo_atencion=self.tipo,
+            subtipo_atencion=self.sub)
+        self.retirar()
+        gestion.refresh_from_db()
+        self.assertEqual(gestion.observacion, 'Se realizó la visita.')
+        self.assertEqual(gestion.tipo_atencion_id, self.tipo.pk)
+        self.assertEqual(gestion.subtipo_atencion_id, self.sub.pk)
+        self.assertFalse(gestion.tipo_atencion.estado)
+        self.assertFalse(gestion.subtipo_atencion.estado)
+
+    def test_referencia_protegida_se_conserva(self):
+        from atencionCiudadanaApp.models import AtencionCiudadana
+        from gestion_institucional.models import Delegacion
+        atencion = AtencionCiudadana.objects.create(tipo=self.tipo, subatencion=self.sub,
+            delegacion=Delegacion.objects.create(nombre='Centro de prueba'), usuario_responsable=self.user)
+        self.retirar()
+        atencion.refresh_from_db()
+        self.assertTrue(atencion.tipo.retirado)
+        self.assertEqual(atencion.subatencion_id, self.sub.pk)
+
+    def test_tipo_libre_se_elimina(self):
+        from .models import TipoAtencion
+        self.retirar()
+        self.assertFalse(TipoAtencion.objects.filter(pk=self.tipo.pk).exists())

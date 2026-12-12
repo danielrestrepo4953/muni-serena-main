@@ -9,6 +9,9 @@
         <p class="text-muted mb-0">Cuentas de login, roles asignados y estado de verificación.</p>
     </div>
     <div class="d-flex flex-wrap align-items-center gap-3">
+        {% if request.user.is_superuser or 'manage' in nav_actions.usuarios %}
+        <a class="btn btn-outline-primary" href="{% url 'editar_jerarquia' %}">Jerarquía de roles</a>
+        {% endif %}
         <a class="btn btn-outline-primary" href="{% url 'exportar_cuentas' %}{% if q %}?q={{ q }}{% endif %}">Exportar a Excel</a>
         {% if 'create' in nav_actions.usuarios %}
         <button type="button" class="btn btn-primary" data-modal-url="{% url 'crear_cuenta' %}" data-modal-title="Crear cuenta de acceso">Crear cuenta</button>

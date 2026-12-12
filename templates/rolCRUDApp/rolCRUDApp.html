@@ -17,6 +17,9 @@
 		<button type="button" class="btn btn-primary" data-modal-url="{% url 'crearrol' %}" data-modal-title="Crear rol">Crear rol</button>
 		<a href="{% url 'permisos_lista' %}" class="btn btn-outline-primary">Gestionar permisos</a>
 		<a href="{% url 'tipos_rol_lista' %}" class="btn btn-outline-primary">Tipos de rol</a>
+		{% if request.user.is_superuser or 'manage' in nav_actions.usuarios %}
+		<a href="{% url 'editar_jerarquia' %}" class="btn btn-outline-primary">Jerarquía de roles</a>
+		{% endif %}
 		<a href="{% url 'exportar_roles' %}" class="btn btn-outline-success">Exportar a Excel</a>
 	</div>
 </div>
@@ -36,6 +39,7 @@
 						<th scope="col">Nombre</th>
 						<th scope="col">Descripción</th>
 						<th scope="col">Tipo de rol</th>
+						<th scope="col">Nivel de jerarquía</th>
 						<th scope="col">Ámbito de acceso</th>
 						<th scope="col">Permisos</th>
 						<th scope="col">Ítems de meta</th>
@@ -67,6 +71,7 @@
 							<td>{{ rol.nombre }}</td>
 							<td class="text-wrap">{{ rol.descripcion }}</td>
 							<td>{{ rol.tipo_rol }}</td>
+							<td>{{ rol.nivel_jerarquia|default_if_none:"Sin nivel" }}</td>
 							<td>{{ rol.ambito_acceso }}</td>
 							<td class="sgr-minw-220">
 								{% if rol.permisos.all %}
@@ -95,11 +100,11 @@
 						</tr>
 					{% empty %}
 						<tr id="sin-roles">
-							<td colspan="11" class="text-center py-4 text-muted">No hay roles creados que mostrar.</td>
+							<td colspan="12" class="text-center py-4 text-muted">No hay roles creados que mostrar.</td>
 						</tr>
 					{% endfor %}
 					<tr id="sin-resultados" class="d-none">
-						<td colspan="11" class="text-center py-4 text-muted">No hay roles que coincidan con la búsqueda.</td>
+						<td colspan="12" class="text-center py-4 text-muted">No hay roles que coincidan con la búsqueda.</td>
 					</tr>
 				</tbody>
 			</table>

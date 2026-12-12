@@ -28,6 +28,7 @@ class Unidad(models.Model):
 
 
 class TipoAtencion(models.Model):
+    retirado = models.BooleanField(default=False, editable=False)
     codigo = models.CharField('Código', max_length=40, blank=True, editable=False, default='')
     nombre = models.CharField('Nombre', max_length=100, unique=True, validators=[validar_texto_coherente])
     unidad = models.ForeignKey(

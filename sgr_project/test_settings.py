@@ -1,4 +1,10 @@
-from .settings import *
+import os
+from secrets import token_urlsafe
+from unittest.mock import patch
+
+with patch.dict(os.environ, {'DJANGO_SECRET_KEY': token_urlsafe(64)}):
+    from .settings import *
+
 
 # Entorno de pruebas: sin redirecciones HTTPS ni cookies Secure para poder usar
 # el cliente de Django sobre http://testserver.
