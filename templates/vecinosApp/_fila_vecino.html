@@ -1,5 +1,5 @@
 <tr data-row="vecino-{{ vecino.pk }}">
-    <td class="fw-semibold">{{ vecino.nombre }}</td>
+    <th scope="row" class="fw-semibold" tabindex="0" aria-label="{{ vecino.nombre }}, territorio {{ vecino.territorio.nombre|default:"sin asignar" }}, estado {% if vecino.estado %}Activo{% else %}Inactivo{% endif %}">{{ vecino.nombre }}</th>
     <td>{{ vecino.rut }}</td>
     <td>{{ vecino.direccion }}</td>
     <td>{{ vecino.telefono }}</td>

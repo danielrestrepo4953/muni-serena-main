@@ -3,6 +3,7 @@ from io import StringIO
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.management import CommandError, call_command
+from django.template.loader import render_to_string
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
@@ -55,6 +56,17 @@ class VecinosListaModalTests(TestCase):
         respuesta = self.client.get(reverse('vecinos_lista'), secure=True)
         self.assertEqual(respuesta.status_code, 200)
         self.assertContains(respuesta, 'data-modal-url')
+
+    def test_resumen_accesible_por_fila(self):
+        for activo, etiqueta in [(True, 'Activo'), (False, 'Inactivo')]:
+            with self.subTest(activo=activo):
+                fila = render_to_string('vecinosApp/_fila_vecino.html', {
+                    'vecino': {'nombre': 'Ana Pérez', 'territorio': {'nombre': 'Centro'}, 'estado': activo},
+                })
+                self.assertInHTML(
+                    '<th scope="row" class="fw-semibold" tabindex="0" '
+                    f'aria-label="Ana Pérez, territorio Centro, estado {etiqueta}">Ana Pérez</th>', fila,
+                )
 
     def test_modal_get_vecino_devuelve_formulario(self):
         respuesta = self.client.get(

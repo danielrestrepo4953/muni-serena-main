@@ -215,7 +215,7 @@
         {% if mostrar_alcance_listado %}
         <form method="post" action="{% url 'cambiar_alcance_listados' %}" class="d-flex align-items-center flex-wrap gap-2 mb-3">
             {% csrf_token %}
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}{% if request.resolver_match.url_name == 'vecinos_lista' %}#resumen-vecinos{% endif %}">
             <div class="form-check form-switch mb-0">
                 <input class="form-check-input" type="checkbox" role="switch" id="alcance-listado-local"
                        name="local" value="1" data-auto-submit{% if alcance_listado_local %} checked{% endif %}>
@@ -288,7 +288,7 @@
     <script src="{% static 'js/bootstrap.bundle.min.js' %}"></script>
     {% if periodo_medicion_actual %}<script src="{% static 'js/sgr-periodo-actual.js' %}"></script>{% endif %}
     <script src="{% static 'js/sgr-alerts.js' %}?v=2"></script>
-    <script src="{% static 'js/sgr-search.js' %}?v=20261129-3"></script>
+    <script src="{% static 'js/sgr-search.js' %}?v=20261213"></script>
     <script src="{% static 'js/sgr-nav.js' %}"></script>
     <script src="{% static 'js/sgr-password-toggle.js' %}"></script>
     <script src="{% static 'js/sgr-progress.js' %}"></script>
@@ -299,7 +299,7 @@
     <script src="{% static 'js/sgr-actividad-evidencias.js' %}"></script>
     <script src="{% static 'js/sgr-atencion-subtipo.js' %}"></script>
     <script src="{% static 'js/sgr-session-keepalive.js' %}?v=20261210-1"></script>
-    <script src="{% static 'js/sgr-forms.js' %}?v=20261129-3"></script>
+    <script src="{% static 'js/sgr-forms.js' %}?v=20261213"></script>
     <script src="{% static 'js/sgr-delegado-form.js' %}"></script>
     <script src="{% static 'js/sgr-actividad-form.js' %}"></script>
     <script src="{% static 'js/sgr-dynamic-styles.js' %}"></script>

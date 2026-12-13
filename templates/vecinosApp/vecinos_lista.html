@@ -14,22 +14,26 @@
     </div>
 </div>
 
-<form method="get" class="sgr-search-form mb-4" role="search" data-smart-search>
+<form method="get" class="sgr-search-form mb-4" role="search" data-smart-search data-smart-target="#vecinos-resultados">
     <label for="buscar-vecino" class="visually-hidden">Buscar vecino</label>
     <input id="buscar-vecino" class="form-control sgr-search-input" type="search" name="q" value="{{ q }}" placeholder="Ej. 12.345.678-9, nombre o territorio" autocomplete="off" spellcheck="false">
+    <span class="visually-hidden" role="status" aria-atomic="true" data-search-status></span>
 </form>
 
+<section id="vecinos-resultados" aria-label="Resultados de vecinos">
+<p id="resumen-vecinos" tabindex="-1" data-resumen-resultados class="small text-muted">{{ total }} vecino{{ total|pluralize:"s" }}. Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}.</p>
 <div class="table-responsive">
     <table class="table table-hover align-middle" id="vecinos-tabla">
+        <caption class="visually-hidden">Vecinos. Usa Tab para escuchar el resumen de cada vecino y recorrer sus acciones. También puedes navegar por celdas con el lector de pantalla.</caption>
         <thead class="table-light">
             <tr>
-                <th>Nombre</th>
-                <th>RUT</th>
-                <th>Dirección</th>
-                <th>Teléfono</th>
-                <th>Territorio</th>
-                <th>Estado</th>
-                {% if 'edit' in nav_actions.vecinos or 'delete' in nav_actions.vecinos %}<th>Acciones</th>{% endif %}
+                <th scope="col">Nombre</th>
+                <th scope="col">RUT</th>
+                <th scope="col">Dirección</th>
+                <th scope="col">Teléfono</th>
+                <th scope="col">Territorio</th>
+                <th scope="col">Estado</th>
+                {% if 'edit' in nav_actions.vecinos or 'delete' in nav_actions.vecinos %}<th scope="col">Acciones</th>{% endif %}
             </tr>
         </thead>
         <tbody>
@@ -42,4 +46,5 @@
     </table>
 </div>
 {% include 'partials/paginacion.html' with page_obj=page_obj %}
+</section>
 {% endblock %}

@@ -80,6 +80,7 @@ def vecinos_lista(request):
     page_obj, total = paginar(request, vecinos)
     return render(request, 'vecinosApp/vecinos_lista.html', {
         'vecinos': page_obj.object_list,
+        'paginacion_en_contenido': True,
         'page_obj': page_obj,
         'total': total,
         'q': consulta,

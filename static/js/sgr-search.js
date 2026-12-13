@@ -163,8 +163,17 @@
         if (!input) return;
         var agenda = form.dataset.smartTarget === '#agenda-resultados';
         var social = form.dataset.smartTarget === '#social-resultados';
-        var parcial = agenda || social;
+        var vecinos = form.dataset.smartTarget === '#vecinos-resultados';
+        var parcial = agenda || social || vecinos;
         var url = destinoURL || urlDeFormulario(form);
+        if (vecinos && !destinoURL) {
+            var filas = new URL(location.href).searchParams.get('per_page');
+            if (filas) {
+                var consultaVecinos = new URL(url);
+                consultaVecinos.searchParams.set('per_page', filas);
+                url = consultaVecinos.href;
+            }
+        }
         if (agenda && !destinoURL) {
             var actualURL = new URL(location.href);
             ['estado', 'vence'].forEach(function (clave) {
@@ -218,7 +227,19 @@
                 else if (historial !== 'none') history.replaceState({sgrContenido: true}, '', url);
                 document.dispatchEvent(new CustomEvent('sgr:contenido-cargado'));
                 if (!parcial) devolverFoco(input.id);
-                estadoBusqueda(form, '');
+                if (vecinos) {
+                    var resumen = destino.querySelector('[data-resumen-resultados]');
+                    var alcance = document.querySelector('#alcance-listado-local');
+                    if (alcance) alcance.form.elements.next.value = location.pathname + location.search + '#resumen-vecinos';
+                    if (historial === 'push' && document.activeElement === document.body) {
+                        estadoBusqueda(form, '');
+                        resumen.focus();
+                    } else {
+                        estadoBusqueda(form, resumen.textContent);
+                    }
+                } else {
+                    estadoBusqueda(form, '');
+                }
             })
             .catch(function (error) {
                 if (error && error.name === 'AbortError') return;
@@ -292,8 +313,8 @@
             cargarResultados(agenda, urlDeFormulario(select.form), 'push');
             return;
         }
-        var social = document.querySelector('form[data-smart-target="#social-resultados"]');
-        if (social && select.closest('#social-resultados')) {
+        var social = document.querySelector('form[data-smart-target="#social-resultados"], form[data-smart-target="#vecinos-resultados"]');
+        if (social && select.closest('#social-resultados, #vecinos-resultados')) {
             var urlSocial = new URL(urlDeFormulario(select.form));
             var consultaSocial = social.querySelector('[name=q]').value.trim();
             if (consultaSocial) urlSocial.searchParams.set('q', consultaSocial);
@@ -323,8 +344,8 @@
             cargarResultados(agenda, destino.href, 'push');
             return;
         }
-        var paginacionSocial = objetivo.closest('#social-resultados nav.sgr-paginador a');
-        var social = document.querySelector('form[data-smart-target="#social-resultados"]');
+        var paginacionSocial = objetivo.closest('#social-resultados nav.sgr-paginador a, #vecinos-resultados nav.sgr-paginador a');
+        var social = document.querySelector('form[data-smart-target="#social-resultados"], form[data-smart-target="#vecinos-resultados"]');
         if (social && paginacionSocial && !paginacionSocial.target && !evento.ctrlKey && !evento.metaKey) {
             evento.preventDefault();
             var destinoSocial = new URL(paginacionSocial.href);
@@ -358,7 +379,7 @@
             cargarResultados(agenda, location.href, 'none');
             return;
         }
-        var social = document.querySelector('form[data-smart-target="#social-resultados"]');
+        var social = document.querySelector('form[data-smart-target="#social-resultados"], form[data-smart-target="#vecinos-resultados"]');
         if (social && new URL(social.action).pathname === location.pathname) {
             social.querySelector('[name=q]').value = new URL(location.href).searchParams.get('q') || '';
             cargarResultados(social, location.href, 'none');
